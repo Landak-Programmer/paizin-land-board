@@ -1,0 +1,46 @@
+# Architecture
+
+[AGENTS.md](AGENTS.md) defines the mandatory technology constraints. [README.md](README.md) holds the version pins and commands.
+
+## Dependency direction
+
+| Owner | Responsibility | Imports or calls |
+| --- | --- | --- |
+| frontend/ | Godot Controls, board, last roll, animations, token entry and interaction | Same-origin HTTPS and WSS |
+| Caddyfile | Serve the generated Web directory, terminate TLS and forward /api/* | Private Unix socket |
+| cmd/paizin | Wire one Go process or perform a local account operation | content, server, store |
+| internal/server | Authenticate, enforce membership, load and commit snapshots, notify subscribers | store, engine, net/http, coder/websocket |
+| internal/store | Token hashes, account identities, membership, migrations and opaque snapshots | database/sql and modernc.org/sqlite |
+| internal/content | Embed and decode the trusted campus catalog | engine definition types |
+| internal/engine | Rules, transitions, random draws, actions and scoring | Go standard library only |
+
+The browser receives no catalog decks or random cursor. Its only browser bridge reads the hosting origin. Godot generates the WebAssembly loader. Never edit export artifacts.
+
+## State and execution
+
+1. Joining the second distinct account calls `engine.New(rules, names, seed)`. The application supplies cryptographic seed material. The engine owns subsequent random draws. Account IDs stay in SQLite and player indexes identify seats inside the game.
+2. One serialized `engine.State` per room holds the random cursor, version, round, active index, phase, last die, players, modifiers, ownership by space, pending decision, turn log and winners. The catalog remains separate. A projection is disposable.
+3. `engine.Execute(current, rules, actor, version, command)` validates the actor, phase, observed version and action ID using the same legal actions shown to that player. It copies mutable slices before resolution. Invalid requests and failed effects discard the draft.
+4. A roll moves and resolves landing in one transition. Input boundaries are roll, choose and end. A pending decision stores the event ID, actor and selected targets. End expires modifiers, then starts a turn or resolves the finale and enters finished. Only engine internals change drafts.
+5. Each successful command advances one version. A conditional SQLite update replaces the exact prior snapshot. Only the winning write publishes an update. Clients never retry commands automatically. A stale command returns 409.
+6. `State.View` supplies a detached, seat-specific projection. A buffered wake-up per WSS subscriber coalesces changes. Each refresh reloads committed state and rechecks token and membership. The turn log is for display, not replay.
+
+## Network contract
+
+Caddy alone has public ports. The Go container has no network interface for external traffic and listens on a shared Unix socket. The server requires TLS or a local Unix request with Caddy's HTTPS forwarding header. Keep the socket private. Caddy serves the export and API under the same hostname.
+
+All REST operations use HTTPS POST, JSON and `Authorization: Bearer <token>`. Success returns `{"room":"…"}`.
+
+| Path | Body | Result |
+| --- | --- | --- |
+| /api/rooms | `{}` | Create a waiting room |
+| /api/rooms/{id}/join | `{}` | Claim an empty seat or resume an existing membership |
+| /api/rooms/{id}/commands | `{"Version":0,"Command":"roll"}` | Submit one action ID from the current projection |
+
+Connect to `wss://<host>/api/watch`. Send `{"Token":"…","Room":"…"}` in the first encrypted frame within ten seconds. Never put tokens in URLs. The read-only stream sends a waiting marker or the latest view immediately, on changes and every 15 seconds. A revoked user gets no further authenticated updates. Idle streams close on the next check. Invalid membership closes with code 1008. The client reconnects after network loss. A page reload requires the token and room code again. There is no automatic forfeiture.
+
+## Operational limits
+
+One process, one SQLite file and a small private player group. Token hashes are unique SHA-256 digests of random 256-bit credentials. Local operator commands are the sole account administration interface. Credentials are independent of membership. Rotation preserves active seats. Deterministic gameplay randomness is for casual play.
+
+The store embeds sequential NNN_name.sql files and advances SQLite user_version transactionally. Keep the catalog and snapshot layout stable for active games. Finish games before incompatible changes or start with a separate volume. No automatic data corrections, room pruning or snapshot conversions.

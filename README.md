@@ -1,0 +1,68 @@
+# Paizin Land · Board Edition
+
+A private two-player school board game for Chrome. See [Game rules](GAME_RULES.md) for provisional gameplay decisions, [Architecture](ARCHITECTURE.md) for ownership and [Content guide](CONTENT_GUIDE.md) for authoring. Read [AGENTS.md](AGENTS.md) before making changes.
+
+## Pinned tools
+
+| Component | Version |
+| --- | --- |
+| Go | 1.25.5 from [Go downloads](https://go.dev/dl/) |
+| Godot standard editor and matching export templates | [4.7.2-stable](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable) |
+| Docker Engine / Compose plugin | 29.9.2 / 2.40.3 |
+| Go builder / Caddy | 1.25.5-alpine / 2.10.2-alpine with image digests |
+| coder/websocket / modernc.org/sqlite | v1.8.14 / v1.40.1 with go.sum |
+
+Run from the checkout root. Ensure `go version` reports the Go compiler and `godot --version` matches the editor pin. No production infrastructure is needed. For Linux, install the standard editor executable as godot on PATH. Download the matching official export_templates.tpz archive and verify it against the release checksums. For headless web builds extract the templates with
+
+```sh
+templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/4.7.2.stable"
+mkdir -p "$templates"
+unzip -jo Godot_v4.7.2-stable_export_templates.tpz 'templates/web*.zip' -d "$templates"
+echo "d3ee2f08cef0cf3cf6678a6355a92a8db48ccdd35cbd2e8bfd5f0e8a0b4032a0  $templates/web_nothreads_release.zip" | sha256sum -c -
+```
+
+## Development and build
+
+```sh
+go mod download
+go mod verify
+go test ./internal/engine
+go test ./...
+go vet ./...
+go build ./cmd/paizin
+mkdir -p web
+godot --headless --path frontend --import
+godot --headless --path frontend --quit-after 3
+godot --headless --path frontend --export-release Web
+grep 'GODOT_THREADS_ENABLED = false' web/index.html
+```
+
+Engine tests require only Go. Integration tests use temporary SQLite files and local TLS sockets. Godot exports the release directly to web/. Re-export after frontend changes. Generated files are ignored. In restricted build environments, populate the Go module cache with a trusted Go proxy or verified cache before building. Keep checksum validation enabled.
+
+## Local play
+
+```sh
+docker compose config -q
+docker compose up -d --build
+docker compose exec game /paizin create Ada
+docker compose exec game /paizin create Bea
+```
+
+Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
+
+For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. In a second browser enter the other token and the room code, then join. Roll, answer any card prompt and end the turn. Reload and resume with the same token and code. Confirm both screens agree at graduation. Use `docker compose down` to stop while retaining volumes.
+
+Revoke with `docker compose exec game /paizin revoke Ada`. Issue a replacement with `docker compose exec game /paizin rotate Ada`. There is no public signup or guest access.
+
+## Existing Linux VPS
+
+Build the web export locally and copy the complete web/ directory alongside the checked-out project on the VPS, or export on the host. Point a dedicated DNS name directly to that server. Set DOMAIN in .env to that hostname without a scheme. Reserve TCP ports 80 and 443 for Caddy and run the Compose commands above. Caddy obtains certificates automatically. Players use the HTTPS URL in desktop or Android Chrome. No external backend or identity service is involved.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| DOMAIN | localhost | Caddy hostname |
+| HTTP_PORT / HTTPS_PORT | 80 / 443 | Host port bindings. Use the explicit HTTPS port for nonstandard local tests |
+| DB_PATH | /data/paizin.sqlite | Go process database file |
+| SOCKET_PATH | /run/paizin/api.sock | Go listener shared privately with Caddy |
+
+Use the Compose defaults for the last two settings. The database volume persists accounts and games, and Caddy has separate certificate and config volumes. Back up the database volume with the game stopped before upgrades. Never delete volumes to apply an update.

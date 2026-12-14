@@ -1,0 +1,178 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"paizin.land/board/internal/content"
+	"paizin.land/board/internal/engine"
+	"paizin.land/board/internal/server"
+	"paizin.land/board/internal/store"
+)
+
+func TestPrivateSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "game.sqlite")
+	rules := content.Campus()
+	for i := range rules.Board {
+		rules.Board[i].Deck = []string{"mural"}
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := func(op, name string) string {
+		t.Helper()
+		token, e := db.Account(op, name)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return token
+	}
+	a, b, c := account("create", "Ada"), account("create", "Bea"), account("create", "Cam")
+	handler := server.Handler(db, rules)
+	insecure := httptest.NewRequest("POST", "http://game/api/rooms", nil)
+	insecure.Header.Set("X-Forwarded-Proto", "https")
+	insecure.Header.Set("Authorization", "Bearer "+a)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, insecure)
+	if rec.Code != 403 {
+		t.Fatal("unencrypted authentication")
+	}
+	ts := httptest.NewTLSServer(handler)
+	defer func() { ts.Close(); db.Close() }()
+	post := func(token, path, body string) (int, string) {
+		req, err := http.NewRequest("POST", ts.URL+"/api/rooms"+path, strings.NewReader(body))
+		if err != nil {
+			t.Error(err)
+			return 0, ""
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Error(err)
+			return 0, ""
+		}
+		defer resp.Body.Close()
+		var result struct{ Room string }
+		if resp.StatusCode == 200 {
+			if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
+				t.Error(err)
+			}
+		}
+		return resp.StatusCode, result.Room
+	}
+	expect := func(token, path, body string, want int) {
+		t.Helper()
+		if got, _ := post(token, path, body); got != want {
+			t.Fatalf("%s status %d, want %d", path, got, want)
+		}
+	}
+	expect("wrong", "", "", 401)
+	status, id := post(a, "", "")
+	if status != 200 || id == "" {
+		t.Fatal("create")
+	}
+	join, cmd := "/"+id+"/join", "/"+id+"/commands"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	watch := func(token string) *websocket.Conn {
+		t.Helper()
+		conn, _, e := websocket.Dial(ctx, "wss"+strings.TrimPrefix(ts.URL, "https")+"/api/watch", &websocket.DialOptions{HTTPClient: ts.Client()})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = wsjson.Write(ctx, conn, map[string]string{"Token": token, "Room": id}); e != nil {
+			t.Fatal(e)
+		}
+		return conn
+	}
+	socket := watch(a)
+	var waiting struct{ Waiting bool }
+	if err = wsjson.Read(ctx, socket, &waiting); err != nil || !waiting.Waiting {
+		t.Fatal(err)
+	}
+	expect(b, join, "", 200)
+	expect(c, join, "", 403)
+	other := watch(c)
+	if _, _, err = other.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatal("unauthorized subscription", err)
+	}
+	read := func() engine.View {
+		t.Helper()
+		var view engine.View
+		if e := wsjson.Read(ctx, socket, &view); e != nil {
+			t.Fatal(e)
+		}
+		return view
+	}
+	if v := read(); v.Version != 0 || v.Actions[0].ID != "roll" {
+		t.Fatal(v)
+	}
+	const roll = `{"Version":0,"Command":"roll"}`
+	expect(b, cmd, roll, 409)
+	expect(c, cmd, roll, 403)
+	expect(a, cmd, `{"Version":0,"Command":"roll","die":6}`, 400)
+	results := make(chan int, 2)
+	for range 2 {
+		go func() { code, _ := post(a, cmd, roll); results <- code }()
+	}
+	x, y := <-results, <-results
+	if min(x, y) != 200 || max(x, y) != 409 {
+		t.Fatal(x, y)
+	}
+	pending := read()
+	if pending.Phase != "choose" || pending.Version != 1 {
+		t.Fatal(pending)
+	}
+	socket.CloseNow()
+	ts.Close()
+	db.Close()
+	db, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts = httptest.NewTLSServer(server.Handler(db, rules))
+	socket = watch(a)
+	if v := read(); v.Phase != "choose" || v.Die != pending.Die {
+		t.Fatal(v)
+	}
+	account("revoke", "Ada")
+	expect(a, cmd, roll, 401)
+	expect(b, join, "", 200)
+	if _, _, err = socket.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatal("revoked subscription", err)
+	}
+	fresh := account("rotate", "Ada")
+	expect(a, join, "", 401)
+	socket = watch(fresh)
+	defer socket.CloseNow()
+	v := read()
+	for v.Phase != "finished" {
+		if v.Version > 25 {
+			t.Fatal("game stalled")
+		}
+		token := []string{fresh, b}[v.Active]
+		if v.Actor != v.Active {
+			socket.CloseNow()
+			socket = watch(token)
+			v = read()
+		}
+		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, v.Version, v.Actions[0].ID), 200)
+		v = read()
+	}
+	socket.CloseNow()
+	if len(v.Winners) != 2 {
+		t.Fatal(v)
+	}
+}

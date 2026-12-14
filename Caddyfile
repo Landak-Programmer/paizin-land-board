@@ -1,0 +1,10 @@
+{$DOMAIN} {
+    handle /api/* {
+        reverse_proxy unix//run/paizin/api.sock
+    }
+    handle {
+        root * /srv
+        encode zstd gzip
+        file_server
+    }
+}

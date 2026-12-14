@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"paizin.land/board/internal/content"
+	"paizin.land/board/internal/server"
+	"paizin.land/board/internal/store"
+)
+
+func main() {
+	path := os.Getenv("DB_PATH")
+	if path == "" {
+		path = "/data/paizin.sqlite"
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 {
+			log.Fatal("usage: paizin [create|rotate|revoke NAME]")
+		}
+		token, err := db.Account(os.Args[1], os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if token != "" {
+			fmt.Println(token)
+		}
+		return
+	}
+	socket := os.Getenv("SOCKET_PATH")
+	if socket == "" {
+		socket = "/run/paizin/api.sock"
+	}
+	if info, err := os.Lstat(socket); err == nil && info.Mode()&os.ModeSocket == 0 {
+		log.Fatal("socket path occupied by a non-socket file")
+	}
+	if err = os.Remove(socket); err != nil && !os.IsNotExist(err) {
+		log.Fatal(err)
+	}
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ln.Close()
+	srv := &http.Server{Handler: server.Handler(db, content.Campus()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	log.Fatal(srv.Serve(ln))
+}

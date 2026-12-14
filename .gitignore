@@ -1,1 +1,9 @@
 /.idea/
+
+/data/
+/frontend/.godot/
+/web/
+/paizin
+.env
+/vendor/
+/paizin-local.crt

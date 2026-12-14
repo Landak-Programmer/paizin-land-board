@@ -1,0 +1,249 @@
+extends Control
+
+const CREAM := Color("#fff7df")
+const GOLD := Color("#ffcb70")
+const DARK := Color("#103932")
+const MINT := Color("#a1dfc3")
+
+var origin := ""
+var token := ""
+var room := ""
+var request := HTTPRequest.new()
+var socket := WebSocketPeer.new()
+var authorized := false
+var busy := false
+var retry_at := 0
+var version := -1
+var column := VBoxContainer.new()
+var status := Label.new()
+var screen := VBoxContainer.new()
+var credential: LineEdit
+var invite: LineEdit
+
+
+func _ready() -> void:
+	if OS.has_feature("web"):
+		origin = JavaScriptBridge.get_interface("location").origin
+	add_child(request)
+	request.request_completed.connect(_response)
+	var scroll := ScrollContainer.new()
+	add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+	center.add_child(column)
+	column.custom_minimum_size.x = 496
+	column.add_theme_constant_override("separation", 10)
+	_label(column, "PAIZIN  LAND", 34, GOLD)
+	_label(column, "B O A R D    E D I T I O N", 14, MINT)
+	column.add_child(status)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.add_theme_color_override("font_color", GOLD)
+	column.add_child(screen)
+	screen.add_theme_constant_override("separation", 9)
+	_lobby()
+
+
+func _label(parent: Node, caption: String, size: int = 18, color: Color = CREAM) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+
+func _style(color: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(10)
+	box.set_content_margin_all(6)
+	return box
+
+
+func _button(caption: String, callback: Callable) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = 50
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.add_theme_stylebox_override("normal", _style(GOLD))
+	button.add_theme_stylebox_override("hover", _style(CREAM))
+	button.add_theme_color_override("font_color", DARK)
+	button.add_theme_color_override("font_hover_color", DARK)
+	button.pressed.connect(callback)
+	screen.add_child(button)
+
+
+func _clear() -> void:
+	for child in screen.get_children():
+		screen.remove_child(child)
+		child.queue_free()
+
+
+func _lobby() -> void:
+	_clear()
+	room = ""
+	token = ""
+	version = -1
+	socket.close()
+	socket = WebSocketPeer.new()
+	authorized = false
+	_label(screen, "Welcome to campus", 26)
+	_label(screen, "Use your private account token to play.", 18, MINT)
+	credential = LineEdit.new()
+	credential.secret = true
+	credential.placeholder_text = "Account token"
+	credential.custom_minimum_size.y = 50
+	screen.add_child(credential)
+	_button("Create room", _enter.bind(false))
+	invite = LineEdit.new()
+	invite.placeholder_text = "Room code"
+	invite.custom_minimum_size.y = 50
+	screen.add_child(invite)
+	_button("Join or resume room", _enter.bind(true))
+
+
+func _enter(join: bool) -> void:
+	token = credential.text.strip_edges()
+	var code := invite.text.strip_edges()
+	if token.is_empty() or (join and (code.length() != 16 or not code.is_valid_hex_number())):
+		status.text = "Check your token and room code."
+		return
+	_post("/rooms/" + code + "/join" if join else "/rooms", {})
+
+
+func _command(action: String, observed: int) -> void:
+	if authorized:
+		_post("/rooms/" + room + "/commands", {"Version": observed, "Command": action})
+
+
+func _post(path: String, body: Dictionary) -> void:
+	if busy:
+		return
+	if not origin.begins_with("https://"):
+		status.text = "An HTTPS connection is required."
+		return
+	busy = true
+	var headers := ["Content-Type: application/json", "Authorization: Bearer " + token]
+	if request.request(origin + "/api" + path, headers, HTTPClient.METHOD_POST, JSON.stringify(body)) != OK:
+		busy = false
+		status.text = "Cannot contact server."
+
+
+func _response(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	busy = false
+	if result != HTTPRequest.RESULT_SUCCESS or code == 0:
+		status.text = "Connection lost. Check the latest turn."
+		return
+	var payload = JSON.parse_string(body.get_string_from_utf8())
+	if code != 200:
+		status.text = str(payload) if payload is String else "Request failed."
+		if code == 401:
+			_lobby()
+		return
+	status.text = ""
+	if room.is_empty():
+		room = payload.room
+		_clear()
+		_label(screen, "Connecting…")
+		_connect_room()
+
+
+func _connect_room() -> void:
+	authorized = false
+	socket = WebSocketPeer.new()
+	retry_at = Time.get_ticks_msec() + 2500
+	socket.connect_to_url("wss://" + origin.trim_prefix("https://") + "/api/watch")
+
+
+func _process(_delta: float) -> void:
+	if room.is_empty():
+		return
+	socket.poll()
+	match socket.get_ready_state():
+		WebSocketPeer.STATE_OPEN:
+			if not authorized:
+				socket.send_text(JSON.stringify({"Token": token, "Room": room}))
+				authorized = true
+			while socket.get_available_packet_count() > 0:
+				var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
+				if data is Dictionary:
+					status.text = ""
+					_render(data)
+		WebSocketPeer.STATE_CLOSED:
+			authorized = false
+			if socket.get_close_code() == 1008:
+				status.text = "Account or room unavailable."
+				_lobby()
+			elif Time.get_ticks_msec() >= retry_at:
+				status.text = "Reconnecting…"
+				_connect_room()
+
+
+func _render(game: Dictionary) -> void:
+	var revision := int(game.get("Version", -2))
+	if revision == version:
+		return
+	version = revision
+	_clear()
+	var code := LineEdit.new()
+	code.text = room
+	code.editable = false
+	code.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	screen.add_child(code)
+	if game.get("Waiting", false):
+		_label(screen, "Share the room code above with a classmate.", 20)
+		_label(screen, "Waiting for the second player…", 17, MINT)
+		_button("Leave room", _lobby)
+		return
+	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
+	if game.Phase == "finished":
+		var winners := PackedStringArray()
+		for seat in game.Winners:
+			winners.append(game.Players[int(seat)].Name)
+		title = "Winner   •   " + " & ".join(winners)
+	_label(screen, title, 21, GOLD)
+	for i in game.Players.size():
+		var p: Dictionary = game.Players[i]
+		var who: String = p.Name + (" (you)" if i == game.Actor else "")
+		_label(screen, "%s   •   %s / %s   •   %d rep   •   %d focus" % [who, p.House, p.Class, p.Reputation, p.Focus], 16)
+	_board(game)
+	_label(screen, "\n".join(game.Log), 16, MINT)
+	if game.Actions:
+		for action in game.Actions:
+			_button(action.Label, _command.bind(action.ID, version))
+	elif game.Phase != "finished":
+		_label(screen, "Waiting for your classmate…")
+	_button("Return to lobby", _lobby)
+
+
+func _board(game: Dictionary) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	screen.add_child(grid)
+	var layout := [0, 1, 2, 7, -1, 3, 6, 5, 4]
+	if game.Board.size() != 8:
+		layout = range(game.Board.size())
+		layout.append(-1)
+	for index in layout:
+		var tile := PanelContainer.new()
+		tile.custom_minimum_size = Vector2(160, 73)
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile.add_theme_stylebox_override("panel", _style(GOLD if index == -1 else CREAM))
+		grid.add_child(tile)
+		if index == -1:
+			var die := _label(tile, "Roll  %d" % game.Die if game.Die else "Campus", 22, DARK)
+			create_tween().tween_property(die, "modulate:a", 1.0, 0.3).from(0.0)
+			continue
+		var lines := PackedStringArray(["%02d   %s" % [index + 1, game.Board[index]]])
+		var owner := int(game.Owners[index])
+		if owner >= 0:
+			lines.append("Owner: " + game.Players[owner].Name)
+		for p in game.Players:
+			if p.Position == index:
+				lines.append("• " + p.Name)
+		_label(tile, "\n".join(lines), 15, DARK)

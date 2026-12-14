@@ -59,3 +59,23 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 - Verify that the affected feature behaves correctly.
 - DO NOT introduce unrelated changes solely to satisfy tests or tooling.
 - Clearly report any checks that could not be completed.
+
+## 8. Paizin Land boundaries
+
+- ALWAYS follow [ARCHITECTURE.md](ARCHITECTURE.md) and inspect the relevant implementations before adding logic. Keep each mechanic in its designated layer.
+- Reuse existing mechanics whenever possible. Never create an alternative execution path or duplicate game rules across modules.
+- Never bypass the game-state mutation interface. Only internal/engine.New and internal/engine.Execute create games or execute commands. Only engine internals may change a draft. Never implement authoritative gameplay rules in presentation, networking or persistence.
+- Start content work with [CONTENT_GUIDE.md](CONTENT_GUIDE.md). Never silently invent gameplay rules. Record unconfirmed decisions in [GAME_RULES.md](GAME_RULES.md).
+- If a feature cannot fit the architecture, identify the limitation before introducing a new approach. Update the architectural documentation whenever the architecture intentionally changes.
+- Run `go test ./...` and `go vet ./...`. For frontend changes run the pinned headless Godot checks and Web export in README.md. Keep engine tests independent of browsers and databases.
+
+## 9. Mandatory stack
+
+The owner must explicitly approve any technology change. Always reuse implementations within this stack. Report incompatibilities before proposing alternatives. Never replace or reinterpret these constraints.
+
+- Use Git and GitHub. Support Codex Cloud and local development. Preserve the version pins in README.md, go.mod, go.sum, Dockerfile and compose.yaml.
+- The entire frontend is Godot 4.x GDScript. Use Compatibility rendering (WebGL 2.0), native 2D, Controls and native animation. Export single-threaded WebAssembly through Godot CLI for desktop and Android Chrome. Validate with headless Godot and Chrome or Chromium. Ship the generated web export only.
+- One Go application owns authoritative game logic. Use Go Modules, native testing, net/http, JSON REST over HTTPS and github.com/coder/websocket over WSS. Authenticate and authorize on the server with one unique revocable static token per account, encrypted connections only. No guests, OAuth, JWT or external identity providers.
+- Use database/sql, modernc.org/sqlite, native SQL, versioned structural SQL migrations and a Docker persistent volume. No ORM or external database.
+- Deploy independently of Itsuki on the existing self-hosted Linux VPS using Docker, Docker Compose and Caddy for TLS, reverse proxy and static hosting. Distribute via browser URL.
+- No Node.js or npm application dependencies, React, Vue, Angular, Svelte, Vite, Next.js or other web frameworks. No Phaser, PixiJS, Unity, alternative game engines, C#, TypeScript, PostgreSQL, MySQL, MongoDB, Redis, Kubernetes, microservices, message brokers, APKs, native distribution, Cloudflare or managed backend services.
