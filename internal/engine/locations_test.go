@@ -81,7 +81,7 @@ func TestUnaffordableConquestAndFight(t *testing.T) {
 	}
 	s.Owners[pos] = 1
 	s = act(t, s, "fight")
-	if s.Phase != "end" || s.Owners[pos] != 0 || s.Players[0].Reputation != 10 || s.View(0).ClaimableReputation[0] != 15 {
+	if s.Phase != "end" || s.Owners[pos] != 0 || s.Players[0].Reputation != 10 || s.View(0).ClaimableReputation[0] != 30 {
 		t.Fatal(s)
 	}
 }

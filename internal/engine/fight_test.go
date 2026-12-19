@@ -23,7 +23,7 @@ func TestFightPreview(t *testing.T) {
 }
 
 func TestFightAffordabilityAndPayment(t *testing.T) {
-	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}}, Players: []Player{{Name: "A", Position: 0, Reputation: 25, NonUsableReputation: 100}, {Name: "B"}}, Owners: []int{1}, Phase: "location"}
+	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}}, Players: []Player{{Name: "A", Position: 0, Reputation: 25, NonUsableReputation: 100}, {Name: "B"}}, Owners: []int{1}, ClaimValues: []int{26}, Phase: "location"}
 	if _, err := Execute(s, 0, 0, "fight"); err != ErrInvalid || s.View(0).FightPreview != nil {
 		t.Fatal("fight must require 26 usable reputation")
 	}
@@ -55,6 +55,34 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 	result, err = Execute(s, 0, 0, "fight")
 	if err != nil || result.Owners[0] != 1 || result.Players[0].Reputation != 15 || result.Players[1].Reputation != 11 {
 		t.Fatalf("loss: %+v %v", result, err)
+	}
+}
+
+func TestFightPreservesClaimableReputation(t *testing.T) {
+	for _, claim := range []int{0, 50, 100} {
+		s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 100}}, Players: []Player{{Name: "A", Reputation: 100, NonUsableReputation: 7}, {Name: "B", Reputation: 100}}, Owners: []int{1}, ClaimValues: []int{claim}, Phase: "location"}
+		for turn := 0; turn < 2; turn++ {
+			actor := turn % 2
+			s.Active = actor
+			s.Phase = "location"
+			for seed := uint32(1); ; seed++ {
+				s.Seed = seed
+				draft := s
+				if draft.draw(100)+1 <= 45 {
+					break
+				}
+			}
+			before := s.View(actor).TotalReputation
+			result, err := Execute(s, actor, s.Version, "fight")
+			if err != nil {
+				t.Fatalf("claim %d, turn %d: %v", claim, turn, err)
+			}
+			after := result.View(actor).TotalReputation
+			if result.Owners[0] != actor || result.View(actor).ClaimableReputation[actor] != claim || before[0]+before[1] != after[0]+after[1] || result.Players[actor].Reputation != s.Players[actor].Reputation-50 || result.Players[1-actor].Reputation != s.Players[1-actor].Reputation+50 {
+				t.Fatalf("claim %d, turn %d: before %v, after %v, state %+v", claim, turn, before, after, result)
+			}
+			s = result
+		}
 	}
 }
 

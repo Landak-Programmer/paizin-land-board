@@ -314,7 +314,6 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			if roll <= preview.Chance {
 				s.Owners[pos] = actor
 				s.FreeLocations[pos] = false
-				s.ClaimValues[pos] = preview.WinCost
 				s.Players[actor].Reputation -= preview.WinCost
 				s.Players[owner].Reputation += preview.WinCost
 				s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less), paid %d reputation to %s and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.WinCost, s.Players[owner].Name))
