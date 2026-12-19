@@ -23,9 +23,15 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if len(os.Args) == 2 && os.Args[1] == "provision-location-kinds" {
+		if err := db.ProvisionLocationKinds(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {

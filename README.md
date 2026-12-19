@@ -48,6 +48,8 @@ docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
 ```
 
+Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Run this for new databases and after upgrading an existing database. Repeating the command preserves existing labels.
+
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
 For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. In a second browser enter the other token and the room code, then join. Roll, answer any card prompt and end the turn. Reload and resume with the same token and code. Confirm both screens agree at graduation. Use `docker compose down` to stop while retaining volumes.
