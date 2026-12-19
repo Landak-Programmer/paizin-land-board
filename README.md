@@ -1,6 +1,6 @@
 # Paizin Land · Board Edition
 
-A private two-player school board game for Chrome. See [Game rules](GAME_RULES.md) for provisional gameplay decisions, [Architecture](ARCHITECTURE.md) for ownership and [Content guide](CONTENT_GUIDE.md) for authoring. Read [AGENTS.md](AGENTS.md) before making changes.
+A private two-player school board game for Chrome. See [Game rules](GAME_RULES.md) for provisional gameplay decisions, [Architecture](ARCHITECTURE.md) for ownership and [Content guide](CONTENT_GUIDE.md) for authoring. See the [UI guide](UI_GUIDE.md) for visual direction and acceptance criteria. Read [AGENTS.md](AGENTS.md) before making changes.
 
 ## Pinned tools
 

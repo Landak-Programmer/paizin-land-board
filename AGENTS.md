@@ -65,6 +65,7 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 
 ## 8. Paizin Land boundaries
 
+- For UI work, read [UI_GUIDE.md](UI_GUIDE.md) for the intended player experience and visual review criteria.
 - ALWAYS follow [ARCHITECTURE.md](ARCHITECTURE.md) and inspect the relevant implementations before adding logic. Keep each mechanic in its designated layer.
 - Reuse existing mechanics whenever possible. Never create an alternative execution path or duplicate game rules across modules.
 - Never bypass the game-state mutation interface. Only internal/engine.New and internal/engine.Execute create games or execute commands. Only engine internals may change a draft. Never implement authoritative gameplay rules in presentation, networking or persistence.
