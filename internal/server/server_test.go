@@ -30,6 +30,21 @@ func TestPrivateSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var cards []store.Card
+	for _, id := range []string{"mural", "graduation"} {
+		card := rules.Cards[id]
+		if card.Category == "personal" {
+			card.Category = "action"
+		}
+		data, err := json.Marshal(card)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards = append(cards, store.Card{ID: id, Type: card.Category, Definition: string(data)})
+	}
+	if err := db.ProvisionActionCards(cards); err != nil {
+		t.Fatal(err)
+	}
 	account := func(op, name string) string {
 		t.Helper()
 		token, e := db.Account(op, name)

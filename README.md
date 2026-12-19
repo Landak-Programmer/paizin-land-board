@@ -48,6 +48,8 @@ docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
 ```
 
+Provision cards with `docker compose exec game /paizin provision-action-cards` before starting games. Repeat the command after upgrading or creating a database. Existing card records are preserved.
+
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Run this for new databases and after upgrading an existing database. Repeating the command preserves existing labels.
 
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.

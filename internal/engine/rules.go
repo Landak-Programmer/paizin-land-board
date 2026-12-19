@@ -4,6 +4,7 @@ type Rules struct {
 	Rounds, StartingReputation int
 	Houses, Classes, Heroines  map[string]string
 	Abilities, Cards           map[string]Event
+	SessionCatalog             map[string]Event
 	Seats                      []Seat
 	Board                      []Space
 	Finale                     string
@@ -17,6 +18,7 @@ type Space struct {
 
 type Event struct {
 	Title, Category, Heroine, Target string
+	GlobalOrder, DrawWeight          int
 	Requires                         Requirement
 	Effects                          []Effect
 	Choices                          []Choice
