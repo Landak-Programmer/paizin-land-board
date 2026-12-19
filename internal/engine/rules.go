@@ -4,6 +4,7 @@ type Rules struct {
 	Rounds, StartingReputation int
 	Board                      []Space
 	Cards                      map[string]Event
+	PlayerChoices              []PlayerChoice
 }
 
 type Space struct {
@@ -33,4 +34,8 @@ type Effect struct {
 	Type   string
 	Item   string
 	Amount int
+}
+
+type PlayerChoice struct {
+	Category, ID, Name string
 }

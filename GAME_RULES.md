@@ -25,3 +25,7 @@ Each player starts with an empty private inventory. Card effects can add or remo
 ## Still undecided
 
 Decide ownership benefits, affordability and debt, confrontation opponents and tuning, heroine interactions and exclusivity, and whether disconnected players may time out or be replaced.
+
+## Player setup
+
+Before the first roll, each player selects an ability, a house, and a class from the game catalog. Both players may select the same options. Ability remains fixed for the game. On their turn before rolling, a player may change house or class without cost. The effects and contents of these catalogs remain undecided.

@@ -38,6 +38,9 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if err := db.ProvisionLocations(locations); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.ProvisionPlayerChoices([]store.PlayerChoice{{Category: "ability", ID: "a", Name: "A"}, {Category: "house", ID: "h", Name: "H"}, {Category: "class", ID: "c", Name: "C"}}); err != nil {
+		t.Fatal(err)
+	}
 	firstPhase := "location"
 	if withCard {
 		firstPhase = "choose"
@@ -138,13 +141,18 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 		return view
 	}
-	if v := read(); v.Version != 0 || v.Actions[0].ID != "roll" {
+	if v := read(); v.Version != 0 || v.Phase != "setup" {
 		t.Fatal(v)
 	}
-	const roll = `{"Version":0,"Command":"roll"}`
+	for i, token := range []string{a, a, a, b, b, b} {
+		choice := []string{"select:ability:a", "select:house:h", "select:class:c"}[i%3]
+		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, i, choice), 200)
+		read()
+	}
+	const roll = `{"Version":6,"Command":"roll"}`
 	expect(b, cmd, roll, 409)
 	expect(c, cmd, roll, 403)
-	expect(a, cmd, `{"Version":0,"Command":"roll","die":6}`, 400)
+	expect(a, cmd, `{"Version":6,"Command":"roll","die":6}`, 400)
 	results := make(chan int, 2)
 	for range 2 {
 		go func() { code, _ := post(a, cmd, roll); results <- code }()
@@ -154,7 +162,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		t.Fatal(x, y)
 	}
 	pending := read()
-	if pending.Phase != firstPhase || pending.Version != 1 {
+	if pending.Phase != firstPhase || pending.Version != 7 {
 		t.Fatal(pending)
 	}
 	socket.CloseNow()
@@ -214,7 +222,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 		ts = httptest.NewTLSServer(server.Handler(db, rules))
 		socket = watch(fresh)
-		if v = read(); len(v.Inventory) != 0 || v.Version != 2 {
+		if v = read(); len(v.Inventory) != 0 || v.Version != 8 {
 			t.Fatal(v)
 		}
 	}

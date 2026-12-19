@@ -7,10 +7,12 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 )
 
 type Player struct {
 	Name                  string
+	Ability, House, Class string
 	Position, Reputation  int
 	Strength, Intelligent int
 }
@@ -22,6 +24,7 @@ type Decision struct {
 
 type State struct {
 	Locations                           []Space
+	PlayerChoices                       []PlayerChoice
 	LandingPosition                     int
 	Catalog                             map[string]Event
 	DrawCounts                          map[string]int
@@ -50,8 +53,11 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		}
 	}
 	s := State{
-		Locations: slices.Clone(r.Board), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
+		Locations: slices.Clone(r.Board), PlayerChoices: slices.Clone(r.PlayerChoices), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
 		Seed: seed, Round: 1, Rounds: r.Rounds, Phase: "roll", Owners: make([]int, len(r.Board)),
+	}
+	if len(r.PlayerChoices) > 0 {
+		s.Phase = "setup"
 	}
 	for i := range s.Owners {
 		s.Owners[i] = -1
@@ -63,6 +69,27 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 }
 
 func (s State) actions(actor int) []Action {
+	if actor < 0 || actor >= len(s.Players) {
+		return nil
+	}
+	if s.Phase == "setup" {
+		p := s.Players[actor]
+		category := ""
+		if p.Ability == "" {
+			category = "ability"
+		} else if p.House == "" {
+			category = "house"
+		} else if p.Class == "" {
+			category = "class"
+		}
+		var actions []Action
+		for _, choice := range s.PlayerChoices {
+			if choice.Category == category {
+				actions = append(actions, Action{"select:" + category + ":" + choice.ID, "Choose " + category + ": " + choice.Name})
+			}
+		}
+		return actions
+	}
 	if actor != s.Active {
 		return nil
 	}
@@ -79,7 +106,13 @@ func (s State) actions(actor int) []Action {
 		}
 		return []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", (s.Locations[pos].Price+9)/10)}, {"fight", "Fight"}}
 	case "roll":
-		return []Action{{"roll", "Roll die"}}
+		actions := []Action{{"roll", "Roll die"}}
+		for _, choice := range s.PlayerChoices {
+			if choice.Category == "house" && choice.ID != s.Players[actor].House || choice.Category == "class" && choice.ID != s.Players[actor].Class {
+				actions = append(actions, Action{"select:" + choice.Category + ":" + choice.ID, "Change " + choice.Category + ": " + choice.Name})
+			}
+		}
+		return actions
 	case "end":
 		return []Action{{"end", "End turn"}}
 	case "choose":
@@ -113,6 +146,29 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	s.Owners = slices.Clone(current.Owners)
 	s.Log = slices.Clone(current.Log)
 	s.Version++
+	if strings.HasPrefix(command, "select:") {
+		parts := strings.SplitN(command, ":", 3)
+		switch parts[1] {
+		case "ability":
+			s.Players[actor].Ability = parts[2]
+		case "house":
+			s.Players[actor].House = parts[2]
+		case "class":
+			s.Players[actor].Class = parts[2]
+		}
+		if s.Phase == "setup" {
+			complete := true
+			for _, player := range s.Players {
+				if player.Ability == "" || player.House == "" || player.Class == "" {
+					complete = false
+				}
+			}
+			if complete {
+				s.Phase = "roll"
+			}
+		}
+		return s, nil
+	}
 	switch s.Phase {
 	case "roll":
 		s.Die = s.draw(6) + 1
@@ -309,6 +365,7 @@ type View struct {
 	Locations                                  []Space
 	Owners, Winners                            []int
 	Players                                    []Player
+	PlayerChoices                              []PlayerChoice
 	Inventory                                  map[string]int
 	Actions                                    []Action
 }
@@ -316,7 +373,7 @@ type View struct {
 func (s State) View(actor int) View {
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
-		Players: slices.Clone(s.Players), Actions: s.actions(actor)}
+		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices), Actions: s.actions(actor)}
 	if actor >= 0 && actor < len(s.Inventory) {
 		v.Inventory = maps.Clone(s.Inventory[actor])
 	}

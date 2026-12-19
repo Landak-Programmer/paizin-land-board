@@ -205,6 +205,8 @@ func _render(game: Dictionary) -> void:
 		_button("Leave room", _lobby)
 		return
 	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
+	if game.Phase == "setup":
+		title = "Choose your ability, house and class"
 	if game.Phase == "finished":
 		var winners := PackedStringArray()
 		for seat in game.Winners:
@@ -215,6 +217,15 @@ func _render(game: Dictionary) -> void:
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
 		_label(screen, "%s   •   %d rep   •   Strength: %d   •   Intelligent: %d" % [who, p.Reputation, p.Strength, p.Intelligent], 16)
+		var selections := PackedStringArray()
+		for category in ["Ability", "House", "Class"]:
+			var selected: String = p.get(category, "")
+			for option in game.get("PlayerChoices", []):
+				if option.Category == category.to_lower() and option.ID == selected:
+					selections.append(category + ": " + option.Name)
+					break
+		if not selections.is_empty():
+			_label(screen, "   •   ".join(selections), 16, MINT)
 	_label(screen, "Inventory", 18, GOLD)
 	var inventory: Dictionary = game.get("Inventory", {})
 	var items := inventory.keys()
@@ -229,7 +240,7 @@ func _render(game: Dictionary) -> void:
 		for action in game.Actions:
 			_button(action.Label, _command.bind(action.ID, version))
 	elif game.Phase != "finished":
-		_label(screen, "Waiting for the other player…")
+		_label(screen, "Waiting for the other player to finish choosing…" if game.Phase == "setup" else "Waiting for the other player…")
 	_button("Return to lobby", _lobby)
 
 

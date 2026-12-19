@@ -1,0 +1,55 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"paizin.land/board/internal/engine"
+)
+
+func TestPlayerSetupAndChanges(t *testing.T) {
+	r := gameRules()
+	r.PlayerChoices = []engine.PlayerChoice{{Category: "ability", ID: "a", Name: "Ability"}, {Category: "house", ID: "h", Name: "House"}, {Category: "house", ID: "h2", Name: "Other house"}, {Category: "class", ID: "c", Name: "Class"}, {Category: "class", ID: "c2", Name: "Other class"}}
+	s := start(t, r)
+	if _, err := engine.Execute(s, 0, s.Version, "roll"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+	for _, actor := range []int{1, 0} {
+		for _, cmd := range []string{"select:ability:a", "select:house:h", "select:class:c"} {
+			var err error
+			s, err = engine.Execute(s, actor, s.Version, cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = json.Unmarshal(raw, &s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if s.Phase != "roll" || s.Active != 0 {
+		t.Fatal(s)
+	}
+	for _, cmd := range []string{"select:house:h2", "select:class:c2"} {
+		if _, err := engine.Execute(s, 1, s.Version, cmd); err != engine.ErrInvalid {
+			t.Fatal(err)
+		}
+		var err error
+		s, err = engine.Execute(s, 0, s.Version, cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.Players[0].House != "h2" || s.Players[0].Class != "c2" || s.Phase != "roll" {
+		t.Fatal(s)
+	}
+	if _, err := engine.Execute(s, 0, s.Version, "select:ability:a"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+	if _, err := engine.Execute(s, 0, s.Version-1, "roll"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+}

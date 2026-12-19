@@ -86,6 +86,8 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		reply(w, 403, "Room unavailable")
+	case errors.Is(err, store.ErrEmptyPlayerChoices):
+		reply(w, 409, err.Error())
 	case errors.Is(err, errOldGame):
 		reply(w, 409, errOldGame.Error())
 	case errors.Is(err, engine.ErrInvalid), errors.Is(err, store.ErrConflict):
@@ -171,7 +173,14 @@ func (s *service) join(id string, u store.User) error {
 	if err != nil {
 		return fmt.Errorf("load locations: %w", err)
 	}
+	choices, err := s.db.PlayerChoices()
+	if err != nil {
+		return err
+	}
 	rules := s.rules
+	for _, choice := range choices {
+		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
+	}
 	rules.Board = make([]engine.Space, len(locations))
 	for i, location := range locations {
 		rules.Board[i] = engine.Space{ID: location.ID, Name: location.Name, Kind: location.Kind, Price: location.Price}
