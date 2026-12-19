@@ -4,35 +4,34 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 )
 
 type Player struct {
-	Seat
 	Name                 string
 	Position, Reputation int
 }
 
 type Decision struct {
 	Card    string
-	Actor   int
 	Targets []int
 }
 
 type State struct {
-	Locations                   []Space
-	LandingPosition             int
-	Catalog                     map[string]Event
-	DrawCounts                  map[string]int
-	Seed                        uint32
-	Version, Active, Round, Die int
-	Phase                       string
-	Players                     []Player
-	Owners                      []int // -1 is unowned
-	Log                         []string
-	Pending                     *Decision
-	Winners                     []int
+	Locations                           []Space
+	LandingPosition                     int
+	Catalog                             map[string]Event
+	DrawCounts                          map[string]int
+	Seed                                uint32
+	Version, Active, Round, Rounds, Die int
+	Phase                               string
+	Players                             []Player
+	Owners                              []int // -1 is unowned
+	Log                                 []string
+	Pending                             *Decision
+	Winners                             []int
 }
 
 type Action struct{ ID, Label string }
@@ -40,39 +39,28 @@ type Action struct{ ID, Label string }
 var ErrInvalid = errors.New("stale or unavailable command")
 
 func New(r Rules, names []string, seed uint32) (State, error) {
-	if len(names) != len(r.Seats) || len(names) == 0 || len(r.Board) == 0 || r.Rounds < 1 {
+	if len(names) == 0 || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
 		return State{}, errors.New("invalid setup")
 	}
-	s := State{Seed: seed, Round: 1, Phase: "roll", Owners: make([]int, len(r.Board))}
-	if r.Board[0].Price > 0 {
-		s.Locations = slices.Clone(r.Board)
+	for _, space := range r.Board {
+		if space.Price < 1 {
+			return State{}, errors.New("invalid location price")
+		}
 	}
-	if r.SessionCatalog != nil {
-		s.Catalog = r.SessionCatalog
-		s.DrawCounts = map[string]int{}
+	s := State{
+		Locations: slices.Clone(r.Board), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
+		Seed: seed, Round: 1, Rounds: r.Rounds, Phase: "roll", Owners: make([]int, len(r.Board)),
 	}
 	for i := range s.Owners {
 		s.Owners[i] = -1
 	}
-	for i, seat := range r.Seats {
-		s.Players = append(s.Players, Player{Seat: seat, Name: names[i], Reputation: r.StartingReputation})
-	}
-	for i, p := range s.Players {
-		ability, ok := r.Abilities[p.Ability]
-		if !ok {
-			return State{}, errors.New("unknown ability")
-		}
-		if err := s.resolve(r, ability, []int{i}); err != nil {
-			return State{}, err
-		}
+	for _, name := range names {
+		s.Players = append(s.Players, Player{Name: name, Reputation: r.StartingReputation})
 	}
 	return s, nil
 }
 
-func (s State) actions(r Rules, actor int) []Action {
-	if s.Catalog != nil {
-		r.Cards = s.Catalog
-	}
+func (s State) actions(actor int) []Action {
 	if actor != s.Active {
 		return nil
 	}
@@ -94,7 +82,7 @@ func (s State) actions(r Rules, actor int) []Action {
 		return []Action{{"end", "End turn"}}
 	case "choose":
 		var a []Action
-		for _, c := range r.Cards[s.Pending.Card].Choices {
+		for _, c := range s.Catalog[s.Pending.Card].Choices {
 			if s.Players[actor].eligible(c.Requires) {
 				a = append(a, Action{"choose:" + c.ID, c.Label})
 			}
@@ -105,23 +93,12 @@ func (s State) actions(r Rules, actor int) []Action {
 }
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.
-func Execute(current State, r Rules, actor, version int, command string) (State, error) {
-	if len(current.Locations) > 0 {
-		r.Board = current.Locations
-	}
-	if current.Version != version || !slices.ContainsFunc(current.actions(r, actor), func(a Action) bool { return a.ID == command }) {
+func Execute(current State, actor, version int, command string) (State, error) {
+	if current.Version != version || !slices.ContainsFunc(current.actions(actor), func(a Action) bool { return a.ID == command }) {
 		return State{}, ErrInvalid
 	}
 	s := current
-	if current.DrawCounts != nil {
-		s.DrawCounts = make(map[string]int, len(current.DrawCounts))
-		for k, v := range current.DrawCounts {
-			s.DrawCounts[k] = v
-		}
-	}
-	if current.Catalog != nil {
-		r.Cards = current.Catalog
-	}
+	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.Players = slices.Clone(current.Players)
 	s.Owners = slices.Clone(current.Owners)
 	s.Log = slices.Clone(current.Log)
@@ -130,11 +107,11 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 	case "roll":
 		s.Die = s.draw(6) + 1
 		s.Log = []string{fmt.Sprintf("%s rolled %d", s.Players[actor].Name, s.Die)}
-		if err := s.apply(r, actor, []Effect{{Type: "move", Amount: s.Die}}); err != nil {
+		if err := s.apply(actor, []Effect{{Type: "move", Amount: s.Die}}); err != nil {
 			return State{}, err
 		}
 		s.LandingPosition = s.Players[actor].Position
-		if err := s.land(r); err != nil {
+		if err := s.land(); err != nil {
 			return State{}, err
 		}
 		if s.Phase == "end" {
@@ -162,9 +139,9 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 		}
 		s.Phase = "end"
 	case "choose":
-		for _, c := range r.Cards[s.Pending.Card].Choices {
+		for _, c := range s.Catalog[s.Pending.Card].Choices {
 			if "choose:"+c.ID == command {
-				if err := s.resolve(r, Event{Title: c.Label, Effects: c.Effects}, s.Pending.Targets); err != nil {
+				if err := s.resolve(Event{Title: c.Label, Effects: c.Effects}, s.Pending.Targets); err != nil {
 					return State{}, err
 				}
 				s.Pending = nil
@@ -174,15 +151,13 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 			}
 		}
 	case "end":
-		if err := s.endTurn(r); err != nil {
-			return State{}, err
-		}
+		s.endTurn()
 	}
 	return s, nil
 }
 
 func (s *State) location() {
-	if len(s.Locations) == 0 || s.Players[s.Active].Position != s.LandingPosition {
+	if s.Players[s.Active].Position != s.LandingPosition {
 		return
 	}
 	pos := s.Players[s.Active].Position
@@ -191,51 +166,12 @@ func (s *State) location() {
 	}
 }
 
-func (s *State) land(r Rules) error {
-	p := s.Players[s.Active]
-	if s.Catalog != nil {
-		return s.landCatalog(r)
-	}
-	var deck []string
-	for _, id := range r.Board[p.Position].Deck {
-		card, ok := r.Cards[id]
-		if !ok {
-			return errors.New("unknown card")
-		}
-		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
-			deck = append(deck, id)
-		}
-	}
-	s.Phase = "end"
-	if len(deck) == 0 {
-		return nil
-	}
-	id := deck[s.draw(len(deck))]
-	card := r.Cards[id]
-	targets := []int{s.Active}
-	if card.Target == "all" {
-		targets = s.targets(card.Requires)
-	} else if card.Target != "self" {
-		return errors.New("unknown target")
-	}
-	if len(card.Choices) == 0 {
-		return s.resolve(r, card, targets)
-	}
-	s.Pending = &Decision{id, s.Active, targets}
-	s.Phase = "choose"
-	s.Log = append(s.Log, card.Title)
-	return nil
-}
-
-// landCatalog chooses a type first, then applies that type's draw rules.
-func (s *State) landCatalog(r Rules) error {
+// land chooses a type first, then applies that type's draw rules.
+func (s *State) land() error {
 	p := s.Players[s.Active]
 	groups := map[string][]string{}
 	var globals []string
 	for id, card := range s.Catalog {
-		if id == r.Finale {
-			continue
-		}
 		if card.Category == "global" {
 			globals = append(globals, id)
 			continue
@@ -303,9 +239,9 @@ func (s *State) landCatalog(r Rules) error {
 		return errors.New("unknown target")
 	}
 	if len(card.Choices) == 0 {
-		return s.resolve(r, card, targets)
+		return s.resolve(card, targets)
 	}
-	s.Pending = &Decision{id, s.Active, targets}
+	s.Pending = &Decision{id, targets}
 	s.Phase = "choose"
 	s.Log = append(s.Log, card.Title)
 	return nil
@@ -321,11 +257,11 @@ func (s State) targets(req Requirement) []int {
 	return ids
 }
 
-func (s *State) resolve(r Rules, e Event, targets []int) error {
+func (s *State) resolve(e Event, targets []int) error {
 	s.Log = append(s.Log, e.Title)
 	for _, i := range targets {
 		if s.Players[i].eligible(e.Requires) {
-			if err := s.apply(r, i, e.Effects); err != nil {
+			if err := s.apply(i, e.Effects); err != nil {
 				return err
 			}
 		}
@@ -333,16 +269,9 @@ func (s *State) resolve(r Rules, e Event, targets []int) error {
 	return nil
 }
 
-func (s *State) endTurn(r Rules) error {
+func (s *State) endTurn() {
 	next := (s.Active + 1) % len(s.Players)
-	if next == 0 && s.Round == r.Rounds {
-		final, ok := r.Cards[r.Finale]
-		if !ok {
-			return errors.New("missing finale")
-		}
-		if err := s.resolve(r, final, s.targets(final.Requires)); err != nil {
-			return err
-		}
+	if next == 0 && s.Round == s.Rounds {
 		high := -1
 		for i, p := range s.Players {
 			if p.Reputation > high {
@@ -354,48 +283,31 @@ func (s *State) endTurn(r Rules) error {
 			}
 		}
 		s.Phase = "finished"
-		return nil
+		return
 	}
 	if next == 0 {
 		s.Round++
 	}
 	s.Active = next
 	s.Phase = "roll"
-	return nil
-}
-
-type PlayerView struct {
-	Name, House, Class, Ability string
-	Reputation, Position        int
 }
 
 type View struct {
 	Version, Actor, Round, Rounds, Active, Die int
 	Phase, Prompt                              string
-	Board, Log                                 []string
+	Log                                        []string
 	Locations                                  []Space
 	Owners, Winners                            []int
-	Players                                    []PlayerView
+	Players                                    []Player
 	Actions                                    []Action
 }
 
-func (s State) View(r Rules, actor int) View {
-	if s.Catalog != nil {
-		r.Cards = s.Catalog
-	}
-	if len(s.Locations) > 0 {
-		r.Board = s.Locations
-	}
-	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: r.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
-		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners), Actions: s.actions(r, actor)}
+func (s State) View(actor int) View {
+	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
+		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
+		Players: slices.Clone(s.Players), Actions: s.actions(actor)}
 	if s.Pending != nil {
-		v.Prompt = r.Cards[s.Pending.Card].Title
-	}
-	for _, space := range r.Board {
-		v.Board = append(v.Board, space.Name)
-	}
-	for _, p := range s.Players {
-		v.Players = append(v.Players, PlayerView{p.Name, r.Houses[p.House], r.Classes[p.Class], r.Abilities[p.Ability].Title, p.Reputation, p.Position})
+		v.Prompt = s.Catalog[s.Pending.Card].Title
 	}
 	return v
 }

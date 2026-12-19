@@ -8,20 +8,19 @@
 | --- | --- | --- |
 | frontend/ | Godot Controls, board, last roll, animations, token entry and interaction | Same-origin HTTPS and WSS |
 | Caddyfile | Serve the generated Web directory, terminate TLS and forward /api/* | Private Unix socket |
-| cmd/paizin | Wire one Go process or perform a local account operation | content, server, store |
+| cmd/paizin | Wire one Go process or perform a local account operation | engine, server, store |
 | internal/server | Authenticate, enforce membership, load and commit snapshots, notify subscribers | store, engine, net/http, coder/websocket |
 | internal/store | Token hashes, account identities, membership, migrations and opaque snapshots | database/sql and modernc.org/sqlite |
-| internal/content | Embed and decode the trusted campus catalog | engine definition types |
 | internal/engine | Rules, transitions, random draws, actions and scoring | Go standard library only |
 
-The browser receives no catalog decks or random cursor. Its only browser bridge reads the hosting origin. Godot generates the WebAssembly loader. Never edit export artifacts.
+The browser receives no card catalog or random cursor. Its only browser bridge reads the hosting origin. Godot generates the WebAssembly loader. Never edit export artifacts.
 
 ## State and execution
 
 1. Joining the second distinct account calls `engine.New(rules, names, seed)`. The application supplies cryptographic seed material. The engine owns subsequent random draws. Account IDs stay in SQLite and player indexes identify seats inside the game.
-2. One serialized `engine.State` per room holds the random cursor, version, round, active index, phase, last die, players, ownership by space, pending decision, turn log and winners. New games snapshot the ordered database locations, card catalog and type draw counts. The global draw count also tracks progress through the ordered global cards. Games created before location snapshots must be finished on the previous version. A projection is disposable.
-3. `engine.Execute(current, rules, actor, version, command)` validates the actor, phase, observed version and action ID using the same legal actions shown to that player. It copies mutable slices before resolution. Invalid requests and failed effects discard the draft.
-4. A roll moves and resolves landing in one transition. Input boundaries are roll, choose, location and end. A pending decision stores the event ID, actor and selected targets. End starts a turn or resolves the finale and enters finished. Only engine internals change drafts.
+2. One serialized `engine.State` per room holds the random cursor, version, round and round limit, active index, phase, last die, players, ownership by space, pending decision, turn log and winners. New games snapshot the ordered database locations, card catalog and type draw counts. The global draw count also tracks progress through the ordered global cards. Games created before the round limit was stored must be finished on the version that started them. A projection is disposable.
+3. `engine.Execute(current, actor, version, command)` validates the actor, phase, observed version and action ID using the same legal actions shown to that player. It copies mutable slices before resolution. Invalid requests and failed effects discard the draft.
+4. A roll moves and resolves landing in one transition. Input boundaries are roll, choose, location and end. A pending decision stores the event ID and selected targets. End starts a turn or scores the last round and enters finished. Only engine internals change drafts.
 5. Each successful command advances one version. A conditional SQLite update replaces the exact prior snapshot. Only the winning write publishes an update. Clients never retry commands automatically. A stale command returns 409.
 6. `State.View` supplies a detached, seat-specific projection. A buffered wake-up per WSS subscriber coalesces changes. Each refresh reloads committed state and rechecks token and membership. The turn log is for display, not replay.
 

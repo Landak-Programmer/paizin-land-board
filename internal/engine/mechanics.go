@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Mulberry32 keeps the existing playtest sequence and one serializable cursor.
+// Mulberry32 uses one serializable cursor.
 func (s *State) draw(n int) int {
 	s.Seed += 0x6D2B79F5
 	x := s.Seed
@@ -15,10 +15,10 @@ func (s *State) draw(n int) int {
 }
 
 func (p Player) eligible(q Requirement) bool {
-	return p.Reputation >= q.Reputation && (q.House == "" || q.House == p.House) && (q.Class == "" || q.Class == p.Class) && q.Stat == ""
+	return p.Reputation >= q.Reputation
 }
 
-func (s *State) apply(r Rules, i int, effects []Effect) error {
+func (s *State) apply(i int, effects []Effect) error {
 	p := &s.Players[i]
 	log := func(format string, args ...any) { s.Log = append(s.Log, p.Name+" "+fmt.Sprintf(format, args...)) }
 	for _, e := range effects {
@@ -30,21 +30,9 @@ func (s *State) apply(r Rules, i int, effects []Effect) error {
 			p.Reputation += e.Amount
 			log("%+d reputation", e.Amount)
 		case "move":
-			n := len(r.Board)
+			n := len(s.Locations)
 			p.Position = ((p.Position+e.Amount)%n + n) % n
-			log("arrived at %s", r.Board[p.Position].Name)
-		case "house":
-			if r.Houses[e.ID] == "" {
-				return errors.New("unknown house")
-			}
-			p.House = e.ID
-			log("joined %s", r.Houses[e.ID])
-		case "class":
-			if r.Classes[e.ID] == "" {
-				return errors.New("unknown class")
-			}
-			p.Class = e.ID
-			log("joined %s", r.Classes[e.ID])
+			log("arrived at %s", s.Locations[p.Position].Name)
 		default:
 			return fmt.Errorf("unknown effect %q", e.Type)
 		}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -9,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"paizin.land/board/internal/content"
+	"paizin.land/board/internal/engine"
 	"paizin.land/board/internal/server"
 	"paizin.land/board/internal/store"
 )
@@ -24,31 +23,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if len(os.Args) == 2 && os.Args[1] == "provision-locations" {
-		var locations []store.Location
-		for i, space := range content.Campus().Board {
-			locations = append(locations, store.Location{ID: space.ID, Position: i, Name: space.Name, Kind: "neutral", Price: 5})
-		}
-		if err := db.ProvisionLocations(locations); err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
-	if len(os.Args) == 2 && os.Args[1] == "provision-action-cards" {
-		var cards []store.Card
-		for id, card := range content.Campus().Cards {
-			kind := card.Category
-			if kind == "personal" {
-				kind = "action"
-			}
-			card.Category = kind
-			data, err := json.Marshal(card)
-			if err != nil {
-				log.Fatal(err)
-			}
-			cards = append(cards, store.Card{ID: id, Type: kind, Definition: string(data)})
-		}
-		if err := db.ProvisionActionCards(cards); err != nil {
+	if len(os.Args) == 2 && os.Args[1] == "provision-card-types" {
+		if err := db.ProvisionActionCards(nil); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -61,7 +37,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-action-cards|provision-locations]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-card-types]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {
@@ -87,6 +63,6 @@ func main() {
 		log.Fatal(err)
 	}
 	defer ln.Close()
-	srv := &http.Server{Handler: server.Handler(db, content.Campus()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	srv := &http.Server{Handler: server.Handler(db, engine.Rules{Rounds: 4, StartingReputation: 5}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(srv.Serve(ln))
 }

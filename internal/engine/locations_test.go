@@ -4,32 +4,26 @@ import (
 	"encoding/json"
 	"testing"
 
-	"paizin.land/board/internal/content"
 	"paizin.land/board/internal/engine"
 )
 
 func TestLocationConquestAndVisits(t *testing.T) {
-	r := content.Campus()
-	for i := range r.Board {
-		r.Board[i].Price = 5
-		r.Board[i].Kind = "neutral"
-		r.Board[i].Deck = nil
-	}
+	r := gameRules()
 	s := start(t, r)
-	s = act(t, s, r, "roll")
+	s = act(t, s, "roll")
 	pos := s.Players[0].Position
 	if s.Phase != "location" || s.Owners[pos] != -1 {
 		t.Fatal(s)
 	}
-	if _, err := engine.Execute(s, r, 1, s.Version, "conquer"); err != engine.ErrInvalid {
+	if _, err := engine.Execute(s, 1, s.Version, "conquer"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
 	old := s
-	s = act(t, s, r, "conquer")
+	s = act(t, s, "conquer")
 	if s.Owners[pos] != 0 || s.Players[0].Reputation != 0 || old.Owners[pos] != -1 {
 		t.Fatal(s)
 	}
-	if _, err := engine.Execute(s, r, 0, old.Version, "conquer"); err != engine.ErrInvalid {
+	if _, err := engine.Execute(s, 0, old.Version, "conquer"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
 	s.Active = 1
@@ -43,69 +37,62 @@ func TestLocationConquestAndVisits(t *testing.T) {
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	restored = act(t, restored, r, "pay")
+	restored = act(t, restored, "pay")
 	if restored.Players[0].Reputation != 1 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 {
 		t.Fatal(restored)
 	}
 	s.Players[1].Reputation = 0
-	s = act(t, s, r, "pay")
+	s = act(t, s, "pay")
 	if s.Phase != "end" || s.Players[0].Reputation != 0 || s.Players[1].Reputation != 0 || s.Log[len(s.Log)-1] != "Reconciliation triggered" {
 		t.Fatal(s)
 	}
 }
 
 func TestLocationAfterCardChoice(t *testing.T) {
-	r := fixed("mural")
-	for i := range r.Board {
-		r.Board[i].Price = 5
-	}
-	s := act(t, start(t, r), r, "roll")
+	r := gameRules()
+	r.Cards = map[string]engine.Event{"decision": choiceCard()}
+	s := act(t, start(t, r), "roll")
 	if s.Phase != "choose" {
 		t.Fatal(s)
 	}
-	s = act(t, s, r, "choose:help")
+	s = act(t, s, "choose:accept")
 	if s.Phase != "location" || s.Players[0].Reputation != 6 {
 		t.Fatal(s)
 	}
-	s = act(t, s, r, "skip-location")
+	s = act(t, s, "skip-location")
 	if s.Phase != "end" {
 		t.Fatal(s)
 	}
 }
 
 func TestUnaffordableConquestAndFight(t *testing.T) {
-	r := content.Campus()
+	r := gameRules()
 	for i := range r.Board {
 		r.Board[i].Price = 10
-		r.Board[i].Deck = nil
 	}
-	s := act(t, start(t, r), r, "roll")
+	s := act(t, start(t, r), "roll")
 	pos := s.Players[0].Position
-	if len(s.View(r, 0).Actions) != 1 || s.View(r, 0).Actions[0].ID != "skip-location" {
-		t.Fatal(s.View(r, 0).Actions)
+	if len(s.View(0).Actions) != 1 || s.View(0).Actions[0].ID != "skip-location" {
+		t.Fatal(s.View(0).Actions)
 	}
-	if _, err := engine.Execute(s, r, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
 	s.Owners[pos] = 1
-	s = act(t, s, r, "fight")
+	s = act(t, s, "fight")
 	if s.Phase != "end" || s.Owners[pos] != 1 || s.Players[0].Reputation != 5 {
 		t.Fatal(s)
 	}
 }
 
 func TestLocationCatalogIsSaved(t *testing.T) {
-	r := content.Campus()
-	for i := range r.Board {
-		r.Board[i].Price = 5
-		r.Board[i].Deck = nil
-	}
+	r := gameRules()
 	s := start(t, r)
 	r.Board[4].Price = 99
 	r.Board[4].Name = "Changed"
-	s = act(t, s, r, "roll")
-	v := s.View(r, 0)
-	if v.Locations[4].Price != 5 || v.Board[4] == "Changed" {
+	s = act(t, s, "roll")
+	v := s.View(0)
+	if v.Locations[4].Price != 5 || v.Locations[4].Name == "Changed" {
 		t.Fatal(v)
 	}
 }

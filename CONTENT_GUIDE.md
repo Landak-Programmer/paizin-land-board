@@ -1,9 +1,15 @@
-# Authoring campus content
+# Authoring game content
 
-Edit shipped defaults in `internal/content/campus.json`, rebuild the server, and run `paizin provision-action-cards` to insert missing database cards. Existing records are preserved. New games load the database card and location catalogs. Use stable, unique IDs.
+New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when the second player joins.
 
-A card has a category, title, target, requirements, and either effects or choices. The personal category provisions as action. Valid effects change reputation, move a player, or change a house or class. Decisions need a legal option. New games skip cards that use unsupported mechanics and log their IDs.
+## Locations
 
-Provision the shipped board with `paizin provision-locations`. Existing rows are preserved. Location position determines movement order. Each location has a kind and positive reputation price. Changes to the catalog apply to new games.
+Populate `locations` with the intended board before starting rooms. Provide an `id`, `name`, `kind`, positive reputation `price`, and unique `position` for each row. Positions start at zero and must be contiguous. Position zero is the starting location.
+
+## Cards
+
+Run `paizin provision-card-types` before adding rows to `action_cards`. Set `type_code` to `action`, `global`, or `heroine`. The JSON `definition` includes the matching category, a title, a target, and effects or choices. Global cards target all players and run in ascending `GlobalOrder`. Action and heroine cards target the active player. Heroine cards include a heroine ID and can specify a `DrawWeight`.
+
+Supported effects change reputation or move a player. Card and choice requirements can specify a minimum reputation. The server logs and skips cards that use unsupported mechanics. A room can play with an empty card catalog.
 
 See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative rules in the engine.

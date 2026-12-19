@@ -92,7 +92,6 @@ func _lobby() -> void:
 	socket.close()
 	socket = WebSocketPeer.new()
 	authorized = false
-	_label(screen, "Welcome to campus", 26)
 	_label(screen, "Use your private account token to play.", 18, MINT)
 	credential = LineEdit.new()
 	credential.secret = true
@@ -200,7 +199,7 @@ func _render(game: Dictionary) -> void:
 	code.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	screen.add_child(code)
 	if game.get("Waiting", false):
-		_label(screen, "Share the room code above with a classmate.", 20)
+		_label(screen, "Share the room code above with the other player.", 20)
 		_label(screen, "Waiting for the second player…", 17, MINT)
 		_button("Leave room", _lobby)
 		return
@@ -214,14 +213,14 @@ func _render(game: Dictionary) -> void:
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
-		_label(screen, "%s   •   %s / %s   •   %d rep" % [who, p.House, p.Class, p.Reputation], 16)
+		_label(screen, "%s   •   %d rep" % [who, p.Reputation], 16)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
 	if game.Actions:
 		for action in game.Actions:
 			_button(action.Label, _command.bind(action.ID, version))
 	elif game.Phase != "finished":
-		_label(screen, "Waiting for your classmate…")
+		_label(screen, "Waiting for the other player…")
 	_button("Return to lobby", _lobby)
 
 
@@ -229,24 +228,14 @@ func _board(game: Dictionary) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 3
 	screen.add_child(grid)
-	var layout := [0, 1, 2, 7, -1, 3, 6, 5, 4]
-	if game.Board.size() != 8:
-		layout = range(game.Board.size())
-		layout.append(-1)
-	for index in layout:
+	for index in game.Locations.size():
+		var location: Dictionary = game.Locations[index]
 		var tile := PanelContainer.new()
 		tile.custom_minimum_size = Vector2(160, 73)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.add_theme_stylebox_override("panel", _style(GOLD if index == -1 else CREAM))
+		tile.add_theme_stylebox_override("panel", _style(CREAM))
 		grid.add_child(tile)
-		if index == -1:
-			var die := _label(tile, "Roll  %d" % game.Die if game.Die else "Campus", 22, DARK)
-			create_tween().tween_property(die, "modulate:a", 1.0, 0.3).from(0.0)
-			continue
-		var lines := PackedStringArray(["%02d   %s" % [index + 1, game.Board[index]]])
-		if game.get("Locations", []).size() > index:
-			var location: Dictionary = game.Locations[index]
-			lines.append("%s • %d rep" % [location.Kind, location.Price])
+		var lines := PackedStringArray([location.Name, "%s • %d rep" % [location.Kind, location.Price]])
 		var owner := int(game.Owners[index])
 		if owner >= 0:
 			lines.append("Owner: " + game.Players[owner].Name)
@@ -254,3 +243,6 @@ func _board(game: Dictionary) -> void:
 			if p.Position == index:
 				lines.append("• " + p.Name)
 		_label(tile, "\n".join(lines), 15, DARK)
+	if game.Die:
+		var die := _label(screen, "Last roll  %d" % game.Die, 22, GOLD)
+		create_tween().tween_property(die, "modulate:a", 1.0, 0.3).from(0.0)

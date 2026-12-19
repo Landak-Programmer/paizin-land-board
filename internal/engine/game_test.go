@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	"paizin.land/board/internal/content"
 	"paizin.land/board/internal/engine"
 )
 
@@ -18,60 +17,78 @@ func start(t *testing.T, r engine.Rules) engine.State {
 	return s
 }
 
-func act(t *testing.T, s engine.State, r engine.Rules, id string) engine.State {
+func act(t *testing.T, s engine.State, id string) engine.State {
 	t.Helper()
-	n, err := engine.Execute(s, r, s.Active, s.Version, id)
+	n, err := engine.Execute(s, s.Active, s.Version, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return n
 }
 
-func fixed(id string) engine.Rules {
-	r := content.Campus()
-	for i := range r.Board {
-		r.Board[i].Deck = []string{id}
+func gameRules() engine.Rules {
+	r := engine.Rules{Rounds: 4, StartingReputation: 5}
+	for _, name := range []string{"North", "East", "South", "West", "Center"} {
+		r.Board = append(r.Board, engine.Space{Name: name, Kind: "neutral", Price: 5})
 	}
 	return r
 }
 
+func reward(category, title string) engine.Event {
+	card := engine.Event{Category: category, Title: title, Target: "self",
+		Effects: []engine.Effect{{Type: "reputation", Amount: 1}}}
+	if category == "global" {
+		card.Target = "all"
+	}
+	return card
+}
+
+func choiceCard() engine.Event {
+	return engine.Event{Category: "action", Title: "Choose a reward", Target: "self",
+		Choices: []engine.Choice{
+			{ID: "accept", Label: "Accept", Effects: []engine.Effect{{Type: "reputation", Amount: 1}}},
+			{ID: "costly", Label: "Costly", Requires: engine.Requirement{Reputation: 10}},
+		}}
+}
+
 func TestSeededTurn(t *testing.T) {
-	r := content.Campus()
+	r := gameRules()
 	s := start(t, r)
 	if s.Active != 0 || s.Phase != "roll" || s.Players[0].Reputation != 5 {
 		t.Fatal(s)
 	}
-	n := act(t, s, r, "roll")
-	if !reflect.DeepEqual(n, act(t, start(t, r), r, "roll")) || n.Die != 4 || n.Players[0].Position != 4 || n.Players[0].Reputation != 7 || n.Players[1].Reputation != 5 {
+	n := act(t, s, "roll")
+	if !reflect.DeepEqual(n, act(t, start(t, r), "roll")) || n.Die != 4 || n.Players[0].Position != 4 || n.Players[0].Reputation != 5 || n.Players[1].Reputation != 5 {
 		t.Fatal(n)
 	}
-	if !reflect.DeepEqual(s, start(t, r)) || act(t, n, r, "end").Active != 1 {
+	if !reflect.DeepEqual(s, start(t, r)) || n.Phase != "location" || len(n.DrawCounts) != 0 || act(t, act(t, n, "skip-location"), "end").Active != 1 {
 		t.Fatal("turn ownership or mutation")
 	}
 }
 
 func TestRejectAndRollback(t *testing.T) {
-	r := fixed("assembly")
+	r := gameRules()
+	bad := reward("global", "Invalid reward")
+	bad.Effects = append(bad.Effects, engine.Effect{Type: "reputation", Amount: -10})
+	r.Cards = map[string]engine.Event{"bad": bad}
 	s := start(t, r)
 	for _, x := range []struct {
 		actor, version int
 		id             string
 	}{{1, 0, "roll"}, {0, 1, "roll"}, {0, 0, "end"}, {0, 0, "roll:6"}} {
-		if _, err := engine.Execute(s, r, x.actor, x.version, x.id); err != engine.ErrInvalid {
+		if _, err := engine.Execute(s, x.actor, x.version, x.id); err != engine.ErrInvalid {
 			t.Fatal(x)
 		}
 	}
-	bad := r.Cards["assembly"]
-	bad.Effects = append(bad.Effects, engine.Effect{Type: "reputation", Amount: -10})
-	r.Cards["assembly"] = bad
-	if _, err := engine.Execute(s, r, 0, 0, "roll"); err == nil || !reflect.DeepEqual(s, start(t, r)) {
+	if _, err := engine.Execute(s, 0, 0, "roll"); err == nil || !reflect.DeepEqual(s, start(t, r)) {
 		t.Fatal("partial transaction")
 	}
 }
 
 func TestDecisionAndEligibility(t *testing.T) {
-	r := fixed("mural")
-	s := act(t, start(t, r), r, "roll")
+	r := gameRules()
+	r.Cards = map[string]engine.Event{"decision": choiceCard()}
+	s := act(t, start(t, r), "roll")
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -79,24 +96,24 @@ func TestDecisionAndEligibility(t *testing.T) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Phase != "choose" || len(s.View(r, 0).Actions) != 1 || len(s.View(r, 1).Actions) != 0 {
+	if s.Phase != "choose" || len(s.View(0).Actions) != 1 || len(s.View(1).Actions) != 0 {
 		t.Fatal(s)
 	}
-	if _, err := engine.Execute(s, r, 0, s.Version, "choose:sponsor"); err != engine.ErrInvalid {
+	if _, err := engine.Execute(s, 0, s.Version, "choose:costly"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
-	s = act(t, s, r, "choose:help")
+	s = act(t, s, "choose:accept")
 	if s.Players[0].Reputation != 6 || s.Owners[4] != -1 {
 		t.Fatal(s)
 	}
 }
 
-func TestGraduation(t *testing.T) {
-	r := fixed("assembly")
+func TestScoreAfterLastRound(t *testing.T) {
+	r := gameRules()
 	r.Rounds = 1
 	s := start(t, r)
-	for _, cmd := range []string{"roll", "end", "roll", "end"} {
-		s = act(t, s, r, cmd)
+	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end"} {
+		s = act(t, s, cmd)
 	}
 	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1}) {
 		t.Fatal(s)

@@ -1,7 +1,5 @@
 package store
 
-import "errors"
-
 type Card struct {
 	ID, Type, Definition string
 }
@@ -40,11 +38,5 @@ func (s *Store) ActionCards() ([]Card, error) {
 		}
 		cards = append(cards, card)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(cards) == 0 {
-		return nil, errors.New("action card catalog is empty")
-	}
-	return cards, nil
+	return cards, rows.Err()
 }

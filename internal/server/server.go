@@ -108,7 +108,7 @@ func (s *service) join(id string, u store.User) error {
 			if err := json.Unmarshal(room.Snapshot, &game); err != nil {
 				return err
 			}
-			if len(game.Locations) == 0 {
+			if game.Rounds == 0 {
 				return errOldGame
 			}
 		}
@@ -131,32 +131,17 @@ func (s *service) join(id string, u store.User) error {
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
 			return fmt.Errorf("card %s: %w", row.ID, err)
 		}
-		// The original shipped cards included mechanics outside the current rules.
-		switch row.ID {
-		case "mural":
-			if len(card.Choices) == 2 && card.Choices[0].ID == "help" && card.Choices[1].ID == "sponsor" {
-				card.Choices = card.Choices[:1]
-			}
-		case "study":
-			if len(card.Effects) == 2 && card.Effects[0].Type == "modifier" && card.Effects[1].Type == "reputation" {
-				card.Effects = card.Effects[1:]
-			}
-		case "relay":
-			if len(card.Effects) == 1 && card.Effects[0].Type == "contest" {
-				continue
-			}
-		}
-		if !supportedCard(card) {
+		if !supportedCard(card, row.Definition) {
 			log.Printf("skipping unsupported card %s", row.ID)
 			continue
 		}
 		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
 			return fmt.Errorf("unknown card type %s", row.Type)
 		}
-		if card.Category != row.Type || card.Title == "" || (card.Target != "self" && card.Target != "all") || (row.Type == "global" && card.Target != "all") || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && s.rules.Heroines[card.Heroine] == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
+		if card.Category != row.Type || card.Title == "" || (card.Target != "self" && card.Target != "all") || (row.Type == "global" && card.Target != "all") || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
 			return fmt.Errorf("invalid card %s", row.ID)
 		}
-		if row.Type == "global" && row.ID != s.rules.Finale {
+		if row.Type == "global" {
 			if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
 				return fmt.Errorf("invalid global order on card %s", row.ID)
 			}
@@ -180,9 +165,6 @@ func (s *service) join(id string, u store.User) error {
 		}
 		catalog[row.ID] = card
 	}
-	if finale, ok := catalog[s.rules.Finale]; !ok || finale.Category != "global" || len(finale.Choices) != 0 {
-		return errors.New("missing finale card")
-	}
 	locations, err := s.db.Locations()
 	if err != nil {
 		return fmt.Errorf("load locations: %w", err)
@@ -192,12 +174,7 @@ func (s *service) join(id string, u store.User) error {
 	for i, location := range locations {
 		rules.Board[i] = engine.Space{ID: location.ID, Name: location.Name, Kind: location.Kind, Price: location.Price}
 	}
-	rules.Abilities = make(map[string]engine.Event, len(s.rules.Abilities))
-	for id, ability := range s.rules.Abilities {
-		ability.Effects = nil
-		rules.Abilities[id] = ability
-	}
-	rules.SessionCatalog = catalog
+	rules.Cards = catalog
 	game, err := engine.New(rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
 	if err != nil {
 		return err
@@ -209,14 +186,27 @@ func (s *service) join(id string, u store.User) error {
 	return s.db.Join(id, u.ID, data)
 }
 
-func supportedCard(card engine.Event) bool {
-	if card.Requires.Stat != "" {
+func supportedCard(card engine.Event, definition string) bool {
+	// A rule that the engine cannot evaluate must never become an unrestricted card.
+	type requirements struct {
+		House, Class, Stat string
+	}
+	var legacy struct {
+		Requires requirements
+		Choices  []struct{ Requires requirements }
+	}
+	if err := json.Unmarshal([]byte(definition), &legacy); err != nil || legacy.Requires != (requirements{}) {
 		return false
+	}
+	for _, choice := range legacy.Choices {
+		if choice.Requires != (requirements{}) {
+			return false
+		}
 	}
 	valid := func(effects []engine.Effect) bool {
 		for _, effect := range effects {
 			switch effect.Type {
-			case "reputation", "move", "house", "class":
+			case "reputation", "move":
 			default:
 				return false
 			}
@@ -227,7 +217,7 @@ func supportedCard(card engine.Event) bool {
 		return false
 	}
 	for _, choice := range card.Choices {
-		if choice.Requires.Stat != "" || !valid(choice.Effects) {
+		if !valid(choice.Effects) {
 			return false
 		}
 	}
@@ -249,7 +239,7 @@ func (s *service) load(id string, u store.User) (store.Room, engine.State, int, 
 	}
 	if room.Snapshot != nil {
 		err = json.Unmarshal(room.Snapshot, &game)
-		if err == nil && len(game.Locations) == 0 {
+		if err == nil && game.Rounds == 0 {
 			return room, game, actor, errOldGame
 		}
 	}
@@ -264,7 +254,7 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if room.Snapshot == nil {
 		return engine.ErrInvalid
 	}
-	next, err := engine.Execute(current, s.rules, actor, version, command)
+	next, err := engine.Execute(current, actor, version, command)
 	if err != nil {
 		return err
 	}
@@ -328,7 +318,7 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		}
 		var payload any = map[string]bool{"Waiting": true}
 		if room.Snapshot != nil {
-			payload = game.View(s.rules, actor)
+			payload = game.View(actor)
 		}
 		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		err = wsjson.Write(writeCtx, conn, payload)

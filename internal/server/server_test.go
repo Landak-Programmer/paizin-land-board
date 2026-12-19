@@ -14,43 +14,43 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"paizin.land/board/internal/content"
 	"paizin.land/board/internal/engine"
 	"paizin.land/board/internal/server"
 	"paizin.land/board/internal/store"
 )
 
 func TestPrivateSession(t *testing.T) {
+	t.Run("with card", func(t *testing.T) { testPrivateSession(t, true) })
+	t.Run("without cards", func(t *testing.T) { testPrivateSession(t, false) })
+}
+
+func testPrivateSession(t *testing.T, withCard bool) {
 	path := filepath.Join(t.TempDir(), "game.sqlite")
-	rules := content.Campus()
-	for i := range rules.Board {
-		rules.Board[i].Deck = []string{"mural"}
-	}
+	rules := engine.Rules{Rounds: 4, StartingReputation: 5}
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var locations []store.Location
-	for i, space := range rules.Board {
-		locations = append(locations, store.Location{ID: space.ID, Position: i, Name: space.Name, Kind: "neutral", Price: 5})
+	locations := []store.Location{
+		{ID: "north", Name: "North", Kind: "neutral", Position: 0, Price: 5},
+		{ID: "south", Name: "South", Kind: "neutral", Position: 1, Price: 5},
 	}
 	if err := db.ProvisionLocations(locations); err != nil {
 		t.Fatal(err)
 	}
-	var cards []store.Card
-	for _, id := range []string{"mural", "graduation"} {
-		card := rules.Cards[id]
-		if card.Category == "personal" {
-			card.Category = "action"
+	firstPhase := "location"
+	if withCard {
+		firstPhase = "choose"
+		card := engine.Event{Title: "Choose a reward", Category: "action", Target: "self",
+			Choices: []engine.Choice{{ID: "accept", Label: "Accept", Effects: []engine.Effect{{Type: "reputation", Amount: 1}}}},
 		}
 		data, err := json.Marshal(card)
 		if err != nil {
 			t.Fatal(err)
 		}
-		cards = append(cards, store.Card{ID: id, Type: card.Category, Definition: string(data)})
-	}
-	if err := db.ProvisionActionCards(cards); err != nil {
-		t.Fatal(err)
+		if err := db.ProvisionActionCards([]store.Card{{ID: "reward", Type: "action", Definition: string(data)}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	account := func(op, name string) string {
 		t.Helper()
@@ -154,7 +154,7 @@ func TestPrivateSession(t *testing.T) {
 		t.Fatal(x, y)
 	}
 	pending := read()
-	if pending.Phase != "choose" || pending.Version != 1 {
+	if pending.Phase != firstPhase || pending.Version != 1 {
 		t.Fatal(pending)
 	}
 	socket.CloseNow()
@@ -166,7 +166,7 @@ func TestPrivateSession(t *testing.T) {
 	}
 	ts = httptest.NewTLSServer(server.Handler(db, rules))
 	socket = watch(a)
-	if v := read(); v.Phase != "choose" || v.Die != pending.Die {
+	if v := read(); v.Phase != firstPhase || v.Die != pending.Die {
 		t.Fatal(v)
 	}
 	account("revoke", "Ada")
