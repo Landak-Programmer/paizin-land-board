@@ -3,7 +3,7 @@ package engine
 import "testing"
 
 func TestFightPreview(t *testing.T) {
-	s := State{Players: []Player{{Strength: 20, Intelligent: 10}, {Strength: 10, Intelligent: 20}}, Locations: []Space{{Price: 51}}}
+	s := State{Players: []Player{{Strength: 20, Intelligent: 10}, {Strength: 10, Intelligent: 20}, {}, {}}, Locations: []Space{{Price: 51}}}
 	for _, tc := range []struct {
 		kind         string
 		a, d, chance int
@@ -23,7 +23,7 @@ func TestFightPreview(t *testing.T) {
 }
 
 func TestFightAffordabilityAndPayment(t *testing.T) {
-	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}}, Players: []Player{{Name: "A", Position: 0, Reputation: 25, NonUsableReputation: 100}, {Name: "B"}}, Owners: []int{1}, ClaimValues: []int{26}, Phase: "location"}
+	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}}, Players: []Player{{Name: "A", Position: 0, Reputation: 25, NonUsableReputation: 100}, {Name: "B"}, {}, {}}, Owners: []int{1}, ClaimValues: []int{26}, Phase: "location"}
 	if _, err := Execute(s, 0, 0, "fight"); err != ErrInvalid || s.View(0).FightPreview != nil {
 		t.Fatal("fight must require 26 usable reputation")
 	}
@@ -60,7 +60,7 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 
 func TestFightPreservesClaimableReputation(t *testing.T) {
 	for _, claim := range []int{0, 50, 100} {
-		s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 100}}, Players: []Player{{Name: "A", Reputation: 100, NonUsableReputation: 7}, {Name: "B", Reputation: 100}}, Owners: []int{1}, ClaimValues: []int{claim}, Phase: "location"}
+		s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 100}}, Players: []Player{{Name: "A", Reputation: 100, NonUsableReputation: 7}, {Name: "B", Reputation: 100}, {}, {}}, Owners: []int{1}, ClaimValues: []int{claim}, Phase: "location"}
 		for turn := 0; turn < 2; turn++ {
 			actor := turn % 2
 			s.Active = actor
@@ -87,7 +87,7 @@ func TestFightPreservesClaimableReputation(t *testing.T) {
 }
 
 func TestOldFreeLocationRemainsUnclaimable(t *testing.T) {
-	s := State{Locations: []Space{{Price: 51}}, Owners: []int{0}, FreeLocations: []bool{true}, Players: []Player{{}}, Phase: "end"}
+	s := State{Locations: []Space{{Price: 51}}, Owners: []int{0}, FreeLocations: []bool{true}, Players: []Player{{}, {}, {}, {}}, Phase: "end"}
 	if s.View(0).ClaimableReputation[0] != 0 {
 		t.Fatal("legacy free location has claim value")
 	}

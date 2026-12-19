@@ -39,6 +39,8 @@ grep 'GODOT_THREADS_ENABLED = false' web/index.html
 
 Engine tests require only Go. Integration tests use temporary SQLite files and local TLS sockets. Godot exports the release directly to web/. Re-export after frontend changes. Generated files are ignored. In restricted build environments, populate the Go module cache with a trusted Go proxy or verified cache before building. Keep checksum validation enabled.
 
+Run the four-player balance simulation with `PAIZIN_BALANCE=1 go test ./internal/engine -run TestFourPlayerBalance -timeout 20m -v`. It runs 50,000 matches for each of five scenarios using seeded dice, fixed unlock schedules and a consistent purchase and fight policy. The simulation isolates the dice, property economy and buffs. Live card effects and organic heroine progression are outside this benchmark.
+
 ## Local play
 
 ```sh
@@ -46,6 +48,8 @@ docker compose config -q
 docker compose up -d --build
 docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
+docker compose exec game /paizin create Cam
+docker compose exec game /paizin create Dee
 ```
 
 Install the shipped board into an empty SQLite location catalog with `docker compose exec game /paizin provision-locations`. Add the shipped houses and classes with `docker compose exec game /paizin provision-player-choices`, and populate the ability choices before starting games. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for these catalogs.
@@ -56,7 +60,7 @@ Before using an existing database with this release, finish active rooms on the 
 
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
-For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. In a second browser enter the other token and the room code, then join. Roll, answer any card prompt and end the turn. Reload and resume with the same token and code. Confirm both screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
+For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play 25 rounds. Reload and resume with the same token and room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
 
 Revoke with `docker compose exec game /paizin revoke Ada`. Issue a replacement with `docker compose exec game /paizin rotate Ada`. There is no public signup or guest access.
 

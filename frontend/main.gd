@@ -189,7 +189,7 @@ func _process(_delta: float) -> void:
 
 
 func _render(game: Dictionary) -> void:
-	var revision := int(game.get("Version", -2))
+	var revision := int(game.get("Version", -2 - int(game.get("JoinedPlayers", 0))))
 	if revision == version:
 		return
 	version = revision
@@ -200,8 +200,12 @@ func _render(game: Dictionary) -> void:
 	code.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	screen.add_child(code)
 	if game.get("Waiting", false):
-		_label(screen, "Share the room code above with the other player.", 20)
-		_label(screen, "Waiting for the second player…", 17, MINT)
+		_label(screen, "Share the room code with the other players.", 20)
+		var names: Array = game.get("Names", [])
+		_label(screen, "%d/%d players" % [game.JoinedPlayers, game.RequiredPlayers], 17, MINT)
+		for seat in int(game.RequiredPlayers):
+			var player_name: String = names[seat] if seat < names.size() else "Waiting for player"
+			_label(screen, "Seat %d  •  %s%s" % [seat + 1, player_name, " (you)" if seat == int(game.Actor) else ""], 16)
 		_button("Leave room", _lobby)
 		return
 	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
@@ -215,6 +219,23 @@ func _render(game: Dictionary) -> void:
 			winners.append(game.Players[int(seat)].Name)
 		title = "Winner   •   " + " & ".join(winners)
 	_label(screen, title, 21, GOLD)
+	if game.Actions:
+		for action in game.Actions:
+			_button(action.Label, _command.bind(action.ID, version))
+	elif game.Phase != "finished":
+		_label(screen, "Waiting for everyone to finish choosing…" if game.Phase == "setup" else "Waiting for the active player…")
+	var roll: Dictionary = game.get("Roll", {})
+	var throws = roll.get("Throws")
+	if throws:
+		var results := PackedStringArray()
+		for dice in throws:
+			results.append("%d + %d" % [dice[0], dice[1]])
+		_label(screen, "Throws  " + "  →  ".join(results), 20, GOLD)
+		if roll.Jailed:
+			_label(screen, "Three doubles  •  Movement canceled", 16, MINT)
+		else:
+			var final_dice: Array = roll.Final
+			_label(screen, "Final dice %d + %d  •  %d spaces" % [final_dice[0], final_dice[1], roll.Distance], 16, MINT)
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
@@ -265,15 +286,12 @@ func _render(game: Dictionary) -> void:
 				lines.append("Confession: " + heroine.ConfessionReason)
 			_label(screen, "\n".join(lines), 15, MINT)
 	_board(game)
-	_label(screen, "\n".join(game.Log), 16, MINT)
+	_label(screen, "\n".join(game.Log if game.Log else []), 16, MINT)
+	if int(game.get("ProjectedPropertyIncome", 0)) > 0:
+		_label(screen, "Property Empire  •  Projected income %d" % game.ProjectedPropertyIncome, 16, MINT)
 	var fight = game.get("FightPreview")
 	if fight != null:
 		_label(screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: pay %d and take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.WinCost, fight.LossCost], 16)
-	if game.Actions:
-		for action in game.Actions:
-			_button(action.Label, _command.bind(action.ID, version))
-	elif game.Phase != "finished":
-		_label(screen, "Waiting for the other player to finish choosing…" if game.Phase == "setup" else "Waiting for the other player…")
 	_button("Return to lobby", _lobby)
 
 
@@ -296,6 +314,3 @@ func _board(game: Dictionary) -> void:
 			if p.Position == index:
 				lines.append("• " + p.Name)
 		_label(tile, "\n".join(lines), 15, DARK)
-	if game.Die:
-		var die := _label(screen, "Last roll  %d" % game.Die, 22, GOLD)
-		create_tween().tween_property(die, "modulate:a", 1.0, 0.3).from(0.0)

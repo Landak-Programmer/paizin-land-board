@@ -1,6 +1,6 @@
 # Authoring game content
 
-New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when the second player joins.
+New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when the fourth player joins.
 
 ## Locations
 
@@ -16,7 +16,7 @@ See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative
 
 ## Player choices
 
-Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Run `paizin provision-player-choices` to add the houses and classes defined for the shipped heroines without replacing existing choices. Abilities must still be added separately. Each category needs at least one row. New games snapshot these options when the second player joins.
+Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Run `paizin provision-player-choices` to add the houses and classes defined for the shipped heroines without replacing existing choices. Abilities must still be added separately. Each category needs at least one row. New games snapshot these options when the fourth player joins.
 
 ## Heroine progression framework
 
@@ -37,4 +37,4 @@ Heart 4 consumes the configured number of the required inventory item on a succe
 
 Romantic cards are action cards with `RomanticCard` set to `date-invitation` or `confession`, a title, `Target` set to `self`, and an optional positive `DrawWeight`. They must have no effects or choices. Do not use the reserved item IDs in ordinary inventory effects. Action-card draw weights default to one. Romantic cards use the existing private, process-lifetime inventory. Their effects remain available in the location and end phases, without consuming the turn; whether activation should consume an action remains an open design decision.
 
-Buff descriptions and unlocked status are exposed in the game view, but do not change gameplay: ability and passive buff effects have not yet been defined or implemented. `Portrait` is reserved for future asset support.
+The engine applies the four shipped heroines’ buffs at Hearts 3 and 5 and supplies their descriptions to the game view using the stable IDs `yaz`, `alyaa`, `roze` and `honey`. Display text for custom IDs does not define new gameplay effects. `Portrait` is reserved for future asset support.

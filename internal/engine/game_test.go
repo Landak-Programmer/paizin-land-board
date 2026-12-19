@@ -10,7 +10,7 @@ import (
 
 func start(t *testing.T, r engine.Rules) engine.State {
 	t.Helper()
-	s, err := engine.New(r, []string{"Ada", "Lin"}, 1)
+	s, err := engine.New(r, []string{"Ada", "Lin", "Mo", "Sam"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestSeededTurn(t *testing.T) {
 		t.Fatal(s)
 	}
 	n := act(t, s, "roll")
-	if !reflect.DeepEqual(n, act(t, start(t, r), "roll")) || n.Die != 4 || n.Players[0].Position != 4 || n.Players[0].Reputation != 25 || n.Players[1].Reputation != 5 {
+	if !reflect.DeepEqual(n, act(t, start(t, r), "roll")) || n.Roll.Distance != 5 || n.Players[0].Position != 0 || n.Players[0].Reputation != 25 || n.Players[1].Reputation != 5 {
 		t.Fatal(n)
 	}
 	if !reflect.DeepEqual(s, start(t, r)) || n.Phase != "location" || len(n.DrawCounts) != 0 || act(t, act(t, n, "skip-location"), "end").Active != 1 {
@@ -132,10 +132,10 @@ func TestScoreAfterLastRound(t *testing.T) {
 	r := gameRules()
 	r.Rounds = 1
 	s := start(t, r)
-	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end"} {
+	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end"} {
 		s = act(t, s, cmd)
 	}
-	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1}) {
+	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1, 2, 3}) {
 		t.Fatal(s)
 	}
 }
@@ -145,7 +145,7 @@ func TestNonUsableReputationCountsForScore(t *testing.T) {
 	r.Rounds = 1
 	s := start(t, r)
 	s.Players[0].NonUsableReputation = 100
-	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end"} {
+	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end"} {
 		s = act(t, s, cmd)
 	}
 	if !reflect.DeepEqual(s.Winners, []int{0}) {

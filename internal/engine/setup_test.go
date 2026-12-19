@@ -14,7 +14,7 @@ func TestPlayerSetupAndChanges(t *testing.T) {
 	if _, err := engine.Execute(s, 0, s.Version, "roll"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
-	for _, actor := range []int{1, 0} {
+	for _, actor := range []int{1, 3, 2, 0} {
 		for _, cmd := range []string{"select:ability:a", "select:house:h", "select:class:c"} {
 			var err error
 			s, err = engine.Execute(s, actor, s.Version, cmd)

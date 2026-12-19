@@ -254,6 +254,16 @@ func (s State) heroineViews(actor int) []HeroineView {
 	result := make([]HeroineView, 0, len(ids))
 	for _, id := range ids {
 		h := configs[id]
+		switch id {
+		case "yaz":
+			h.MiniBuff, h.MajorBuff = YazMini, YazMajor
+		case "alyaa":
+			h.MiniBuff, h.MajorBuff = AlyaaMini, AlyaaMajor
+		case "roze":
+			h.MiniBuff, h.MajorBuff = RozeMini, RozeMajor
+		case "honey":
+			h.MiniBuff, h.MajorBuff = HoneyMini, HoneyMajor
+		}
 		h.HouseModifiers = maps.Clone(h.HouseModifiers)
 		h.ClassModifiers = maps.Clone(h.ClassModifiers)
 		h.LocationModifiers = maps.Clone(h.LocationModifiers)

@@ -20,7 +20,7 @@ func TestReconciliationChoicesAndDebt(t *testing.T) {
 	s.Phase = "location"
 	old := s
 	s = act(t, s, "pay")
-	if s.Phase != "reconcile" || s.Players[0].Reputation != 0 || s.View(0).ReconciliationDebt != 5 || s.Players[1].Reputation != 15 || s.Players[0].NonUsableReputation != 100 || !reflect.DeepEqual(s.View(0).ClaimableReputation, []int{28, 100}) {
+	if s.Phase != "reconcile" || s.Players[0].Reputation != 0 || s.View(0).ReconciliationDebt != 5 || s.Players[1].Reputation != 15 || s.Players[0].NonUsableReputation != 100 || !reflect.DeepEqual(s.View(0).ClaimableReputation, []int{28, 100, 0, 0}) {
 		t.Fatal(s)
 	}
 	if len(s.View(1).Actions) != 0 || old.Players[0].Reputation != 5 {
@@ -60,7 +60,7 @@ func TestLossesReconcileOtherPlayersAndScoreNegative(t *testing.T) {
 	if s.Phase != "location" || s.Players[0].Reputation != -75 || s.Players[1].Reputation != -90 || s.Players[1].NonUsableReputation != 10 || s.Owners[0] != -1 {
 		t.Fatal(s)
 	}
-	s.Phase, s.Round, s.Rounds, s.Active = "end", 1, 1, 1
+	s.Phase, s.Round, s.Rounds, s.Active = "end", 1, 1, 3
 	s = act(t, s, "end")
 	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0}) {
 		t.Fatal(s)

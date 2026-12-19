@@ -1,0 +1,44 @@
+package engine
+
+const (
+	YazMini    = "Adjust one die of the final throw by up to 1."
+	YazMajor   = "Adjust one die of the final throw by up to 2."
+	AlyaaMini  = "+5 attacking power, or +8 at sports locations."
+	AlyaaMajor = "+15 attacking power, or +18 at sports locations. Fight entry and victory cost 35% of price, with at most 100 reputation in savings."
+	RozeMini   = "Unowned properties cost 20% less, or 30% less at academic locations."
+	RozeMajor  = "Earn 3 usable reputation per owned property at turn end, doubled for academic properties and capped at 30."
+	HoneyMini  = "Earn 25 usable reputation per natural double that grants another throw."
+	HoneyMajor = "Dice differing by one grant an extra throw once per turn."
+)
+
+func (s State) conquestCost(actor, pos int) int {
+	space := s.Locations[pos]
+	if s.Players[actor].Hearts["roze"] < 3 {
+		return space.Price
+	}
+	rate := 80
+	if space.Kind == "academic" {
+		rate = 70
+	}
+	return percentCost(space.Price, rate)
+}
+
+func percentCost(price, rate int) int {
+	return price/100*rate + (price%100*rate+99)/100
+}
+
+func (s State) propertyIncome(actor int) int {
+	if s.Players[actor].Hearts["roze"] < 5 {
+		return 0
+	}
+	income := 0
+	for pos, owner := range s.Owners {
+		if owner == actor {
+			income += 3
+			if s.Locations[pos].Kind == "academic" {
+				income += 3
+			}
+		}
+	}
+	return min(income, 30)
+}

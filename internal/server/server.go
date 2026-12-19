@@ -102,24 +102,21 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) join(id string, u store.User) error {
-	room, err := s.db.Room(id)
-	if err != nil {
-		return err
-	}
-	if u == room.Host || u == room.Opponent {
-		if room.Snapshot != nil {
-			var game engine.State
-			if err := json.Unmarshal(room.Snapshot, &game); err != nil {
-				return err
-			}
-			if game.Rounds == 0 {
-				return errOldGame
-			}
-		}
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	room, game, _, err := s.load(id, u)
+	if err == nil {
 		return nil
 	}
-	if room.Opponent.ID != 0 {
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	seat := len(room.Members)
+	if seat == 0 || seat >= engine.PlayerCount || room.Snapshot != nil {
 		return sql.ErrNoRows
+	}
+	if seat < engine.PlayerCount-1 {
+		return s.db.Join(id, u.ID, seat, nil)
 	}
 	var seed [4]byte
 	rand.Read(seed[:])
@@ -186,7 +183,12 @@ func (s *service) join(id string, u store.User) error {
 		rules.Board[i] = engine.Space{ID: location.ID, Name: location.Name, Kind: location.Kind, Price: location.Price}
 	}
 	rules.Cards = catalog
-	game, err := engine.New(rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
+	names := make([]string, 0, engine.PlayerCount)
+	for _, member := range room.Members {
+		names = append(names, member.Name)
+	}
+	names = append(names, u.Name)
+	game, err = engine.New(rules, names, binary.LittleEndian.Uint32(seed[:]))
 	if err != nil {
 		return err
 	}
@@ -194,7 +196,7 @@ func (s *service) join(id string, u store.User) error {
 	if err != nil {
 		return err
 	}
-	return s.db.Join(id, u.ID, data)
+	return s.db.Join(id, u.ID, seat, data)
 }
 
 func supportedCard(card engine.Event, definition string) bool {
@@ -245,16 +247,19 @@ func (s *service) load(id string, u store.User) (store.Room, engine.State, int, 
 	if err != nil {
 		return room, game, 0, err
 	}
-	actor := 0
-	if u != room.Host {
-		if u != room.Opponent {
-			return room, game, 0, sql.ErrNoRows
+	actor := -1
+	for seat, member := range room.Members {
+		if member.ID == u.ID {
+			actor = seat
+			break
 		}
-		actor = 1
+	}
+	if actor < 0 {
+		return room, game, 0, sql.ErrNoRows
 	}
 	if room.Snapshot != nil {
 		err = json.Unmarshal(room.Snapshot, &game)
-		if err == nil && game.Rounds == 0 {
+		if err == nil && (game.RulesVersion != engine.GameplayVersion || len(game.Players) != engine.PlayerCount) {
 			return room, game, actor, errOldGame
 		}
 	}
@@ -335,9 +340,18 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		s.stateMu.Lock()
 		room, game, actor, err := s.load(auth.Room, user)
 		game.Inventory = s.inventories[auth.Room]
-		var payload any = map[string]bool{"Waiting": true}
-		if err == nil && room.Snapshot != nil {
-			payload = game.View(actor)
+		var payload any
+		if err == nil {
+			if room.Snapshot != nil {
+				payload = game.View(actor)
+			} else {
+				names := make([]string, 0, len(room.Members))
+				for _, member := range room.Members {
+					names = append(names, member.Name)
+				}
+				payload = map[string]any{"Waiting": true, "RequiredPlayers": engine.PlayerCount,
+					"JoinedPlayers": len(names), "Names": names, "Actor": actor}
+			}
 		}
 		s.stateMu.Unlock()
 		if errors.Is(err, errOldGame) {

@@ -31,24 +31,25 @@ type Reconciliation struct {
 }
 
 type State struct {
-	Locations                           []Space
-	PlayerChoices                       []PlayerChoice
-	LandingPosition                     int
-	Catalog                             map[string]Event
-	DrawCounts                          map[string]int
-	Seed                                uint32
-	Version, Active, Round, Rounds, Die int
-	Phase                               string
-	Players                             []Player
-	Inventory                           []map[string]int `json:"-"`
-	Owners                              []int            // -1 is unowned
-	FreeLocations                       []bool
-	ClaimValues                         []int
-	Log                                 []string
-	PendingDebts                        []int
-	Reconciliation                      *Reconciliation
-	Pending                             *Decision
-	Winners                             []int
+	Locations                                    []Space
+	PlayerChoices                                []PlayerChoice
+	LandingPosition                              int
+	Catalog                                      map[string]Event
+	DrawCounts                                   map[string]int
+	Seed                                         uint32
+	Version, Active, Round, Rounds, RulesVersion int
+	Roll                                         MovementRoll
+	Phase                                        string
+	Players                                      []Player
+	Inventory                                    []map[string]int `json:"-"`
+	Owners                                       []int            // -1 is unowned
+	FreeLocations                                []bool
+	ClaimValues                                  []int
+	Log                                          []string
+	PendingDebts                                 []int
+	Reconciliation                               *Reconciliation
+	Pending                                      *Decision
+	Winners                                      []int
 }
 
 type Action struct{ ID, Label string }
@@ -56,7 +57,7 @@ type Action struct{ ID, Label string }
 var ErrInvalid = errors.New("stale or unavailable command")
 
 func New(r Rules, names []string, seed uint32) (State, error) {
-	if len(names) == 0 || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
+	if len(names) != PlayerCount || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
 		return State{}, errors.New("invalid setup")
 	}
 	if err := validateHeroineCatalog(r.Cards); err != nil {
@@ -69,7 +70,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 	}
 	s := State{
 		Locations: slices.Clone(r.Board), PlayerChoices: slices.Clone(r.PlayerChoices), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
-		Seed: seed, Round: 1, Rounds: r.Rounds, Phase: "roll", Owners: make([]int, len(r.Board)),
+		Seed: seed, RulesVersion: GameplayVersion, Round: 1, Rounds: r.Rounds, Phase: "roll", Owners: make([]int, len(r.Board)),
 	}
 	if len(r.PlayerChoices) > 0 {
 		s.Phase = "setup"
@@ -120,7 +121,7 @@ func (s State) actions(actor int) []Action {
 	if actor != s.Active {
 		return nil
 	}
-	if s.Phase == "location" || s.Phase == "end" {
+	if (s.Phase == "location" || s.Phase == "end") && !s.Roll.Jailed {
 		return append(s.locationActions(actor), s.romanticActions(actor)...)
 	}
 	return s.locationActions(actor)
@@ -128,23 +129,29 @@ func (s State) actions(actor int) []Action {
 
 func (s State) locationActions(actor int) []Action {
 	switch s.Phase {
+	case "adjust":
+		return s.adjustmentActions(actor)
 	case "location":
 		pos := s.Players[actor].Position
 		owner := s.Owners[pos]
 		if owner < 0 {
 			actions := []Action{{"skip-location", "End turn"}}
-			if s.Players[actor].Reputation >= s.Locations[pos].Price && s.canConquer(actor, pos) {
-				actions = append([]Action{{"conquer", fmt.Sprintf("Conquer (%d reputation)", s.Locations[pos].Price)}}, actions...)
+			cost := s.conquestCost(actor, pos)
+			if s.Players[actor].Reputation >= cost && s.canConquer(actor, pos) {
+				actions = append([]Action{{"conquer", fmt.Sprintf("Conquer (%d reputation)", cost)}}, actions...)
 			}
 			return actions
 		}
 		actions := []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", (s.Locations[pos].Price+9)/10)}}
-		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" && s.Players[actor].Reputation >= fightWinCost(s.Locations[pos].Price) {
-			actions = append(actions, Action{"fight", "Fight"})
+		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" {
+			preview := s.fightPreview(actor, pos, owner)
+			if s.Players[actor].Reputation >= preview.WinCost {
+				actions = append(actions, Action{"fight", fmt.Sprintf("Fight (%d%% chance, %d reputation on victory)", preview.Chance, preview.WinCost)})
+			}
 		}
 		return actions
 	case "roll":
-		actions := []Action{{"roll", "Roll die"}}
+		actions := []Action{{"roll", "Roll 2d6"}}
 		for _, choice := range s.PlayerChoices {
 			if choice.Category == "house" && choice.ID != s.Players[actor].House || choice.Category == "class" && choice.ID != s.Players[actor].Class {
 				actions = append(actions, Action{"select:" + choice.Category + ":" + choice.ID, "Change " + choice.Category + ": " + choice.Name})
@@ -218,7 +225,19 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	}
 	power := func(p Player) int { return p.Strength*str + p.Intelligent*intel }
 	a, d := power(s.Players[actor]), power(s.Players[owner])
-	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), (s.Locations[pos].Price + 4) / 5, fightWinCost(s.Locations[pos].Price), str, intel}
+	price := s.Locations[pos].Price
+	winCost := fightWinCost(price)
+	hearts := s.Players[actor].Hearts["alyaa"]
+	if hearts >= 5 {
+		a += 15
+		winCost = max(percentCost(price, 35), winCost-100)
+	} else if hearts >= 3 {
+		a += 5
+	}
+	if hearts >= 3 && str == 2 {
+		a += 3
+	}
+	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), percentCost(price, 20), winCost, str, intel}
 }
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.
@@ -281,28 +300,24 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	}
 	switch s.Phase {
 	case "roll":
-		s.Die = s.draw(6) + 1
-		s.Log = []string{fmt.Sprintf("%s rolled %d", s.Players[actor].Name, s.Die)}
-		if err := s.apply(actor, []Effect{{Type: "move", Amount: s.Die}}); err != nil {
+		if err := s.rollMovement(actor); err != nil {
 			return State{}, err
 		}
-		s.LandingPosition = s.Players[actor].Position
-		if err := s.land(); err != nil {
+	case "adjust":
+		if err := s.adjustMovement(actor, command); err != nil {
 			return State{}, err
-		}
-		if s.Phase == "end" {
-			s.location()
 		}
 	case "location":
 		pos := s.Players[actor].Position
 		owner := s.Owners[pos]
 		switch command {
 		case "conquer":
-			s.Players[actor].Reputation -= s.Locations[pos].Price
+			cost := s.conquestCost(actor, pos)
+			s.Players[actor].Reputation -= cost
 			s.Owners[pos] = actor
 			s.FreeLocations[pos] = false
-			s.ClaimValues[pos] = s.Locations[pos].Price
-			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s", s.Players[actor].Name, s.Locations[pos].Name))
+			s.ClaimValues[pos] = cost
+			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s for %d reputation", s.Players[actor].Name, s.Locations[pos].Name, cost))
 		case "pay":
 			cost := (s.Locations[pos].Price + 9) / 10
 			s.Players[actor].Reputation -= cost
@@ -521,6 +536,10 @@ func (s *State) resolve(e Event, targets []int) error {
 }
 
 func (s *State) endTurn() {
+	if income := s.propertyIncome(s.Active); income > 0 {
+		s.Players[s.Active].Reputation += income
+		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from Property Empire", s.Players[s.Active].Name, income))
+	}
 	next := (s.Active + 1) % len(s.Players)
 	if next == 0 && s.Round == s.Rounds {
 		high := 0
@@ -546,27 +565,33 @@ func (s *State) endTurn() {
 }
 
 type View struct {
-	Version, Actor, Round, Rounds, Active, Die int
-	ReconciliationPlayer, ReconciliationDebt   int
-	Phase, Prompt                              string
-	Log                                        []string
-	Locations                                  []Space
-	Owners, Winners                            []int
-	ClaimableReputation, TotalReputation       []int
-	Players                                    []Player
-	PlayerChoices                              []PlayerChoice
-	Inventory                                  map[string]int
-	Heroines                                   []HeroineView
-	Actions                                    []Action
-	FightPreview                               *FightPreview
+	Version, Actor, Round, Rounds, Active    int
+	Roll                                     MovementRoll
+	ProjectedPropertyIncome                  int
+	ReconciliationPlayer, ReconciliationDebt int
+	Phase, Prompt                            string
+	Log                                      []string
+	Locations                                []Space
+	Owners, Winners                          []int
+	ClaimableReputation, TotalReputation     []int
+	Players                                  []Player
+	PlayerChoices                            []PlayerChoice
+	Inventory                                map[string]int
+	Heroines                                 []HeroineView
+	Actions                                  []Action
+	FightPreview                             *FightPreview
 }
 
 func (s State) View(actor int) View {
-	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
+	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Roll: s.Roll, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
 		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices), Actions: s.actions(actor)}
 	for i := range v.Players {
 		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
+	}
+	v.Roll.Throws = slices.Clone(s.Roll.Throws)
+	if actor >= 0 && actor < len(s.Players) {
+		v.ProjectedPropertyIncome = s.propertyIncome(actor)
 	}
 	v.ClaimableReputation = s.claimableReputation()
 	v.TotalReputation = make([]int, len(s.Players))

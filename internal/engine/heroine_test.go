@@ -10,7 +10,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	card := Event{Title: "Meet A", Category: "heroine", Heroine: "a", Target: "self", HeroineConfig: h}
 	date := Event{Title: "Date Invitation", Category: "action", Target: "self", RomanticCard: DateInvitation}
 	confession := Event{Title: "Confession", Category: "action", Target: "self", RomanticCard: Confession}
-	s, err := New(Rules{Rounds: 4, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"a": card, "date": date, "confession": confession}}, []string{"A", "B"}, 1)
+	s, err := New(Rules{Rounds: 4, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"a": card, "date": date, "confession": confession}}, []string{"A", "B", "C", "D"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 }
 
 func TestMovementEffectReputation(t *testing.T) {
-	s := State{Players: []Player{{}}, Locations: []Space{{ID: "gate"}, {ID: "other"}}}
+	s := State{Players: []Player{{}, {}, {}, {}}, Locations: []Space{{ID: "gate"}, {ID: "other"}}}
 	if err := s.apply(0, []Effect{{Type: "move", Amount: 1}, {Type: "move", Amount: -1}, {Type: "move", Amount: 0}}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestMovementEffectReputation(t *testing.T) {
 func TestHeroineCommitmentAllowsOtherFriendships(t *testing.T) {
 	h := &HeroineConfig{Name: "Other", Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}}
 	c := Event{Category: "heroine", Heroine: "other", HeroineConfig: h}
-	s := State{Players: []Player{{Hearts: map[string]int{"first": 4}}}, Locations: []Space{{Kind: "school"}}, Catalog: map[string]Event{"other": c}, Inventory: []map[string]int{{DateInvitation: 1}}}
+	s := State{Players: []Player{{Hearts: map[string]int{"first": 4}}, {}, {}, {}}, Locations: []Space{{Kind: "school"}}, Catalog: map[string]Event{"other": c}, Inventory: []map[string]int{{DateInvitation: 1}}}
 	for i := 0; i < 4; i++ {
 		s.encounter(0, c)
 	}
@@ -111,7 +111,7 @@ func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 	h := &HeroineConfig{Name: "A", Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}}
 	encounter := Event{Title: "Meet", Category: "heroine", Heroine: "a", Target: "self", HeroineConfig: h}
 	date := Event{Title: "Date", Category: "action", Target: "self", RomanticCard: DateInvitation}
-	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"date": date}}, []string{"one", "two"}, 1)
+	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"date": date}}, []string{"one", "two", "three", "four"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 func TestAdditionalRomanceRequirements(t *testing.T) {
 	h := &HeroineConfig{Name: "Yaz", Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 3, Heart5Intelligence: 20, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
 	card := Event{Title: "Meet Yaz", Category: "heroine", Heroine: "yaz", Target: "self", HeroineConfig: h}
-	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"yaz": card}}, []string{"one", "two"}, 1)
+	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"yaz": card}}, []string{"one", "two", "three", "four"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAdditionalRomanceRequirements(t *testing.T) {
 
 func TestHeroineClassAndHouseWeights(t *testing.T) {
 	card := Event{DrawWeight: 2, HeroineConfig: &HeroineConfig{ClassModifiers: map[string]int{"budi": 1}, HouseModifiers: map[string]int{"pahlawan": 1}}}
-	s := State{Players: []Player{{}}, Locations: []Space{{}}}
+	s := State{Players: []Player{{}, {}, {}, {}}, Locations: []Space{{}}}
 	for _, tc := range []struct {
 		class, house string
 		want         int

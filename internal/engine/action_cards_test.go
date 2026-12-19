@@ -65,7 +65,7 @@ func TestGlobalSequenceAndExhaustion(t *testing.T) {
 	s := start(t, rules)
 	for _, title := range []string{"First", "Second"} {
 		s = act(t, s, "roll")
-		if s.Log[len(s.Log)-3] != title {
+		if s.Log[len(s.Log)-5] != title {
 			t.Fatalf("unexpected log: %v", s.Log)
 		}
 		raw, _ := json.Marshal(s)
@@ -105,14 +105,18 @@ func TestHeroineWeights(t *testing.T) {
 	rules.Cards = map[string]engine.Event{"light": light, "heavy": heavy}
 	counts := map[string]int{}
 	for seed := uint32(1); seed <= 1000; seed++ {
-		s, err := engine.New(rules, []string{"Ada", "Lin"}, seed)
+		s, err := engine.New(rules, []string{"Ada", "Lin", "Mo", "Sam"}, seed)
 		if err != nil {
 			t.Fatal(err)
 		}
 		s = act(t, s, "roll")
+		if s.Roll.Jailed {
+			counts["jail"]++
+			continue
+		}
 		counts[s.Log[len(s.Log)-2]]++
 	}
-	if counts["Heavy"] < 650 || counts["Heavy"] > 850 || counts["Light"]+counts["Heavy"] != 1000 {
+	if counts["Heavy"] < 650 || counts["Heavy"] > 850 || counts["jail"]+counts["Light"]+counts["Heavy"] != 1000 {
 		t.Fatal(counts)
 	}
 }

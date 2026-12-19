@@ -26,7 +26,7 @@ func TestPrivateSession(t *testing.T) {
 
 func testPrivateSession(t *testing.T, withCard bool) {
 	path := filepath.Join(t.TempDir(), "game.sqlite")
-	rules := engine.Rules{Rounds: 4, StartingReputation: 5}
+	rules := engine.Rules{Rounds: 25, StartingReputation: 5}
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +64,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		return token
 	}
 	a, b, c := account("create", "Ada"), account("create", "Bea"), account("create", "Cam")
+	d, outsider := account("create", "Dee"), account("create", "Eli")
 	handler := server.Handler(db, rules)
 	insecure := httptest.NewRequest("POST", "http://game/api/rooms", nil)
 	insecure.Header.Set("X-Forwarded-Proto", "https")
@@ -109,7 +110,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		t.Fatal("create")
 	}
 	join, cmd := "/"+id+"/join", "/"+id+"/commands"
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	watch := func(token string) *websocket.Conn {
 		t.Helper()
@@ -128,8 +129,29 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		t.Fatal(err)
 	}
 	expect(b, join, "", 200)
-	expect(c, join, "", 403)
-	other := watch(c)
+	expect(b, join, "", 200)
+	expect(c, join, "", 200)
+	for {
+		var lobby struct{ JoinedPlayers, RequiredPlayers int }
+		if err := wsjson.Read(ctx, socket, &lobby); err != nil {
+			t.Fatal(err)
+		}
+		if lobby.JoinedPlayers == 3 && lobby.RequiredPlayers == 4 {
+			break
+		}
+	}
+	joins := make(chan int, 2)
+	for _, token := range []string{d, outsider} {
+		go func() { code, _ := post(token, join, ""); joins <- code }()
+	}
+	xJoin, yJoin := <-joins, <-joins
+	if min(xJoin, yJoin) != 200 || max(xJoin, yJoin) != 403 {
+		t.Fatal(xJoin, yJoin)
+	}
+	if code, _ := post(d, join, ""); code == 403 {
+		d, outsider = outsider, d
+	}
+	other := watch(outsider)
 	if _, _, err = other.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatal("unauthorized subscription", err)
 	}
@@ -141,18 +163,44 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 		return view
 	}
-	if v := read(); v.Version != 0 || v.Phase != "setup" {
-		t.Fatal(v)
+	readAt := func(version int) engine.View {
+		for {
+			if v := read(); v.Version >= version {
+				return v
+			}
+		}
 	}
-	for i, token := range []string{a, a, a, b, b, b} {
+	for {
+		v := read()
+		if v.Phase == "setup" && v.Version == 0 && len(v.Players) == 4 {
+			break
+		}
+	}
+	for i, token := range []string{a, a, a, b, b, b, c, c, c, d, d, d} {
 		choice := []string{"select:ability:a", "select:house:h", "select:class:c"}[i%3]
 		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, i, choice), 200)
-		read()
+		readAt(i + 1)
 	}
-	const roll = `{"Version":6,"Command":"roll"}`
+	room, err := db.Room(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seeded engine.State
+	if err := json.Unmarshal(room.Snapshot, &seeded); err != nil {
+		t.Fatal(err)
+	}
+	seeded.Seed = 1
+	raw, err := json.Marshal(seeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Save(id, room.Snapshot, raw); err != nil {
+		t.Fatal(err)
+	}
+	const roll = `{"Version":12,"Command":"roll"}`
 	expect(b, cmd, roll, 409)
-	expect(c, cmd, roll, 403)
-	expect(a, cmd, `{"Version":6,"Command":"roll","die":6}`, 400)
+	expect(outsider, cmd, roll, 403)
+	expect(a, cmd, `{"Version":12,"Command":"roll","die":6}`, 400)
 	results := make(chan int, 2)
 	for range 2 {
 		go func() { code, _ := post(a, cmd, roll); results <- code }()
@@ -161,8 +209,8 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if min(x, y) != 200 || max(x, y) != 409 {
 		t.Fatal(x, y)
 	}
-	pending := read()
-	if pending.Phase != firstPhase || pending.Version != 7 {
+	pending := readAt(13)
+	if pending.Phase != firstPhase || pending.Version != 13 {
 		t.Fatal(pending)
 	}
 	socket.CloseNow()
@@ -174,7 +222,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	}
 	ts = httptest.NewTLSServer(server.Handler(db, rules))
 	socket = watch(a)
-	if v := read(); v.Phase != firstPhase || v.Die != pending.Die {
+	if v := read(); v.Phase != firstPhase || v.Roll.Distance != pending.Roll.Distance {
 		t.Fatal(v)
 	}
 	account("revoke", "Ada")
@@ -198,7 +246,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		if min(x, y) != 200 || max(x, y) != 409 {
 			t.Fatal(x, y)
 		}
-		v = read()
+		v = readAt(14)
 		if v.Inventory["key"] != 1 {
 			t.Fatal(v.Inventory)
 		}
@@ -222,19 +270,23 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 		ts = httptest.NewTLSServer(server.Handler(db, rules))
 		socket = watch(fresh)
-		if v = read(); len(v.Inventory) != 0 || v.Version != 8 {
+		if v = read(); len(v.Inventory) != 0 || v.Version != 14 {
 			t.Fatal(v)
 		}
 	}
+	turns := 1
 	for v.Phase != "finished" {
-		if v.Version > 40 {
+		if v.Version > 450 {
 			t.Fatal("game stalled")
 		}
-		token := []string{fresh, b}[v.Active]
+		token := []string{fresh, b, c, d}[v.Active]
 		if v.Actor != v.Active {
 			socket.CloseNow()
 			socket = watch(token)
 			v = read()
+		}
+		if v.Phase == "roll" {
+			turns++
 		}
 		action := v.Actions[0].ID
 		if v.Phase == "location" {
@@ -244,13 +296,13 @@ func testPrivateSession(t *testing.T, withCard bool) {
 			}
 		}
 		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, v.Version, action), 200)
-		v = read()
+		v = readAt(v.Version + 1)
 	}
 	socket.CloseNow()
 	if len(v.Inventory) != 0 {
 		t.Fatal("finished game retained inventory", v.Inventory)
 	}
-	if len(v.Winners) != 2 {
+	if turns != 100 || v.Round != 25 || len(v.Winners) == 0 {
 		t.Fatal(v)
 	}
 }

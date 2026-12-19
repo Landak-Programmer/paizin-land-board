@@ -20,9 +20,9 @@ func TestFinalScoreIncludesClaimableReputation(t *testing.T) {
 		{"free acquisition", []int{0}, []int{0}, []Player{{Reputation: 10}, {Reputation: 20}}, []int{10, 20}, []int{1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := State{Players: tc.players, Owners: tc.owners, Locations: []Space{{Price: 300}}, ClaimValues: tc.claims, Phase: "end", Round: 1, Rounds: 1, Active: 1}
-			if got := s.View(0).TotalReputation; !reflect.DeepEqual(got, tc.totals) {
-				t.Fatalf("totals %v, want %v", got, tc.totals)
+			s := State{Players: append(tc.players, Player{Reputation: -1000}, Player{Reputation: -1000}), Owners: tc.owners, Locations: []Space{{Price: 300}}, ClaimValues: tc.claims, Phase: "end", Round: 1, Rounds: 1, Active: 3}
+			if got := s.View(0).TotalReputation; !reflect.DeepEqual(got, append(tc.totals, -1000, -1000)) {
+				t.Fatalf("totals %v, want %v", got, append(tc.totals, -1000, -1000))
 			}
 			s.endTurn()
 			if !reflect.DeepEqual(s.Winners, tc.winners) {
