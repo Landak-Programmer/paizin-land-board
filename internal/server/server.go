@@ -111,6 +111,8 @@ func (s *service) join(id string, u store.User) error {
 		return fmt.Errorf("load action cards: %w", err)
 	}
 	catalog := make(map[string]engine.Event, len(cards))
+	globalOrders := map[int]bool{}
+	var heroineWeight uint64
 	for _, row := range cards {
 		var card engine.Event
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
@@ -121,6 +123,21 @@ func (s *service) join(id string, u store.User) error {
 		}
 		if card.Category != row.Type || card.Title == "" || (card.Target != "self" && card.Target != "all") || (row.Type == "global" && card.Target != "all") || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && s.rules.Heroines[card.Heroine] == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
 			return fmt.Errorf("invalid card %s", row.ID)
+		}
+		if row.Type == "global" && row.ID != s.rules.Finale {
+			if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
+				return fmt.Errorf("invalid global order on card %s", row.ID)
+			}
+			globalOrders[card.GlobalOrder] = true
+		}
+		if row.Type == "heroine" {
+			if card.DrawWeight < 0 || uint64(card.DrawWeight) > 1<<32 {
+				return fmt.Errorf("invalid draw weight on card %s", row.ID)
+			}
+			heroineWeight += uint64(max(1, card.DrawWeight))
+			if heroineWeight > 1<<32 {
+				return errors.New("total heroine weight exceeds random draw range")
+			}
 		}
 		seen := map[string]bool{}
 		for _, choice := range card.Choices {
@@ -134,12 +151,12 @@ func (s *service) join(id string, u store.User) error {
 	if finale, ok := catalog[s.rules.Finale]; !ok || finale.Category != "global" || len(finale.Choices) != 0 {
 		return errors.New("missing finale card")
 	}
-	game, err := engine.New(s.rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
+	rules := s.rules
+	rules.SessionCatalog = catalog
+	game, err := engine.New(rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
 	if err != nil {
 		return err
 	}
-	game.Catalog = catalog
-	game.DrawCounts = map[string]int{}
 	data, err := json.Marshal(game)
 	if err != nil {
 		return err

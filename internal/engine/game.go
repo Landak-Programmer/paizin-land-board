@@ -44,6 +44,10 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		return State{}, errors.New("invalid setup")
 	}
 	s := State{Seed: seed, Round: 1, Phase: "roll", Owners: make([]int, len(r.Board))}
+	if r.SessionCatalog != nil {
+		s.Catalog = r.SessionCatalog
+		s.DrawCounts = map[string]int{}
+	}
 	for i := range s.Owners {
 		s.Owners[i] = -1
 	}
@@ -173,16 +177,29 @@ func (s *State) land(r Rules) error {
 	return nil
 }
 
-// landCatalog chooses a type first, then a uniformly random eligible card.
+// landCatalog chooses a type first, then applies that type's draw rules.
 func (s *State) landCatalog(r Rules) error {
 	p := s.Players[s.Active]
 	groups := map[string][]string{}
+	var globals []string
 	for id, card := range s.Catalog {
 		if id == r.Finale {
 			continue
 		}
+		if card.Category == "global" {
+			globals = append(globals, id)
+			continue
+		}
 		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
 			groups[card.Category] = append(groups[card.Category], id)
+		}
+	}
+	sort.Slice(globals, func(i, j int) bool { return s.Catalog[globals[i]].GlobalOrder < s.Catalog[globals[j]].GlobalOrder })
+	if index := s.DrawCounts["global"]; index < len(globals) {
+		id := globals[index]
+		card := s.Catalog[id]
+		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+			groups["global"] = []string{id}
 		}
 	}
 	s.Phase = "end"
@@ -210,7 +227,23 @@ func (s *State) landCatalog(r Rules) error {
 	}
 	ids := groups[chosen]
 	sort.Strings(ids)
-	id := ids[s.draw(len(ids))]
+	id := ids[0]
+	if chosen == "heroine" {
+		totalWeight := 0
+		for _, candidate := range ids {
+			totalWeight += max(1, s.Catalog[candidate].DrawWeight)
+		}
+		roll := s.draw(totalWeight)
+		for _, candidate := range ids {
+			roll -= max(1, s.Catalog[candidate].DrawWeight)
+			if roll < 0 {
+				id = candidate
+				break
+			}
+		}
+	} else if chosen == "action" {
+		id = ids[s.draw(len(ids))]
+	}
 	s.DrawCounts[chosen]++
 	card := s.Catalog[id]
 	targets := []int{s.Active}

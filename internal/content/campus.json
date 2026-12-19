@@ -45,7 +45,7 @@
                 { "type": "reputation", "amount": 1 }]
     },
     "assembly": {
-      "category": "global", "target": "all", "title": "School spirit",
+      "category": "global", "globalOrder": 0, "target": "all", "title": "School spirit",
       "effects": [{ "type": "reputation", "amount": 1 }]
     },
     "festival": {
