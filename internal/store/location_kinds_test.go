@@ -16,7 +16,7 @@ func TestLocationKinds(t *testing.T) {
 	if err := s.ProvisionLocationKinds(); err != nil {
 		t.Fatal(err)
 	}
-	for code, label := range map[string]string{"academic": "Academic", "sports": "Sports", "neutral": "Neutral"} {
+	for code, label := range map[string]string{"academic": "Academic", "sports": "Sports", "neutral": "Neutral", "special": "Special"} {
 		kind, err := s.LocationKind(code)
 		if err != nil || kind.Code != code || kind.Label != label {
 			t.Fatalf("kind %s: %+v, %v", code, kind, err)
@@ -36,7 +36,7 @@ func TestLocationKinds(t *testing.T) {
 		t.Fatalf("preserving label: %+v, %v", kind, err)
 	}
 	var count int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM location_kinds").Scan(&count); err != nil || count != 3 {
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM location_kinds").Scan(&count); err != nil || count != 4 {
 		t.Fatalf("count %d: %v", count, err)
 	}
 }

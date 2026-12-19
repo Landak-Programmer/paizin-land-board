@@ -40,6 +40,20 @@ func TestDefaultLocations(t *testing.T) {
 	if err != nil || len(locations) != 40 || locations[0].ID != "gate" || locations[0].Price != 0 || locations[39].Name != "Dewan" {
 		t.Fatal(locations, err)
 	}
+	kinds := map[string]string{
+		"gate": "special", "dm": "special", "grand-stand": "special", "bilik-disiplin": "special",
+		"bilik-gym": "sports", "padang-sahara": "sports", "court-basketball": "sports", "padang-oasis": "sports",
+		"blok-oren": "academic", "makmal-sains": "academic", "library": "academic", "bilik-robotik": "academic",
+	}
+	for _, location := range locations {
+		want := kinds[location.ID]
+		if want == "" {
+			want = "neutral"
+		}
+		if location.Kind != want {
+			t.Errorf("%s: kind = %q, want %q", location.ID, location.Kind, want)
+		}
+	}
 	if err := db.ProvisionDefaultLocations(); err == nil {
 		t.Fatal("expected nonempty catalog to be preserved")
 	}
