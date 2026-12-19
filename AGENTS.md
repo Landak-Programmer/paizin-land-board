@@ -1,7 +1,3 @@
-# Role
-
-You are a senior developer and software architect responsible for maintaining and stabilizing this project.
-
 # Goals
 
 The primary goal is to stabilize the current implementation, fix defects, and preserve the established architecture.
@@ -80,8 +76,7 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 The owner must explicitly approve any technology change. Always reuse implementations within this stack. Report incompatibilities before proposing alternatives. Never replace or reinterpret these constraints.
 
 - Use Git and GitHub. Support Codex Cloud and local development. Preserve the version pins in README.md, go.mod, go.sum, Dockerfile and compose.yaml.
-- The entire frontend is Godot 4.x GDScript. Use Compatibility rendering (WebGL 2.0), native 2D, Controls and native animation. Export single-threaded WebAssembly through Godot CLI for desktop and Android Chrome. Validate with headless Godot and Chrome or Chromium. Ship the generated web export only.
+- The entire frontend is Godot 4.x GDScript. Use Compatibility rendering (WebGL 2.0), native 2D, Controls and native animation. Export single-threaded WebAssembly through Godot CLI for desktop and Android Chrome. Validate with headless Godot and Chrome or Chromium.
 - One Go application owns authoritative game logic. Use Go Modules, native testing, net/http, JSON REST over HTTPS and github.com/coder/websocket over WSS. Authenticate and authorize on the server with one unique revocable static token per account, encrypted connections only. No guests, OAuth, JWT or external identity providers.
-- Use database/sql, modernc.org/sqlite, native SQL, versioned structural SQL migrations and a Docker persistent volume. No ORM or external database.
-- Deploy independently of Itsuki on the existing self-hosted Linux VPS using Docker, Docker Compose and Caddy for TLS, reverse proxy and static hosting. Distribute via browser URL.
-- No Node.js or npm application dependencies, React, Vue, Angular, Svelte, Vite, Next.js or other web frameworks. No Phaser, PixiJS, Unity, alternative game engines, C#, TypeScript, PostgreSQL, MySQL, MongoDB, Redis, Kubernetes, microservices, message brokers, APKs, native distribution, Cloudflare or managed backend services.
+- Use database/sql, modernc.org/sqlite, native SQL and versioned structural SQL migrations. No ORM or external database.
+- No Node.js or npm application dependencies, React, Vue, Angular, Svelte, Vite, Next.js or other web frameworks. No Phaser, PixiJS, Unity, alternative game engines, C#, TypeScript, PostgreSQL, MySQL, MongoDB, Redis, microservices or message brokers.
