@@ -2,7 +2,7 @@
 
 ## Turn rules
 
-- Two players start on the first catalog location with 5 reputation. The host goes first.
+- Two players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
 - In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights, and action cards are uniformly random. Heroine and action cards can recur. If no cards are eligible, skip the event. No pass bonus or chained landing from effect movement.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
 - In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest remaining reputation wins, including all tied leaders. **finished** accepts no commands.

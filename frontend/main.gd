@@ -213,7 +213,7 @@ func _render(game: Dictionary) -> void:
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
-		_label(screen, "%s   •   %d rep" % [who, p.Reputation], 16)
+		_label(screen, "%s   •   %d rep   •   Strength: %d   •   Intelligent: %d" % [who, p.Reputation, p.Strength, p.Intelligent], 16)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
 	if game.Actions:

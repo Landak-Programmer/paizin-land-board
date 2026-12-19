@@ -66,6 +66,26 @@ func TestSeededTurn(t *testing.T) {
 	}
 }
 
+func TestStartingStats(t *testing.T) {
+	s := start(t, gameRules())
+	for _, p := range s.View(0).Players {
+		if p.Strength != 10 || p.Intelligent != 10 {
+			t.Fatalf("unexpected starting stats for %s: %+v", p.Name, p)
+		}
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored engine.State
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(s.Players, restored.Players) {
+		t.Fatal("player stats did not survive snapshot serialization")
+	}
+}
+
 func TestRejectAndRollback(t *testing.T) {
 	r := gameRules()
 	bad := reward("global", "Invalid reward")

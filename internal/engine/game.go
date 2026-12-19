@@ -10,8 +10,9 @@ import (
 )
 
 type Player struct {
-	Name                 string
-	Position, Reputation int
+	Name                  string
+	Position, Reputation  int
+	Strength, Intelligent int
 }
 
 type Decision struct {
@@ -55,7 +56,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		s.Owners[i] = -1
 	}
 	for _, name := range names {
-		s.Players = append(s.Players, Player{Name: name, Reputation: r.StartingReputation})
+		s.Players = append(s.Players, Player{Name: name, Reputation: r.StartingReputation, Strength: 10, Intelligent: 10})
 	}
 	return s, nil
 }
