@@ -16,7 +16,7 @@ Each nonzero movement action awards 20 usable reputation, including movement fro
 
 In a fight, each player's power is Strength plus Intelligence, with Intelligence doubled at academic locations and Strength doubled at sports locations. Neutral locations use both stats unchanged. Special locations cannot be fought over. The attacker wins on a roll of 1–100 at or below the chance, which is 45 plus twice the difference between attacker and defender power, limited to 15–85 percent.
 
-When the same player owns Blok A, B, C, and D, visit payments and fight-loss payments for those blocks double after rounding. On a dice landing, Kantin, Koperasi, Court Basketball, Bilik Guru, and Bilik Saka award one Nasi Goreng, Pensil, Bola, Buku Nota, and Summon Khalid respectively, before the card resolves, regardless of ownership. The effect of Summon Khalid remains undecided.
+When the same player owns Blok A, B, C, and D, visit payments and fight-loss payments for those blocks double after rounding. On a dice landing, Kantin, Koperasi, Court Basketball, Bilik Guru, and Bilik Saka award one Nasi Goreng, Pensil, Bola, Buku Nota, and Summon Khalid respectively, before the card resolves, regardless of ownership. On a dice landing, Bilik Gym awards 1 Strength and Library awards 1 Intelligent before the card resolves, regardless of ownership. The effect of Summon Khalid remains undecided.
 
 
 ## Shared resolution conventions
@@ -63,4 +63,4 @@ Each newly reached heart with each heroine awards the player 100 non-usable repu
 | Roze | Jaya | Pendekar | 15 Intelligence | 3 Buku Nota | 20 Intelligence |
 | Honey | Maju | Pewira | 15 Strength | 3 Nasi Goreng | 20 Strength |
 
-A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases are not yet implemented; the item sources are listed in the location rules.
+A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and item sources are listed in the location rules.

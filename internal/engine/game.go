@@ -273,6 +273,15 @@ func (s State) visitCost(pos int) int {
 }
 
 func (s *State) locationReward(actor int) error {
+	player := &s.Players[actor]
+	switch s.Locations[player.Position].ID {
+	case "bilik-gym":
+		player.Strength++
+		s.Log = append(s.Log, fmt.Sprintf("%s gained 1 Strength", player.Name))
+	case "library":
+		player.Intelligent++
+		s.Log = append(s.Log, fmt.Sprintf("%s gained 1 Intelligent", player.Name))
+	}
 	items := map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-khalid"}
 	item := items[s.Locations[s.Players[actor].Position].ID]
 	if item == "" {

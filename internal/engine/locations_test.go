@@ -215,3 +215,24 @@ func TestLandingItemRewards(t *testing.T) {
 		})
 	}
 }
+
+func TestLandingStatRewards(t *testing.T) {
+	for _, tc := range []struct {
+		location              string
+		strength, intelligent int
+	}{
+		{"bilik-gym", 11, 10},
+		{"library", 10, 11},
+	} {
+		t.Run(tc.location, func(t *testing.T) {
+			r := gameRules()
+			r.Board = []engine.Space{{ID: tc.location, Price: 5}}
+			s := start(t, r)
+			s.Owners[0] = 1
+			s = act(t, s, "roll")
+			if s.Players[0].Strength != tc.strength || s.Players[0].Intelligent != tc.intelligent {
+				t.Fatal(s.Players[0])
+			}
+		})
+	}
+}
