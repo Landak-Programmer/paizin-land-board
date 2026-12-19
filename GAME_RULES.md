@@ -5,13 +5,13 @@
 - Two players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
 - In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
-- In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest remaining reputation wins, including all tied leaders. **finished** accepts no commands.
+- In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest combined usable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
 
 ## Location rules
 
 An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If the player cannot pay, reconciliation is triggered and skipped for now. Fight is also skipped for now. Its future win transfers ownership for free, and its future loss charges 20% of the price, triggering reconciliation if unpaid. Each location’s price comes from the location catalog.
 
-Gate awards 200 reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires the player to own Rumah Paizin. Blok C is temporarily conquered like a normal location. Its planned requirement is two heroines of at least two stars. Bilik Disiplin is the jail location; jail mechanics remain undecided.
+Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires the player to own Rumah Paizin. Blok C is temporarily conquered like a normal location. Its planned requirement is two heroines of at least two stars. Bilik Disiplin is the jail location; jail mechanics remain undecided.
 
 ## Shared resolution conventions
 
@@ -40,3 +40,5 @@ Before the first roll, each player selects an ability, a house, and a class from
 Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory still clears on server restart or game end.
 
 Mini and major rewards are marked unlocked at Hearts 3 and 5 respectively. Their effects, actual heroine content, and whether romantic activation consumes an additional action remain undecided and are not implemented.
+
+Each newly reached heart with each heroine awards the player 100 non-usable reputation, except Heart 5, which awards 1,100. Non-usable reputation counts toward the final score but cannot be spent.

@@ -125,7 +125,7 @@ func TestIneligibleGlobalWaits(t *testing.T) {
 	second.GlobalOrder = 1
 	rules.Cards = map[string]engine.Event{"first": first, "second": second}
 	s := act(t, start(t, rules), "roll")
-	if s.DrawCounts["global"] != 0 || s.Players[0].Reputation != 5 {
+	if s.DrawCounts["global"] != 0 || s.Players[0].Reputation != 25 {
 		t.Fatal(s)
 	}
 }

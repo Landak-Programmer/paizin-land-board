@@ -216,7 +216,7 @@ func _render(game: Dictionary) -> void:
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
-		_label(screen, "%s   •   %d rep   •   Strength: %d   •   Intelligent: %d" % [who, p.Reputation, p.Strength, p.Intelligent], 16)
+		_label(screen, "%s   •   %d usable rep   •   %d non-usable rep   •   Strength: %d   •   Intelligent: %d" % [who, p.Reputation, p.get("NonUsableReputation", 0), p.Strength, p.Intelligent], 16)
 		var selections := PackedStringArray()
 		for category in ["Ability", "House", "Class"]:
 			var selected: String = p.get(category, "")

@@ -146,7 +146,16 @@ func (s *State) encounter(actor int, c Event) {
 		s.Players[actor].Hearts = map[string]int{}
 	}
 	s.Players[actor].Hearts[c.Heroine] = stage
-	s.Log = append(s.Log, fmt.Sprintf("%s reached Heart %d with %s", s.Players[actor].Name, stage, c.HeroineConfig.Name))
+	s.rewardHeart(actor, stage, c.HeroineConfig.Name)
+}
+
+func (s *State) rewardHeart(actor, stage int, name string) {
+	award := 100
+	if stage == 5 {
+		award = 1100
+	}
+	s.Players[actor].NonUsableReputation += award
+	s.Log = append(s.Log, fmt.Sprintf("%s reached Heart %d with %s and gained %d non-usable reputation", s.Players[actor].Name, stage, name, award))
 }
 func (s State) hasItem(actor int, item string) bool {
 	return actor < len(s.Inventory) && s.Inventory[actor][item] > 0
@@ -221,7 +230,7 @@ func (s *State) activateRomance(actor int, command string) error {
 	}
 	delete(s.Inventory[actor], parts[1])
 	s.Players[actor].Hearts[parts[2]] = stage
-	s.Log = append(s.Log, fmt.Sprintf("%s reached Heart %d with %s", s.Players[actor].Name, stage, h.Name))
+	s.rewardHeart(actor, stage, h.Name)
 	return nil
 }
 func (s State) heroineViews(actor int) []HeroineView {

@@ -20,7 +20,7 @@ func TestLocationConquestAndVisits(t *testing.T) {
 	}
 	old := s
 	s = act(t, s, "conquer")
-	if s.Owners[pos] != 0 || s.Players[0].Reputation != 0 || old.Owners[pos] != -1 {
+	if s.Owners[pos] != 0 || s.Players[0].Reputation != 20 || old.Owners[pos] != -1 {
 		t.Fatal(s)
 	}
 	if _, err := engine.Execute(s, 0, old.Version, "conquer"); err != engine.ErrInvalid {
@@ -38,12 +38,12 @@ func TestLocationConquestAndVisits(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored = act(t, restored, "pay")
-	if restored.Players[0].Reputation != 1 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 {
+	if restored.Players[0].Reputation != 21 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 {
 		t.Fatal(restored)
 	}
 	s.Players[1].Reputation = 0
 	s = act(t, s, "pay")
-	if s.Phase != "end" || s.Players[0].Reputation != 0 || s.Players[1].Reputation != 0 || s.Log[len(s.Log)-1] != "Reconciliation triggered" {
+	if s.Phase != "end" || s.Players[0].Reputation != 20 || s.Players[1].Reputation != 0 || s.Log[len(s.Log)-1] != "Reconciliation triggered" {
 		t.Fatal(s)
 	}
 }
@@ -56,7 +56,7 @@ func TestLocationAfterCardChoice(t *testing.T) {
 		t.Fatal(s)
 	}
 	s = act(t, s, "choose:accept")
-	if s.Phase != "location" || s.Players[0].Reputation != 6 {
+	if s.Phase != "location" || s.Players[0].Reputation != 26 {
 		t.Fatal(s)
 	}
 	s = act(t, s, "skip-location")
@@ -68,9 +68,10 @@ func TestLocationAfterCardChoice(t *testing.T) {
 func TestUnaffordableConquestAndFight(t *testing.T) {
 	r := gameRules()
 	for i := range r.Board {
-		r.Board[i].Price = 10
+		r.Board[i].Price = 30
 	}
 	s := act(t, start(t, r), "roll")
+	s.Players[0].NonUsableReputation = 1000
 	pos := s.Players[0].Position
 	if len(s.View(0).Actions) != 1 || s.View(0).Actions[0].ID != "skip-location" {
 		t.Fatal(s.View(0).Actions)
@@ -80,7 +81,7 @@ func TestUnaffordableConquestAndFight(t *testing.T) {
 	}
 	s.Owners[pos] = 1
 	s = act(t, s, "fight")
-	if s.Phase != "end" || s.Owners[pos] != 1 || s.Players[0].Reputation != 5 {
+	if s.Phase != "end" || s.Owners[pos] != 1 || s.Players[0].Reputation != 25 {
 		t.Fatal(s)
 	}
 }
@@ -134,7 +135,7 @@ func TestGateMovementReward(t *testing.T) {
 	r := gameRules()
 	r.Board = []engine.Space{{ID: "gate", Price: 0}}
 	s := act(t, start(t, r), "roll")
-	if s.Players[0].Reputation != 5+200*s.Die {
+	if s.Players[0].Reputation != 25+200*s.Die {
 		t.Fatal(s.Players[0].Reputation, s.Die)
 	}
 	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
@@ -148,7 +149,7 @@ func TestGatePassedOnRoll(t *testing.T) {
 	s := start(t, r)
 	s.Players[0].Position = 2
 	s = act(t, s, "roll")
-	want := 5 + 200*(1+(s.Die-1)/len(r.Board))
+	want := 25 + 200*(1+(s.Die-1)/len(r.Board))
 	if s.Players[0].Reputation != want {
 		t.Fatalf("rolled %d: got %d reputation, want %d", s.Die, s.Players[0].Reputation, want)
 	}

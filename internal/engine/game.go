@@ -14,6 +14,7 @@ type Player struct {
 	Name                  string
 	Ability, House, Class string
 	Position, Reputation  int
+	NonUsableReputation   int
 	Strength, Intelligent int
 	Hearts                map[string]int
 }
@@ -393,11 +394,12 @@ func (s *State) endTurn() {
 	if next == 0 && s.Round == s.Rounds {
 		high := -1
 		for i, p := range s.Players {
-			if p.Reputation > high {
-				high = p.Reputation
+			score := p.Reputation + p.NonUsableReputation
+			if score > high {
+				high = score
 				s.Winners = nil
 			}
-			if p.Reputation == high {
+			if score == high {
 				s.Winners = append(s.Winners, i)
 			}
 		}

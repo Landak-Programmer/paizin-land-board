@@ -49,6 +49,10 @@ func (s *State) apply(i int, effects []Effect) error {
 			}
 		case "move":
 			n := len(s.Locations)
+			if e.Amount != 0 {
+				p.Reputation += 20
+				log("gained 20 usable reputation for moving")
+			}
 			for position, location := range s.Locations {
 				if location.ID != "gate" || e.Amount == 0 {
 					continue

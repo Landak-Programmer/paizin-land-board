@@ -47,7 +47,7 @@ func choiceCard() engine.Event {
 	return engine.Event{Category: "action", Title: "Choose a reward", Target: "self",
 		Choices: []engine.Choice{
 			{ID: "accept", Label: "Accept", Effects: []engine.Effect{{Type: "reputation", Amount: 1}}},
-			{ID: "costly", Label: "Costly", Requires: engine.Requirement{Reputation: 10}},
+			{ID: "costly", Label: "Costly", Requires: engine.Requirement{Reputation: 30}},
 		}}
 }
 
@@ -58,7 +58,7 @@ func TestSeededTurn(t *testing.T) {
 		t.Fatal(s)
 	}
 	n := act(t, s, "roll")
-	if !reflect.DeepEqual(n, act(t, start(t, r), "roll")) || n.Die != 4 || n.Players[0].Position != 4 || n.Players[0].Reputation != 5 || n.Players[1].Reputation != 5 {
+	if !reflect.DeepEqual(n, act(t, start(t, r), "roll")) || n.Die != 4 || n.Players[0].Position != 4 || n.Players[0].Reputation != 25 || n.Players[1].Reputation != 5 {
 		t.Fatal(n)
 	}
 	if !reflect.DeepEqual(s, start(t, r)) || n.Phase != "location" || len(n.DrawCounts) != 0 || act(t, act(t, n, "skip-location"), "end").Active != 1 {
@@ -123,7 +123,7 @@ func TestDecisionAndEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = act(t, s, "choose:accept")
-	if s.Players[0].Reputation != 6 || s.Owners[4] != -1 {
+	if s.Players[0].Reputation != 26 || s.Owners[4] != -1 {
 		t.Fatal(s)
 	}
 }
@@ -137,5 +137,18 @@ func TestScoreAfterLastRound(t *testing.T) {
 	}
 	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1}) {
 		t.Fatal(s)
+	}
+}
+
+func TestNonUsableReputationCountsForScore(t *testing.T) {
+	r := gameRules()
+	r.Rounds = 1
+	s := start(t, r)
+	s.Players[0].NonUsableReputation = 100
+	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end"} {
+		s = act(t, s, cmd)
+	}
+	if !reflect.DeepEqual(s.Winners, []int{0}) {
+		t.Fatal(s.Winners)
 	}
 }

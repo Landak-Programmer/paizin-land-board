@@ -16,18 +16,21 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	}
 	s.encounter(0, card)
 	s.encounter(0, card)
-	if s.Players[0].Hearts["a"] != 1 {
+	if s.Players[0].Hearts["a"] != 1 || s.Players[0].NonUsableReputation != 100 {
 		t.Fatal("stat requirement ignored")
 	}
 	s.Players[0].Strength = 11
 	s.encounter(0, card)
 	s.Locations[0].Kind = "other"
 	s.encounter(0, card)
-	if s.Players[0].Hearts["a"] != 2 {
+	if s.Players[0].Hearts["a"] != 2 || s.Players[0].NonUsableReputation != 200 {
 		t.Fatal("location requirement ignored")
 	}
 	s.Locations[0].Kind = "school"
 	s.encounter(0, card)
+	if s.Players[0].NonUsableReputation != 300 || s.Players[0].Reputation != 0 {
+		t.Fatal("heart rewards must be non-usable")
+	}
 	for i := 0; i < 3; i++ {
 		s.Players[1].Strength = 11
 		s.encounter(1, card)
@@ -52,7 +55,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	if s.Players[0].Hearts["a"] != 3 || s.Inventory[0][DateInvitation] != 1 {
 		t.Fatal("original state changed")
 	}
-	if next.partner("a") != 0 || next.hasItem(0, DateInvitation) || !next.cardEligible(0, confession) {
+	if next.partner("a") != 0 || next.hasItem(0, DateInvitation) || !next.cardEligible(0, confession) || next.Players[0].NonUsableReputation != 400 {
 		t.Fatal("date transition incorrect")
 	}
 	next.Active = 1
@@ -69,7 +72,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	}
 	next.Locations[0].Kind = "school"
 	final, err := Execute(next, 0, next.Version, "romance:confession:a")
-	if err != nil || final.Players[0].Hearts["a"] != 5 || final.cardEligible(0, confession) {
+	if err != nil || final.Players[0].Hearts["a"] != 5 || final.cardEligible(0, confession) || final.Players[0].NonUsableReputation != 1500 {
 		t.Fatal("confession failed", err)
 	}
 	if !final.View(0).Heroines[0].MiniActive || !final.View(0).Heroines[0].MajorActive {
@@ -79,6 +82,16 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	var restored State
 	if err := json.Unmarshal(data, &restored); err != nil || restored.partner("a") != 0 || restored.Players[1].Hearts["a"] != 3 {
 		t.Fatal("relationships did not survive snapshot")
+	}
+}
+
+func TestMovementEffectReputation(t *testing.T) {
+	s := State{Players: []Player{{}}, Locations: []Space{{ID: "gate"}, {ID: "other"}}}
+	if err := s.apply(0, []Effect{{Type: "move", Amount: 1}, {Type: "move", Amount: -1}, {Type: "move", Amount: 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Players[0].Reputation != 240 {
+		t.Fatalf("got %d reputation, want 240", s.Players[0].Reputation)
 	}
 }
 
