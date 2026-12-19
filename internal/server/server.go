@@ -22,6 +22,8 @@ import (
 	"paizin.land/board/internal/store"
 )
 
+var errOldGame = errors.New("this game was started on an older version and must be finished there")
+
 type service struct {
 	db       *store.Store
 	rules    engine.Rules
@@ -82,6 +84,8 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		reply(w, 403, "Room unavailable")
+	case errors.Is(err, errOldGame):
+		reply(w, 409, errOldGame.Error())
 	case errors.Is(err, engine.ErrInvalid), errors.Is(err, store.ErrConflict):
 		reply(w, 409, "Room changed or action unavailable")
 	case err != nil:
@@ -99,6 +103,15 @@ func (s *service) join(id string, u store.User) error {
 		return err
 	}
 	if u == room.Host || u == room.Opponent {
+		if room.Snapshot != nil {
+			var game engine.State
+			if err := json.Unmarshal(room.Snapshot, &game); err != nil {
+				return err
+			}
+			if len(game.Locations) == 0 {
+				return errOldGame
+			}
+		}
 		return nil
 	}
 	if room.Opponent.ID != 0 {
@@ -117,6 +130,25 @@ func (s *service) join(id string, u store.User) error {
 		var card engine.Event
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
 			return fmt.Errorf("card %s: %w", row.ID, err)
+		}
+		// The original shipped cards included mechanics outside the current rules.
+		switch row.ID {
+		case "mural":
+			if len(card.Choices) == 2 && card.Choices[0].ID == "help" && card.Choices[1].ID == "sponsor" {
+				card.Choices = card.Choices[:1]
+			}
+		case "study":
+			if len(card.Effects) == 2 && card.Effects[0].Type == "modifier" && card.Effects[1].Type == "reputation" {
+				card.Effects = card.Effects[1:]
+			}
+		case "relay":
+			if len(card.Effects) == 1 && card.Effects[0].Type == "contest" {
+				continue
+			}
+		}
+		if !supportedCard(card) {
+			log.Printf("skipping unsupported card %s", row.ID)
+			continue
 		}
 		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
 			return fmt.Errorf("unknown card type %s", row.Type)
@@ -151,7 +183,20 @@ func (s *service) join(id string, u store.User) error {
 	if finale, ok := catalog[s.rules.Finale]; !ok || finale.Category != "global" || len(finale.Choices) != 0 {
 		return errors.New("missing finale card")
 	}
+	locations, err := s.db.Locations()
+	if err != nil {
+		return fmt.Errorf("load locations: %w", err)
+	}
 	rules := s.rules
+	rules.Board = make([]engine.Space, len(locations))
+	for i, location := range locations {
+		rules.Board[i] = engine.Space{ID: location.ID, Name: location.Name, Kind: location.Kind, Price: location.Price}
+	}
+	rules.Abilities = make(map[string]engine.Event, len(s.rules.Abilities))
+	for id, ability := range s.rules.Abilities {
+		ability.Effects = nil
+		rules.Abilities[id] = ability
+	}
 	rules.SessionCatalog = catalog
 	game, err := engine.New(rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
 	if err != nil {
@@ -162,6 +207,31 @@ func (s *service) join(id string, u store.User) error {
 		return err
 	}
 	return s.db.Join(id, u.ID, data)
+}
+
+func supportedCard(card engine.Event) bool {
+	if card.Requires.Stat != "" {
+		return false
+	}
+	valid := func(effects []engine.Effect) bool {
+		for _, effect := range effects {
+			switch effect.Type {
+			case "reputation", "move", "house", "class":
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	if !valid(card.Effects) {
+		return false
+	}
+	for _, choice := range card.Choices {
+		if choice.Requires.Stat != "" || !valid(choice.Effects) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *service) load(id string, u store.User) (store.Room, engine.State, int, error) {
@@ -179,6 +249,9 @@ func (s *service) load(id string, u store.User) (store.Room, engine.State, int, 
 	}
 	if room.Snapshot != nil {
 		err = json.Unmarshal(room.Snapshot, &game)
+		if err == nil && len(game.Locations) == 0 {
+			return room, game, actor, errOldGame
+		}
 	}
 	return room, game, actor, err
 }
@@ -244,6 +317,11 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		room, game, actor, err := s.load(auth.Room, user)
+		if errors.Is(err, errOldGame) {
+			wsjson.Write(ctx, conn, map[string]string{"Error": errOldGame.Error()})
+			conn.Close(websocket.StatusNormalClosure, "Old game")
+			return
+		}
 		if err != nil {
 			conn.Close(websocket.StatusPolicyViolation, "Room unavailable")
 			return

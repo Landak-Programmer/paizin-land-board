@@ -12,8 +12,9 @@ type Rules struct {
 
 type Seat struct{ House, Class, Ability string }
 type Space struct {
-	ID, Name string
-	Deck     []string
+	ID, Name, Kind string
+	Price          int
+	Deck           []string
 }
 
 type Event struct {

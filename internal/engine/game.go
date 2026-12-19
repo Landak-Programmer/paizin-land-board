@@ -8,12 +8,10 @@ import (
 	"sort"
 )
 
-type Modifier struct{ Amount, Remaining int } // -1 is permanent
 type Player struct {
 	Seat
-	Name                            string
-	Position, Reputation, BaseFocus int
-	Modifiers                       []Modifier
+	Name                 string
+	Position, Reputation int
 }
 
 type Decision struct {
@@ -23,6 +21,8 @@ type Decision struct {
 }
 
 type State struct {
+	Locations                   []Space
+	LandingPosition             int
 	Catalog                     map[string]Event
 	DrawCounts                  map[string]int
 	Seed                        uint32
@@ -44,6 +44,9 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		return State{}, errors.New("invalid setup")
 	}
 	s := State{Seed: seed, Round: 1, Phase: "roll", Owners: make([]int, len(r.Board))}
+	if r.Board[0].Price > 0 {
+		s.Locations = slices.Clone(r.Board)
+	}
 	if r.SessionCatalog != nil {
 		s.Catalog = r.SessionCatalog
 		s.DrawCounts = map[string]int{}
@@ -74,6 +77,17 @@ func (s State) actions(r Rules, actor int) []Action {
 		return nil
 	}
 	switch s.Phase {
+	case "location":
+		pos := s.Players[actor].Position
+		owner := s.Owners[pos]
+		if owner < 0 {
+			actions := []Action{{"skip-location", "End turn"}}
+			if s.Players[actor].Reputation >= s.Locations[pos].Price {
+				actions = append([]Action{{"conquer", fmt.Sprintf("Conquer (%d reputation)", s.Locations[pos].Price)}}, actions...)
+			}
+			return actions
+		}
+		return []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", (s.Locations[pos].Price+9)/10)}, {"fight", "Fight"}}
 	case "roll":
 		return []Action{{"roll", "Roll die"}}
 	case "end":
@@ -92,6 +106,9 @@ func (s State) actions(r Rules, actor int) []Action {
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.
 func Execute(current State, r Rules, actor, version int, command string) (State, error) {
+	if len(current.Locations) > 0 {
+		r.Board = current.Locations
+	}
 	if current.Version != version || !slices.ContainsFunc(current.actions(r, actor), func(a Action) bool { return a.ID == command }) {
 		return State{}, ErrInvalid
 	}
@@ -106,9 +123,6 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 		r.Cards = current.Catalog
 	}
 	s.Players = slices.Clone(current.Players)
-	for i, p := range s.Players {
-		s.Players[i].Modifiers = slices.Clone(p.Modifiers)
-	}
 	s.Owners = slices.Clone(current.Owners)
 	s.Log = slices.Clone(current.Log)
 	s.Version++
@@ -119,9 +133,34 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 		if err := s.apply(r, actor, []Effect{{Type: "move", Amount: s.Die}}); err != nil {
 			return State{}, err
 		}
+		s.LandingPosition = s.Players[actor].Position
 		if err := s.land(r); err != nil {
 			return State{}, err
 		}
+		if s.Phase == "end" {
+			s.location()
+		}
+	case "location":
+		pos := s.Players[actor].Position
+		owner := s.Owners[pos]
+		switch command {
+		case "conquer":
+			s.Players[actor].Reputation -= s.Locations[pos].Price
+			s.Owners[pos] = actor
+			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s", s.Players[actor].Name, s.Locations[pos].Name))
+		case "pay":
+			cost := (s.Locations[pos].Price + 9) / 10
+			if s.Players[actor].Reputation < cost {
+				s.Log = append(s.Log, "Reconciliation triggered")
+			} else {
+				s.Players[actor].Reputation -= cost
+				s.Players[owner].Reputation += cost
+				s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
+			}
+		case "fight":
+			s.Log = append(s.Log, "Fight skipped")
+		}
+		s.Phase = "end"
 	case "choose":
 		for _, c := range r.Cards[s.Pending.Card].Choices {
 			if "choose:"+c.ID == command {
@@ -130,6 +169,7 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 				}
 				s.Pending = nil
 				s.Phase = "end"
+				s.location()
 				break
 			}
 		}
@@ -139,6 +179,16 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 		}
 	}
 	return s, nil
+}
+
+func (s *State) location() {
+	if len(s.Locations) == 0 || s.Players[s.Active].Position != s.LandingPosition {
+		return
+	}
+	pos := s.Players[s.Active].Position
+	if s.Owners[pos] != s.Active {
+		s.Phase = "location"
+	}
 }
 
 func (s *State) land(r Rules) error {
@@ -284,7 +334,6 @@ func (s *State) resolve(r Rules, e Event, targets []int) error {
 }
 
 func (s *State) endTurn(r Rules) error {
-	s.Players[s.Active].expire()
 	next := (s.Active + 1) % len(s.Players)
 	if next == 0 && s.Round == r.Rounds {
 		final, ok := r.Cards[r.Finale]
@@ -317,13 +366,14 @@ func (s *State) endTurn(r Rules) error {
 
 type PlayerView struct {
 	Name, House, Class, Ability string
-	Reputation, Position, Focus int
+	Reputation, Position        int
 }
 
 type View struct {
 	Version, Actor, Round, Rounds, Active, Die int
 	Phase, Prompt                              string
 	Board, Log                                 []string
+	Locations                                  []Space
 	Owners, Winners                            []int
 	Players                                    []PlayerView
 	Actions                                    []Action
@@ -333,8 +383,11 @@ func (s State) View(r Rules, actor int) View {
 	if s.Catalog != nil {
 		r.Cards = s.Catalog
 	}
+	if len(s.Locations) > 0 {
+		r.Board = s.Locations
+	}
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: r.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
-		Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners), Actions: s.actions(r, actor)}
+		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners), Actions: s.actions(r, actor)}
 	if s.Pending != nil {
 		v.Prompt = r.Cards[s.Pending.Card].Title
 	}
@@ -342,7 +395,7 @@ func (s State) View(r Rules, actor int) View {
 		v.Board = append(v.Board, space.Name)
 	}
 	for _, p := range s.Players {
-		v.Players = append(v.Players, PlayerView{p.Name, r.Houses[p.House], r.Classes[p.Class], r.Abilities[p.Ability].Title, p.Reputation, p.Position, p.focus()})
+		v.Players = append(v.Players, PlayerView{p.Name, r.Houses[p.House], r.Classes[p.Class], r.Abilities[p.Ability].Title, p.Reputation, p.Position})
 	}
 	return v
 }

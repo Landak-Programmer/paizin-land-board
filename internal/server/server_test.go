@@ -30,6 +30,13 @@ func TestPrivateSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var locations []store.Location
+	for i, space := range rules.Board {
+		locations = append(locations, store.Location{ID: space.ID, Position: i, Name: space.Name, Kind: "neutral", Price: 5})
+	}
+	if err := db.ProvisionLocations(locations); err != nil {
+		t.Fatal(err)
+	}
 	var cards []store.Card
 	for _, id := range []string{"mural", "graduation"} {
 		card := rules.Cards[id]
@@ -174,7 +181,7 @@ func TestPrivateSession(t *testing.T) {
 	defer socket.CloseNow()
 	v := read()
 	for v.Phase != "finished" {
-		if v.Version > 25 {
+		if v.Version > 40 {
 			t.Fatal("game stalled")
 		}
 		token := []string{fresh, b}[v.Active]
@@ -183,7 +190,14 @@ func TestPrivateSession(t *testing.T) {
 			socket = watch(token)
 			v = read()
 		}
-		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, v.Version, v.Actions[0].ID), 200)
+		action := v.Actions[0].ID
+		if v.Phase == "location" {
+			action = "skip-location"
+			if v.Owners[v.Players[v.Active].Position] >= 0 {
+				action = "fight"
+			}
+		}
+		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, v.Version, action), 200)
 		v = read()
 	}
 	socket.CloseNow()

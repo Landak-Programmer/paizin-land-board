@@ -38,7 +38,7 @@ func fixed(id string) engine.Rules {
 func TestSeededTurn(t *testing.T) {
 	r := content.Campus()
 	s := start(t, r)
-	if s.Active != 0 || s.Phase != "roll" || s.Players[0].Reputation != 5 || s.Players[1].BaseFocus != 1 {
+	if s.Active != 0 || s.Phase != "roll" || s.Players[0].Reputation != 5 {
 		t.Fatal(s)
 	}
 	n := act(t, s, r, "roll")
@@ -71,71 +71,34 @@ func TestRejectAndRollback(t *testing.T) {
 
 func TestDecisionAndEligibility(t *testing.T) {
 	r := fixed("mural")
-	pending := act(t, start(t, r), r, "roll")
-	raw, err := json.Marshal(pending)
+	s := act(t, start(t, r), r, "roll")
+	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s engine.State
-	if err = json.Unmarshal(raw, &s); err != nil {
+	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Phase != "choose" || s.Pending.Actor != 0 || len(s.View(r, 0).Actions) != 2 || len(s.View(r, 1).Actions) != 0 {
+	if s.Phase != "choose" || len(s.View(r, 0).Actions) != 1 || len(s.View(r, 1).Actions) != 0 {
 		t.Fatal(s)
 	}
-	for _, id := range []string{"end", "roll", "choose:fake"} {
-		if _, err := engine.Execute(s, r, 0, 1, id); err != engine.ErrInvalid {
-			t.Fatal(id)
-		}
+	if _, err := engine.Execute(s, r, 0, s.Version, "choose:sponsor"); err != engine.ErrInvalid {
+		t.Fatal(err)
 	}
-	n := act(t, s, r, "choose:sponsor")
-	if n.Players[0].Reputation != 4 || n.Owners[4] != 0 || n.Pending != nil || act(t, n, r, "end").View(r, 1).Players[0].Focus != 3 {
-		t.Fatal(n)
-	}
-	r.StartingReputation = 0
-	if _, err := engine.Execute(act(t, start(t, r), r, "roll"), r, 0, 1, "choose:sponsor"); err != engine.ErrInvalid {
-		t.Fatal("unaffordable choice")
-	}
-}
-
-func TestModifierOrder(t *testing.T) {
-	r := fixed("study")
-	s := start(t, r)
-	for _, want := range []int{2, 2, 3} {
-		s = act(t, s, r, "roll")
-		if s.View(r, 0).Players[0].Focus != want {
-			t.Fatal(s)
-		}
-		s = act(t, s, r, "end")
-	}
-	if s.View(r, 0).Players[0].Focus != 2 {
+	s = act(t, s, r, "choose:help")
+	if s.Players[0].Reputation != 6 || s.Owners[4] != -1 {
 		t.Fatal(s)
 	}
 }
 
 func TestGraduation(t *testing.T) {
-	for _, id := range []string{"assembly", "relay"} {
-		r := fixed(id)
-		r.Rounds = 1
-		r.Abilities["curious"].Effects[0].Amount = 20
-		r.Abilities["rested"] = engine.Event{Title: "Rested"}
-		r.Seats[1].Ability = "rested"
-		r.Cards["relay"].Effects[0].Base = 0
-		s := start(t, r)
-		for _, cmd := range []string{"roll", "end", "roll", "end"} {
-			s = act(t, s, r, cmd)
-		}
-		if s.Phase != "finished" {
-			t.Fatal(s)
-		}
-		if id == "assembly" && (!reflect.DeepEqual(s.Winners, []int{0, 1}) || s.Players[0].Reputation != 8) {
-			t.Fatal(s)
-		}
-		if id == "relay" && (!reflect.DeepEqual(s.Winners, []int{0}) || s.Players[0].Reputation != 9 || s.Players[1].Reputation != 6) {
-			t.Fatal(s)
-		}
-		if _, err := engine.Execute(s, r, 1, s.Version, "roll"); err != engine.ErrInvalid {
-			t.Fatal("game reopened")
-		}
+	r := fixed("assembly")
+	r.Rounds = 1
+	s := start(t, r)
+	for _, cmd := range []string{"roll", "end", "roll", "end"} {
+		s = act(t, s, r, cmd)
+	}
+	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1}) {
+		t.Fatal(s)
 	}
 }

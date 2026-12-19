@@ -48,6 +48,8 @@ docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
 ```
 
+Provision the location catalog with `docker compose exec game /paizin provision-locations` before starting games. Existing location records are preserved. The shipped prices are provisional. Games started on an older version must be finished before upgrading.
+
 Provision cards with `docker compose exec game /paizin provision-action-cards` before starting games. Repeat the command after upgrading or creating a database. Existing card records are preserved.
 
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Run this for new databases and after upgrading an existing database. Repeating the command preserves existing labels.

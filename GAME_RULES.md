@@ -8,17 +8,20 @@ Players take turns moving by dice around a school board. Reputation is both spen
 
 These choices make a complete session testable. They are open to design revision.
 
-- Two seats start at the gate with 5 reputation and zero base focus. The host goes first. Each starting ability resolves once in seat order. Curious grants one base focus. House and class are affiliations only.
+- Two seats start at the gate with 5 reputation. The host goes first. House and class are affiliations only.
 - In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights, and action cards are uniformly random. Heroine and action cards can recur. If no cards are eligible, skip the event. No pass bonus or chained landing from effect movement.
-- An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. The mural offers a small gain or spending one point to take the current space and gain persistent focus. Ownership itself pays nothing.
+- An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
 - In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, Graduation resolves for everyone before scoring. Highest remaining reputation wins, including all tied leaders. **finished** accepts no commands.
-- The relay compares a uniform integer from 0 through 99 against a whole percent chance, clamped to 0–100. Chance equals base plus effective focus times the configured points per level. Strictly lower wins. Balances and ownership have no automatic effect on probability.
+
+## Location rules
+
+An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If the player cannot pay, reconciliation is triggered and skipped for now. Fight is also skipped for now. Its future win transfers ownership for free, and its future loss charges 20% of the price, triggering reconciliation if unpaid. The shipped location price is provisionally 5 reputation.
 
 ## Shared resolution conventions
 
 1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select self or all in seat order, filtering recipients by card requirements. Freeze decision targets until the choice. A heroine ID supplies context only.
-2. Resolve each target's effects in list order before the next target. A contest resolves its selected branch immediately. Later effects see earlier changes. The last claim or affiliation assignment wins. Claims replace an existing owner without compensation.
-3. Reputation is an integer and cannot go below zero. Gate costs with requirements. An impossible payment aborts the entire command. Stats use base plus all matching signed bonuses in insertion order. Repeated modifiers stack independently. Permanent modifiers last through scoring. Temporary ones count down at the affected player's own turn end, including the granting turn if applicable. Remove at zero before graduation.
+2. Resolve each target's effects in list order before the next target. Later effects see earlier changes. The last affiliation assignment wins.
+3. Reputation is an integer and cannot go below zero. Gate costs with requirements. An impossible payment aborts the entire command.
 4. Setup abilities, landing events, choice consequences and the final event are the only triggers. No automatic income, passive reactions or secondary event queues.
 
 ## Still undecided

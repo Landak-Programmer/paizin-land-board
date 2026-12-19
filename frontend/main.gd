@@ -171,6 +171,10 @@ func _process(_delta: float) -> void:
 				authorized = true
 			while socket.get_available_packet_count() > 0:
 				var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
+				if data is Dictionary and data.has("Error"):
+					_lobby()
+					status.text = data.Error
+					return
 				if data is Dictionary:
 					status.text = ""
 					_render(data)
@@ -210,7 +214,7 @@ func _render(game: Dictionary) -> void:
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
-		_label(screen, "%s   •   %s / %s   •   %d rep   •   %d focus" % [who, p.House, p.Class, p.Reputation, p.Focus], 16)
+		_label(screen, "%s   •   %s / %s   •   %d rep" % [who, p.House, p.Class, p.Reputation], 16)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
 	if game.Actions:
@@ -240,6 +244,9 @@ func _board(game: Dictionary) -> void:
 			create_tween().tween_property(die, "modulate:a", 1.0, 0.3).from(0.0)
 			continue
 		var lines := PackedStringArray(["%02d   %s" % [index + 1, game.Board[index]]])
+		if game.get("Locations", []).size() > index:
+			var location: Dictionary = game.Locations[index]
+			lines.append("%s • %d rep" % [location.Kind, location.Price])
 		var owner := int(game.Owners[index])
 		if owner >= 0:
 			lines.append("Owner: " + game.Players[owner].Name)

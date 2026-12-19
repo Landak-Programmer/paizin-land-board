@@ -24,6 +24,16 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if len(os.Args) == 2 && os.Args[1] == "provision-locations" {
+		var locations []store.Location
+		for i, space := range content.Campus().Board {
+			locations = append(locations, store.Location{ID: space.ID, Position: i, Name: space.Name, Kind: "neutral", Price: 5})
+		}
+		if err := db.ProvisionLocations(locations); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-action-cards" {
 		var cards []store.Card
 		for id, card := range content.Campus().Cards {
@@ -51,7 +61,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-action-cards]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-action-cards|provision-locations]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {

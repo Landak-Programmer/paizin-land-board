@@ -1,65 +1,155 @@
 {
   "rounds": 4,
   "startingReputation": 5,
-  "houses": { "ivy": "Ivy", "oak": "Oak" },
-  "classes": { "arts": "Arts", "science": "Science" },
-  "heroines": { "mina": "Mina" },
+  "houses": {
+    "ivy": "Ivy",
+    "oak": "Oak"
+  },
+  "classes": {
+    "arts": "Arts",
+    "science": "Science"
+  },
+  "heroines": {
+    "mina": "Mina"
+  },
   "abilities": {
     "curious": {
       "title": "Curious",
-      "effects": [{ "type": "stat", "stat": "focus", "amount": 1 }]
+      "effects": []
     }
   },
   "seats": [
-    { "house": "ivy", "class": "arts", "ability": "curious" },
-    { "house": "oak", "class": "science", "ability": "curious" }
+    {
+      "house": "ivy",
+      "class": "arts",
+      "ability": "curious"
+    },
+    {
+      "house": "oak",
+      "class": "science",
+      "ability": "curious"
+    }
   ],
   "board": [
-    { "id": "gate", "name": "Main gate", "deck": ["assembly"] },
-    { "id": "studio", "name": "Art studio", "deck": ["mural", "festival"] },
-    { "id": "library", "name": "Library", "deck": ["study"] },
-    { "id": "gym", "name": "Gym", "deck": ["relay"] },
-    { "id": "garden", "name": "Garden", "deck": ["festival"] },
-    { "id": "hall", "name": "Main hall", "deck": ["assembly", "relay"] },
-    { "id": "club", "name": "Club room", "deck": ["mural"] },
-    { "id": "lab", "name": "Science lab", "deck": ["study", "relay"] }
+    {
+      "id": "gate",
+      "name": "Main gate",
+      "deck": [
+        "assembly"
+      ]
+    },
+    {
+      "id": "studio",
+      "name": "Art studio",
+      "deck": [
+        "mural",
+        "festival"
+      ]
+    },
+    {
+      "id": "library",
+      "name": "Library",
+      "deck": [
+        "study"
+      ]
+    },
+    {
+      "id": "gym",
+      "name": "Gym",
+      "deck": []
+    },
+    {
+      "id": "garden",
+      "name": "Garden",
+      "deck": [
+        "festival"
+      ]
+    },
+    {
+      "id": "hall",
+      "name": "Main hall",
+      "deck": [
+        "assembly"
+      ]
+    },
+    {
+      "id": "club",
+      "name": "Club room",
+      "deck": [
+        "mural"
+      ]
+    },
+    {
+      "id": "lab",
+      "name": "Science lab",
+      "deck": [
+        "study"
+      ]
+    }
   ],
   "cards": {
     "mural": {
-      "category": "personal", "title": "Paint a mural", "target": "self",
+      "category": "personal",
+      "title": "Paint a mural",
+      "target": "self",
       "choices": [
-        { "id": "help", "label": "Help out (+1 reputation)",
-          "effects": [{ "type": "reputation", "amount": 1 }] },
-        { "id": "sponsor", "label": "Sponsor (−1 reputation, claim space, +2 focus)",
-          "requires": { "reputation": 1 },
+        {
+          "id": "help",
+          "label": "Help out (+1 reputation)",
           "effects": [
-            { "type": "reputation", "amount": -1 },
-            { "type": "claim" },
-            { "type": "modifier", "stat": "focus", "amount": 2, "turns": null }
-          ] }
+            {
+              "type": "reputation",
+              "amount": 1
+            }
+          ]
+        }
       ]
     },
     "study": {
-      "category": "personal", "target": "self", "title": "Study group",
-      "effects": [{ "type": "modifier", "stat": "focus", "amount": 1, "turns": 2 },
-                { "type": "reputation", "amount": 1 }]
+      "category": "personal",
+      "target": "self",
+      "title": "Study group",
+      "effects": [
+        {
+          "type": "reputation",
+          "amount": 1
+        }
+      ]
     },
     "assembly": {
-      "category": "global", "globalOrder": 0, "target": "all", "title": "School spirit",
-      "effects": [{ "type": "reputation", "amount": 1 }]
+      "category": "global",
+      "globalOrder": 0,
+      "target": "all",
+      "title": "School spirit",
+      "effects": [
+        {
+          "type": "reputation",
+          "amount": 1
+        }
+      ]
     },
     "festival": {
-      "category": "heroine", "heroine": "mina", "title": "Festival with Mina", "target": "self",
-      "effects": [{ "type": "reputation", "amount": 2 }]
-    },
-    "relay": {
-      "category": "personal", "target": "self", "title": "Relay challenge",
-      "effects": [{ "type": "contest", "stat": "focus", "base": 45, "perPoint": 5,
-        "win": [{ "type": "reputation", "amount": 3 }], "lose": [] }]
+      "category": "heroine",
+      "heroine": "mina",
+      "title": "Festival with Mina",
+      "target": "self",
+      "effects": [
+        {
+          "type": "reputation",
+          "amount": 2
+        }
+      ]
     },
     "graduation": {
-      "category": "global", "target": "all", "title": "Graduation",
-      "effects": [{ "type": "reputation", "amount": 1 }]
+      "category": "global",
+      "target": "all",
+      "title": "Graduation",
+      "effects": [
+        {
+          "type": "reputation",
+          "amount": 1
+        }
+      ]
     }
   },
   "finale": "graduation"

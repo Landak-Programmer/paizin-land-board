@@ -1,0 +1,48 @@
+package store
+
+import "errors"
+
+type Location struct {
+	ID, Name, Kind  string
+	Position, Price int
+}
+
+func (s *Store) ProvisionLocations(locations []Location) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, location := range locations {
+		if _, err = tx.Exec(`INSERT INTO locations(id,position,name,kind,price) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, location.ID, location.Position, location.Name, location.Kind, location.Price); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) Locations() ([]Location, error) {
+	rows, err := s.db.Query(`SELECT id,position,name,kind,price FROM locations ORDER BY position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var locations []Location
+	for rows.Next() {
+		var location Location
+		if err := rows.Scan(&location.ID, &location.Position, &location.Name, &location.Kind, &location.Price); err != nil {
+			return nil, err
+		}
+		if location.Position != len(locations) {
+			return nil, errors.New("location positions must be contiguous from zero")
+		}
+		locations = append(locations, location)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(locations) == 0 {
+		return nil, errors.New("location catalog is empty")
+	}
+	return locations, nil
+}
