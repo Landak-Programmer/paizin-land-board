@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,11 @@ type Decision struct {
 	Targets []int
 }
 
+type Reconciliation struct {
+	Player      int
+	ResumePhase string
+}
+
 type State struct {
 	Locations                           []Space
 	PlayerChoices                       []PlayerChoice
@@ -37,6 +43,8 @@ type State struct {
 	Inventory                           []map[string]int `json:"-"`
 	Owners                              []int            // -1 is unowned
 	Log                                 []string
+	PendingDebts                        []int
+	Reconciliation                      *Reconciliation
 	Pending                             *Decision
 	Winners                             []int
 }
@@ -76,6 +84,18 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 func (s State) actions(actor int) []Action {
 	if actor < 0 || actor >= len(s.Players) {
 		return nil
+	}
+	if s.Phase == "reconcile" {
+		if s.Reconciliation == nil || actor != s.Reconciliation.Player {
+			return nil
+		}
+		var actions []Action
+		for i, owner := range s.Owners {
+			if owner == actor && s.Locations[i].Price > 0 {
+				actions = append(actions, Action{fmt.Sprintf("surrender:%d", i), fmt.Sprintf("Surrender %s (+%d reputation)", s.Locations[i].Name, s.Locations[i].Price)})
+			}
+		}
+		return actions
 	}
 	if s.Phase == "setup" {
 		p := s.Players[actor]
@@ -175,6 +195,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		}
 	}
 	s.Owners = slices.Clone(current.Owners)
+	s.PendingDebts = slices.Clone(current.PendingDebts)
 	s.Log = slices.Clone(current.Log)
 	s.Version++
 	if strings.HasPrefix(command, "select:") {
@@ -230,17 +251,26 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s", s.Players[actor].Name, s.Locations[pos].Name))
 		case "pay":
 			cost := (s.Locations[pos].Price + 9) / 10
-			if s.Players[actor].Reputation < cost {
-				s.Log = append(s.Log, "Reconciliation triggered")
-			} else {
-				s.Players[actor].Reputation -= cost
-				s.Players[owner].Reputation += cost
-				s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
-			}
+			s.Players[actor].Reputation -= cost
+			s.Players[owner].Reputation += cost
+			s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
 		case "fight":
 			s.Log = append(s.Log, "Fight skipped")
 		}
 		s.Phase = "end"
+	case "reconcile":
+		pos, _ := strconv.Atoi(strings.TrimPrefix(command, "surrender:"))
+		s.Owners[pos] = -1
+		value := s.Locations[pos].Price
+		if value >= s.PendingDebts[actor] {
+			s.Players[actor].Reputation += value - s.PendingDebts[actor]
+			s.PendingDebts[actor] = 0
+		} else {
+			s.PendingDebts[actor] -= value
+		}
+		s.Log = append(s.Log, fmt.Sprintf("%s surrendered %s and recovered %d reputation", s.Players[actor].Name, s.Locations[pos].Name, s.Locations[pos].Price))
+		s.Phase = s.Reconciliation.ResumePhase
+		s.Reconciliation = nil
 	case "choose":
 		for _, c := range s.Catalog[s.Pending.Card].Choices {
 			if "choose:"+c.ID == command {
@@ -256,7 +286,40 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	case "end":
 		s.endTurn()
 	}
+	s.reconcile()
 	return s, nil
+}
+
+// Reconcile after resolving the command, allowing each indebted player to choose
+// which conquered locations to surrender. Uncovered debt remains negative.
+func (s *State) reconcile() {
+	if len(s.PendingDebts) == 0 {
+		s.PendingDebts = make([]int, len(s.Players))
+	}
+	for player := range s.Players {
+		hasClaim := false
+		for i, owner := range s.Owners {
+			if owner == player && s.Locations[i].Price > 0 {
+				hasClaim = true
+				break
+			}
+		}
+		if hasClaim && s.Players[player].Reputation < 0 {
+			s.PendingDebts[player] -= s.Players[player].Reputation
+			s.Players[player].Reputation = 0
+		}
+		if s.PendingDebts[player] > 0 && !hasClaim {
+			s.Players[player].Reputation -= s.PendingDebts[player]
+			s.PendingDebts[player] = 0
+		}
+	}
+	for player, debt := range s.PendingDebts {
+		if debt > 0 {
+			s.Reconciliation = &Reconciliation{Player: player, ResumePhase: s.Phase}
+			s.Phase = "reconcile"
+			return
+		}
+	}
 }
 
 func (s *State) location() {
@@ -392,10 +455,10 @@ func (s *State) resolve(e Event, targets []int) error {
 func (s *State) endTurn() {
 	next := (s.Active + 1) % len(s.Players)
 	if next == 0 && s.Round == s.Rounds {
-		high := -1
+		high := 0
 		for i, p := range s.Players {
 			score := p.Reputation + p.NonUsableReputation
-			if score > high {
+			if i == 0 || score > high {
 				high = score
 				s.Winners = nil
 			}
@@ -415,10 +478,12 @@ func (s *State) endTurn() {
 
 type View struct {
 	Version, Actor, Round, Rounds, Active, Die int
+	ReconciliationPlayer, ReconciliationDebt   int
 	Phase, Prompt                              string
 	Log                                        []string
 	Locations                                  []Space
 	Owners, Winners                            []int
+	ClaimableReputation                        []int
 	Players                                    []Player
 	PlayerChoices                              []PlayerChoice
 	Inventory                                  map[string]int
@@ -433,12 +498,22 @@ func (s State) View(actor int) View {
 	for i := range v.Players {
 		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
 	}
+	v.ClaimableReputation = make([]int, len(s.Players))
+	for i, owner := range s.Owners {
+		if owner >= 0 && owner < len(s.Players) {
+			v.ClaimableReputation[owner] += s.Locations[i].Price
+		}
+	}
 	v.Heroines = s.heroineViews(actor)
 	if actor >= 0 && actor < len(s.Inventory) {
 		v.Inventory = maps.Clone(s.Inventory[actor])
 	}
 	if v.Inventory == nil {
 		v.Inventory = map[string]int{}
+	}
+	if s.Reconciliation != nil {
+		v.ReconciliationPlayer = s.Reconciliation.Player
+		v.ReconciliationDebt = s.PendingDebts[s.Reconciliation.Player]
 	}
 	if s.Pending != nil {
 		v.Prompt = s.Catalog[s.Pending.Card].Title

@@ -15,7 +15,7 @@ func (s *State) draw(n int) int {
 }
 
 func (p Player) eligible(q Requirement) bool {
-	return p.Reputation >= q.Reputation
+	return q.Reputation <= 0 || p.Reputation >= q.Reputation
 }
 
 func (s *State) apply(i int, effects []Effect) error {
@@ -24,9 +24,6 @@ func (s *State) apply(i int, effects []Effect) error {
 	for _, e := range effects {
 		switch e.Type {
 		case "reputation":
-			if p.Reputation+e.Amount < 0 {
-				return errors.New("invalid balance")
-			}
 			p.Reputation += e.Amount
 			log("%+d reputation", e.Amount)
 		case "inventory":

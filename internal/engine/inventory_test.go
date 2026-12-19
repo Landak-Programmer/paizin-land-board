@@ -33,7 +33,7 @@ func TestInventoryEffectsAndIsolation(t *testing.T) {
 	if len(restored.Inventory) != 0 {
 		t.Fatal("inventory was persisted")
 	}
-	card.Effects = append(card.Effects, engine.Effect{Type: "reputation", Amount: -100})
+	card.Effects = append(card.Effects, engine.Effect{Type: "inventory"})
 	original.Catalog["supplies"] = card
 	if _, err := engine.Execute(original, 0, 0, "roll"); err == nil || len(original.Inventory) != 0 {
 		t.Fatal("failed command changed inventory")

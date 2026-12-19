@@ -9,7 +9,7 @@
 
 ## Location rules
 
-An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If the player cannot pay, reconciliation is triggered and skipped for now. Fight is also skipped for now. Its future win transfers ownership for free, and its future loss charges 20% of the price, triggering reconciliation if unpaid. Each location’s price comes from the location catalog.
+An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s full price until the loss is covered or no claimable locations remain. The recipient receives the full payment. Fight is also skipped for now. Its future win transfers ownership for free, and its future loss charges 20% of the price, triggering reconciliation if unpaid. Each location’s price comes from the location catalog.
 
 Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires the player to own Rumah Paizin. Blok C is temporarily conquered like a normal location. Its planned requirement is two heroines of at least two stars. Bilik Disiplin is the jail location; jail mechanics remain undecided.
 
@@ -17,7 +17,7 @@ Each nonzero movement action awards 20 usable reputation, including movement fro
 
 1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select self or all in seat order, filtering recipients by card requirements. Freeze decision targets until the choice. A heroine ID supplies context only.
 2. Resolve each target's effects in list order before the next target. Later effects see earlier changes.
-3. Reputation is an integer and cannot go below zero. Gate costs with requirements. An impossible payment aborts the entire command.
+3. Usable reputation is spent first for losses and payments. Reputation spent to conquer an owned location is claimable by surrendering it; other reputation is not claimable. Non-usable reputation cannot be spent or claimed. If all claimable locations are exhausted, the usable balance may be negative and reduces the final score. Requirements still gate optional actions.
 4. Landing events and their choices are the card triggers. No automatic income, passive reactions or secondary event queues.
 
 ## Inventory
@@ -29,7 +29,7 @@ Each player starts with an empty private inventory. Card effects can add or remo
 - Define how heroine relationships affect Blok C’s planned requirement.
 
 
-Decide ownership benefits, affordability and debt, confrontation opponents and tuning, heroine reward effects, and whether disconnected players may time out or be replaced.
+Decide ownership benefits, confrontation opponents and tuning, heroine reward effects, and whether disconnected players may time out or be replaced.
 
 ## Player setup
 

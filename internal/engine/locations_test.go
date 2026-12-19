@@ -20,7 +20,7 @@ func TestLocationConquestAndVisits(t *testing.T) {
 	}
 	old := s
 	s = act(t, s, "conquer")
-	if s.Owners[pos] != 0 || s.Players[0].Reputation != 20 || old.Owners[pos] != -1 {
+	if s.Owners[pos] != 0 || s.Players[0].Reputation != 20 || s.View(0).ClaimableReputation[0] != 5 || old.Owners[pos] != -1 {
 		t.Fatal(s)
 	}
 	if _, err := engine.Execute(s, 0, old.Version, "conquer"); err != engine.ErrInvalid {
@@ -38,12 +38,12 @@ func TestLocationConquestAndVisits(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored = act(t, restored, "pay")
-	if restored.Players[0].Reputation != 21 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 {
+	if restored.Players[0].Reputation != 21 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 || restored.View(0).ClaimableReputation[0] != 5 {
 		t.Fatal(restored)
 	}
 	s.Players[1].Reputation = 0
 	s = act(t, s, "pay")
-	if s.Phase != "end" || s.Players[0].Reputation != 20 || s.Players[1].Reputation != 0 || s.Log[len(s.Log)-1] != "Reconciliation triggered" {
+	if s.Phase != "end" || s.Players[0].Reputation != 21 || s.Players[1].Reputation != -1 {
 		t.Fatal(s)
 	}
 }

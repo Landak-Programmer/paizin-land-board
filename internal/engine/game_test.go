@@ -89,7 +89,7 @@ func TestStartingStats(t *testing.T) {
 func TestRejectAndRollback(t *testing.T) {
 	r := gameRules()
 	bad := reward("global", "Invalid reward")
-	bad.Effects = append(bad.Effects, engine.Effect{Type: "reputation", Amount: -10})
+	bad.Effects = append(bad.Effects, engine.Effect{Type: "inventory"})
 	r.Cards = map[string]engine.Event{"bad": bad}
 	s := start(t, r)
 	for _, x := range []struct {
