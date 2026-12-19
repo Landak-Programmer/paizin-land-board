@@ -36,13 +36,13 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 		}
 	}
 	result, err := Execute(s, 0, 0, "fight")
-	if err != nil || result.Owners[0] != 0 || result.Players[0].Reputation != 0 || result.Players[1].Reputation != 26 || result.View(0).ClaimableReputation[0] != 26 {
+	if err != nil || result.Owners[0] != 0 || result.Players[0].Reputation != 0 || result.Players[1].Reputation != 26 || result.View(0).ClaimableReputation[0] != 26 || result.View(0).TotalReputation[0] != 126 || result.View(0).TotalReputation[1] != 26 {
 		t.Fatalf("win: %+v %v", result, err)
 	}
 	result.Players[0].Reputation = -10
 	result.reconcile()
 	result, err = Execute(result, 0, result.Version, "surrender:0")
-	if err != nil || result.Players[0].Reputation != 16 {
+	if err != nil || result.Players[0].Reputation != 16 || result.View(0).TotalReputation[0] != 116 {
 		t.Fatalf("surrender: %+v %v", result, err)
 	}
 	for seed := uint32(1); ; seed++ {

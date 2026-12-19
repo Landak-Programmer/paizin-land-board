@@ -20,7 +20,7 @@ func TestLocationConquestAndVisits(t *testing.T) {
 	}
 	old := s
 	s = act(t, s, "conquer")
-	if s.Owners[pos] != 0 || s.Players[0].Reputation != 20 || s.View(0).ClaimableReputation[0] != 5 || old.Owners[pos] != -1 {
+	if s.Owners[pos] != 0 || s.Players[0].Reputation != 20 || s.View(0).ClaimableReputation[0] != 5 || old.Owners[pos] != -1 || s.View(0).TotalReputation[0] != old.View(0).TotalReputation[0] {
 		t.Fatal(s)
 	}
 	if _, err := engine.Execute(s, 0, old.Version, "conquer"); err != engine.ErrInvalid {

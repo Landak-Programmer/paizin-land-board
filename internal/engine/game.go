@@ -198,6 +198,16 @@ func (s State) claimValue(pos int) int {
 	return s.Locations[pos].Price
 }
 
+func (s State) claimableReputation() []int {
+	values := make([]int, len(s.Players))
+	for i, owner := range s.Owners {
+		if owner >= 0 && owner < len(values) {
+			values[owner] += s.claimValue(i)
+		}
+	}
+	return values
+}
+
 func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	str, intel := 1, 1
 	switch s.Locations[pos].Kind {
@@ -515,8 +525,9 @@ func (s *State) endTurn() {
 	next := (s.Active + 1) % len(s.Players)
 	if next == 0 && s.Round == s.Rounds {
 		high := 0
+		claimable := s.claimableReputation()
 		for i, p := range s.Players {
-			score := p.Reputation + p.NonUsableReputation
+			score := p.Reputation + p.NonUsableReputation + claimable[i]
 			if i == 0 || score > high {
 				high = score
 				s.Winners = nil
@@ -542,7 +553,7 @@ type View struct {
 	Log                                        []string
 	Locations                                  []Space
 	Owners, Winners                            []int
-	ClaimableReputation                        []int
+	ClaimableReputation, TotalReputation       []int
 	Players                                    []Player
 	PlayerChoices                              []PlayerChoice
 	Inventory                                  map[string]int
@@ -558,11 +569,10 @@ func (s State) View(actor int) View {
 	for i := range v.Players {
 		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
 	}
-	v.ClaimableReputation = make([]int, len(s.Players))
-	for i, owner := range s.Owners {
-		if owner >= 0 && owner < len(s.Players) {
-			v.ClaimableReputation[owner] += s.claimValue(i)
-		}
+	v.ClaimableReputation = s.claimableReputation()
+	v.TotalReputation = make([]int, len(s.Players))
+	for i, p := range s.Players {
+		v.TotalReputation[i] = p.Reputation + p.NonUsableReputation + v.ClaimableReputation[i]
 	}
 	if slices.ContainsFunc(v.Actions, func(a Action) bool { return a.ID == "fight" }) {
 		pos := s.Players[actor].Position

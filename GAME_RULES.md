@@ -5,7 +5,7 @@
 - Two players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
 - In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
-- In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest combined usable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
+- In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest combined usable, claimable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
 
 ## Location rules
 
@@ -19,7 +19,7 @@ In a fight, each player's power is Strength plus Intelligence, with Intelligence
 
 1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select self or all in seat order, filtering recipients by card requirements. Freeze decision targets until the choice. A heroine ID supplies context only.
 2. Resolve each target's effects in list order before the next target. Later effects see earlier changes.
-3. Usable reputation is spent first for losses and payments. Reputation spent to conquer an owned location is claimable by surrendering it; other reputation is not claimable. Non-usable reputation cannot be spent or claimed. If all claimable locations are exhausted, the usable balance may be negative and reduces the final score. Requirements still gate optional actions.
+3. Usable reputation is spent first for losses and payments. Reputation paid to acquire a location is locked as claimable reputation and counts toward the final score while owned. Surrendering the location releases that reputation; other reputation is not claimable. Non-usable reputation cannot be spent or claimed. If all claimable locations are exhausted, the usable balance may be negative and reduces the final score. Requirements still gate optional actions.
 4. Landing events and their choices are the card triggers. No automatic income, passive reactions or secondary event queues.
 
 ## Inventory
