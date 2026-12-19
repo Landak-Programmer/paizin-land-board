@@ -46,3 +46,25 @@ func (s *Store) Locations() ([]Location, error) {
 	}
 	return locations, nil
 }
+
+// ProvisionDefaultLocations installs the shipped board only into an empty catalog.
+func (s *Store) ProvisionDefaultLocations() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRow("SELECT count(*) FROM locations").Scan(&count); err != nil {
+		return err
+	}
+	if count != 0 {
+		return errors.New("location catalog is not empty")
+	}
+	for _, location := range DefaultLocations() {
+		if _, err := tx.Exec("INSERT INTO locations(id,position,name,kind,price) VALUES(?,?,?,?,?)", location.ID, location.Position, location.Name, location.Kind, location.Price); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

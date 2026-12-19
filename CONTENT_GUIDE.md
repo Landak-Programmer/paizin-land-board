@@ -4,7 +4,7 @@ New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs
 
 ## Locations
 
-Populate `locations` with the intended board before starting rooms. Provide an `id`, `name`, `kind`, positive reputation `price`, and unique `position` for each row. Positions start at zero and must be contiguous. Position zero is the starting location.
+Populate `locations` with the intended board before starting rooms. Provide an `id`, `name`, `kind`, nonnegative reputation `price`, and unique `position` for each row. Positions start at zero and must be contiguous. Position zero is the starting location. The shipped board can be installed into an empty catalog with `paizin provision-locations`; it will not overwrite existing locations. The special location rules use the shipped stable IDs.
 
 ## Cards
 

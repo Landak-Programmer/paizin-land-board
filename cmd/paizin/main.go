@@ -23,6 +23,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if len(os.Args) == 2 && os.Args[1] == "provision-locations" {
+		if err := db.ProvisionDefaultLocations(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-card-types" {
 		if err := db.ProvisionActionCards(nil); err != nil {
 			log.Fatal(err)
@@ -37,7 +43,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-card-types]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-locations|provision-location-kinds|provision-card-types]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {

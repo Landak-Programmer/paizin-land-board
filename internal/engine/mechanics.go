@@ -49,6 +49,23 @@ func (s *State) apply(i int, effects []Effect) error {
 			}
 		case "move":
 			n := len(s.Locations)
+			for position, location := range s.Locations {
+				if location.ID != "gate" || e.Amount == 0 {
+					continue
+				}
+				distance, steps := (position-p.Position+n)%n, e.Amount
+				if steps < 0 {
+					distance, steps = (p.Position-position+n)%n, -steps
+				}
+				if distance == 0 {
+					distance = n
+				}
+				if steps >= distance {
+					award := (1 + (steps-distance)/n) * 200
+					p.Reputation += award
+					log("gained %d reputation at Gate", award)
+				}
+			}
 			p.Position = ((p.Position+e.Amount)%n + n) % n
 			log("arrived at %s", s.Locations[p.Position].Name)
 		default:

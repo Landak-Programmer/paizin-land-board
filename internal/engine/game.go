@@ -48,7 +48,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		return State{}, errors.New("invalid setup")
 	}
 	for _, space := range r.Board {
-		if space.Price < 1 {
+		if space.Price < 0 {
 			return State{}, errors.New("invalid location price")
 		}
 	}
@@ -99,7 +99,7 @@ func (s State) actions(actor int) []Action {
 		owner := s.Owners[pos]
 		if owner < 0 {
 			actions := []Action{{"skip-location", "End turn"}}
-			if s.Players[actor].Reputation >= s.Locations[pos].Price {
+			if s.Players[actor].Reputation >= s.Locations[pos].Price && s.canConquer(actor, pos) {
 				actions = append([]Action{{"conquer", fmt.Sprintf("Conquer (%d reputation)", s.Locations[pos].Price)}}, actions...)
 			}
 			return actions
@@ -125,6 +125,22 @@ func (s State) actions(actor int) []Action {
 		return a
 	}
 	return nil
+}
+
+func (s State) canConquer(actor, pos int) bool {
+	switch s.Locations[pos].ID {
+	case "gate", "dm", "grand-stand", "bilik-disiplin":
+		return false
+	case "bilik-paizin":
+		for i, location := range s.Locations {
+			if location.ID == "rumah-paizin" && s.Owners[i] == actor {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.

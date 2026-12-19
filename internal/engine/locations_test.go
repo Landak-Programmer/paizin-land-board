@@ -96,3 +96,60 @@ func TestLocationCatalogIsSaved(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestSpecialLocationConquest(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{
+		{ID: "gate", Price: 0}, {ID: "dm", Price: 0}, {ID: "grand-stand", Price: 0},
+		{ID: "bilik-disiplin", Price: 0}, {ID: "blok-c", Price: 1000},
+		{ID: "rumah-paizin", Price: 500}, {ID: "bilik-paizin", Price: 2000},
+	}
+	s := start(t, r)
+	s.Phase = "location"
+	s.Players[0].Reputation = 3000
+	for _, pos := range []int{0, 1, 2, 3, 6} {
+		s.Players[0].Position = pos
+		if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+			t.Fatalf("position %d: %v", pos, err)
+		}
+	}
+	s.Players[0].Position = 4
+	conquered := act(t, s, "conquer")
+	if conquered.Owners[4] != 0 || conquered.Players[0].Reputation != 2000 {
+		t.Fatal(conquered)
+	}
+	s.Players[0].Position = 6
+	s.Owners[5] = 1
+	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+	s.Owners[5] = 0
+	s = act(t, s, "conquer")
+	if s.Owners[6] != 0 || s.Players[0].Reputation != 1000 {
+		t.Fatal(s)
+	}
+}
+
+func TestGateMovementReward(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{{ID: "gate", Price: 0}}
+	s := act(t, start(t, r), "roll")
+	if s.Players[0].Reputation != 5+200*s.Die {
+		t.Fatal(s.Players[0].Reputation, s.Die)
+	}
+	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+}
+
+func TestGatePassedOnRoll(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{{ID: "gate", Price: 0}, {ID: "one", Price: 5}, {ID: "two", Price: 5}}
+	s := start(t, r)
+	s.Players[0].Position = 2
+	s = act(t, s, "roll")
+	want := 5 + 200*(1+(s.Die-1)/len(r.Board))
+	if s.Players[0].Reputation != want {
+		t.Fatalf("rolled %d: got %d reputation, want %d", s.Die, s.Players[0].Reputation, want)
+	}
+}

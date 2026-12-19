@@ -48,7 +48,7 @@ docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
 ```
 
-Populate the SQLite location and player choice catalogs before starting games. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for both catalogs. A room can play with locations alone.
+Install the shipped board into an empty SQLite location catalog with `docker compose exec game /paizin provision-locations`, and populate the player choice catalog before starting games. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for both catalogs. A room can play with locations alone.
 
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Repeating the command preserves existing labels.
 
