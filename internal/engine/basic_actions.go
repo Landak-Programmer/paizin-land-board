@@ -197,10 +197,13 @@ func (s State) basicActions(actor int) []Action {
 	}
 	p := s.Players[actor]
 	pos, owner := p.Position, s.Owners[p.Position]
-	if !s.canConquer(actor, pos) {
-		return nil
-	}
 	var actions []Action
+	if owner >= 0 && owner != actor && s.Inventory[actor]["action-surat-kebenaran"] > 0 {
+		actions = append(actions, Action{"basic:surat-kebenaran", "Use Surat Kebenaran to leave without paying"})
+	}
+	if !s.canConquer(actor, pos) {
+		return actions
+	}
 	if owner < 0 {
 		cost := s.conquestCost(actor, pos)
 		if s.Inventory[actor]["action-kabel-kuat"] > 0 && p.Reputation >= percentCost(cost, 75) {
@@ -210,9 +213,6 @@ func (s State) basicActions(actor int) []Action {
 			actions = append(actions, Action{"basic:sijil-penyertaan", fmt.Sprintf("Conquer with Sijil Penyertaan (%d reputation)", max(0, cost-50))})
 		}
 	} else if owner != actor {
-		if s.Inventory[actor]["action-surat-kebenaran"] > 0 {
-			actions = append(actions, Action{"basic:surat-kebenaran", "Use Surat Kebenaran to leave without paying"})
-		}
 		preview := s.fightPreview(actor, pos, owner)
 		if s.Locations[pos].Kind != "special" && !s.locationProtected(pos) && p.Reputation >= preview.WinCost && s.Inventory[actor]["action-senior-backup"] > 0 {
 			chance := max(15, min(85, 45+2*(preview.AttackerPower+8-preview.DefenderPower)))

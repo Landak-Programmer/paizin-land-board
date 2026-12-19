@@ -83,11 +83,15 @@ func (s *State) apply(i int, effects []Effect) error {
 					log("gained %d reputation at Gate", award)
 				}
 			}
-			p.Position = ((p.Position+e.Amount)%n + n) % n
+			p.Position = movementDestination(p.Position, e.Amount, n)
 			log("arrived at %s", s.Locations[p.Position].Name)
 		default:
 			return fmt.Errorf("unknown effect %q", e.Type)
 		}
 	}
 	return nil
+}
+
+func movementDestination(position, distance, boardSize int) int {
+	return ((position+distance)%boardSize + boardSize) % boardSize
 }

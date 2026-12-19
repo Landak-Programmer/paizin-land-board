@@ -115,7 +115,10 @@ func adjustmentID(die, value int) string {
 
 func (s State) adjustmentActions(actor int) []Action {
 	destination := func(distance int) string {
-		return s.Locations[(s.Players[actor].Position+distance)%len(s.Locations)].Name
+		if s.ReverseMovement {
+			distance = -distance
+		}
+		return s.Locations[movementDestination(s.Players[actor].Position, distance, len(s.Locations))].Name
 	}
 	actions := []Action{{"keep-roll", fmt.Sprintf("Keep roll (%d spaces to %s)", s.Roll.Distance, destination(s.Roll.Distance))}}
 	limit := s.adjustmentLimit(actor)
@@ -190,8 +193,10 @@ func (s *State) finishMovement(actor int) error {
 		return err
 	}
 	s.LandingPosition = s.Players[actor].Position
-	if err := s.locationReward(actor); err != nil {
-		return err
+	if len(s.Roll.Throws) > 0 {
+		if err := s.locationReward(actor); err != nil {
+			return err
+		}
 	}
 	if err := s.land(); err != nil {
 		return err
