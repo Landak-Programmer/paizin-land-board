@@ -15,6 +15,8 @@ type Space struct {
 type Event struct {
 	Title, Category, Heroine, Target string
 	GlobalOrder, DrawWeight          int
+	RomanticCard                     string
+	HeroineConfig                    *HeroineConfig
 	Requires                         Requirement
 	Effects                          []Effect
 	Choices                          []Choice
@@ -38,4 +40,14 @@ type Effect struct {
 
 type PlayerChoice struct {
 	Category, ID, Name string
+}
+
+// HeroineConfig is authored on a heroine encounter card. Empty location lists
+// deliberately leave the corresponding progression step unavailable.
+type HeroineConfig struct {
+	Name, Portrait                                    string
+	HouseModifiers, ClassModifiers, LocationModifiers map[string]int
+	Strength, Intelligence                            int
+	Heart3Locations, Heart4Locations, Heart5Locations []string
+	MiniBuff, MajorBuff                               string
 }

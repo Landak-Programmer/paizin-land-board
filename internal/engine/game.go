@@ -15,6 +15,7 @@ type Player struct {
 	Ability, House, Class string
 	Position, Reputation  int
 	Strength, Intelligent int
+	Hearts                map[string]int
 }
 
 type Decision struct {
@@ -46,6 +47,9 @@ var ErrInvalid = errors.New("stale or unavailable command")
 func New(r Rules, names []string, seed uint32) (State, error) {
 	if len(names) == 0 || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
 		return State{}, errors.New("invalid setup")
+	}
+	if err := validateHeroineCatalog(r.Cards); err != nil {
+		return State{}, err
 	}
 	for _, space := range r.Board {
 		if space.Price < 0 {
@@ -93,6 +97,13 @@ func (s State) actions(actor int) []Action {
 	if actor != s.Active {
 		return nil
 	}
+	if s.Phase == "location" || s.Phase == "end" {
+		return append(s.locationActions(actor), s.romanticActions(actor)...)
+	}
+	return s.locationActions(actor)
+}
+
+func (s State) locationActions(actor int) []Action {
 	switch s.Phase {
 	case "location":
 		pos := s.Players[actor].Position
@@ -151,6 +162,9 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	s := current
 	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.Players = slices.Clone(current.Players)
+	for i := range s.Players {
+		s.Players[i].Hearts = maps.Clone(current.Players[i].Hearts)
+	}
 	if current.Inventory != nil {
 		s.Inventory = make([]map[string]int, len(s.Players))
 		for i := range current.Inventory {
@@ -182,6 +196,12 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			if complete {
 				s.Phase = "roll"
 			}
+		}
+		return s, nil
+	}
+	if strings.HasPrefix(command, "romance:") {
+		if err := s.activateRomance(actor, command); err != nil {
+			return State{}, err
 		}
 		return s, nil
 	}
@@ -258,7 +278,7 @@ func (s *State) land() error {
 			globals = append(globals, id)
 			continue
 		}
-		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+		if s.cardEligible(s.Active, card) && p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
 			groups[card.Category] = append(groups[card.Category], id)
 		}
 	}
@@ -299,6 +319,19 @@ func (s *State) land() error {
 	if chosen == "heroine" {
 		totalWeight := 0
 		for _, candidate := range ids {
+			totalWeight += s.heroineWeight(s.Active, s.Catalog[candidate])
+		}
+		roll := s.draw(totalWeight)
+		for _, candidate := range ids {
+			roll -= s.heroineWeight(s.Active, s.Catalog[candidate])
+			if roll < 0 {
+				id = candidate
+				break
+			}
+		}
+	} else if chosen == "action" {
+		totalWeight := 0
+		for _, candidate := range ids {
 			totalWeight += max(1, s.Catalog[candidate].DrawWeight)
 		}
 		roll := s.draw(totalWeight)
@@ -309,11 +342,15 @@ func (s *State) land() error {
 				break
 			}
 		}
-	} else if chosen == "action" {
-		id = ids[s.draw(len(ids))]
 	}
 	s.DrawCounts[chosen]++
 	card := s.Catalog[id]
+	if card.RomanticCard != "" {
+		return s.addRomanticCard(s.Active, card)
+	}
+	if card.Category == "heroine" && card.HeroineConfig != nil {
+		s.encounter(s.Active, card)
+	}
 	targets := []int{s.Active}
 	if card.Target == "all" {
 		targets = s.targets(card.Requires)
@@ -383,6 +420,7 @@ type View struct {
 	Players                                    []Player
 	PlayerChoices                              []PlayerChoice
 	Inventory                                  map[string]int
+	Heroines                                   []HeroineView
 	Actions                                    []Action
 }
 
@@ -390,6 +428,10 @@ func (s State) View(actor int) View {
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
 		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices), Actions: s.actions(actor)}
+	for i := range v.Players {
+		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
+	}
+	v.Heroines = s.heroineViews(actor)
 	if actor >= 0 && actor < len(s.Inventory) {
 		v.Inventory = maps.Clone(s.Inventory[actor])
 	}

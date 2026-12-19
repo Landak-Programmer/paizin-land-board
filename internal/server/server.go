@@ -219,7 +219,7 @@ func supportedCard(card engine.Event, definition string) bool {
 			switch effect.Type {
 			case "reputation", "move":
 			case "inventory":
-				if strings.TrimSpace(effect.Item) == "" || effect.Amount == 0 {
+				if strings.TrimSpace(effect.Item) == "" || effect.Amount == 0 || effect.Item == engine.DateInvitation || effect.Item == engine.Confession {
 					return false
 				}
 			default:

@@ -3,7 +3,7 @@
 ## Turn rules
 
 - Two players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
-- In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights, and action cards are uniformly random. Heroine and action cards can recur. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
+- In **roll**, one fair six-sided die moves the active player clockwise, wrapping around the board. Each dice move draws from the eligible session catalog. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
 - In **end**, the active player acknowledges the consequences. The last seat ends the round. After four equal rounds, score the game. Highest remaining reputation wins, including all tied leaders. **finished** accepts no commands.
 
@@ -26,11 +26,17 @@ Each player starts with an empty private inventory. Card effects can add or remo
 
 ## Still undecided
 
-- Define heroine ownership and ratings before applying Blok C’s planned requirement.
+- Define how heroine relationships affect Blok C’s planned requirement.
 
 
-Decide ownership benefits, affordability and debt, confrontation opponents and tuning, heroine interactions and exclusivity, and whether disconnected players may time out or be replaced.
+Decide ownership benefits, affordability and debt, confrontation opponents and tuning, heroine reward effects, and whether disconnected players may time out or be replaced.
 
 ## Player setup
 
 Before the first roll, each player selects an ability, a house, and a class from the game catalog. Both players may select the same options. Ability remains fixed for the game. On their turn before rolling, a player may change house or class without cost. The effects and contents of these catalogs remain undecided.
+
+## Heroine progression framework
+
+Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory still clears on server restart or game end.
+
+Mini and major rewards are marked unlocked at Hearts 3 and 5 respectively. Their effects, actual heroine content, and whether romantic activation consumes an additional action remain undecided and are not implemented.

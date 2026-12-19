@@ -24,6 +24,8 @@ The browser receives no card catalog or random cursor. Its only browser bridge r
 5. Each successful command advances one version. A conditional SQLite update replaces the exact prior snapshot. Only the winning write publishes an update. Clients never retry commands automatically. A stale command returns 409.
 6. `State.View` supplies a detached, seat-specific projection. A buffered wake-up per WSS subscriber coalesces changes. Each refresh reloads committed state and rechecks token and membership. The turn log is for display, not replay.
 
+Heroine progression and exclusivity are stored in the engine snapshot. Configured encounters and romantic card activation share engine validation; reward effects remain undefined.
+
 Inventory is owned by the engine and kept in server memory per room. The server synchronizes inventory with snapshot commits and exposes only the requesting seat’s holdings. Inventory clears when a game finishes or the process restarts.
 
 ## Network contract

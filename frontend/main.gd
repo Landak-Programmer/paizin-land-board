@@ -234,6 +234,34 @@ func _render(game: Dictionary) -> void:
 		_label(screen, "Empty", 16, MINT)
 	for item in items:
 		_label(screen, "%s × %d" % [item, inventory[item]], 16)
+		if item == "date-invitation":
+			_label(screen, "Date Invitation: use with an unclaimed Heart 3 heroine at her date location.", 15, MINT)
+		elif item == "confession":
+			_label(screen, "Confession: use with your Heart 4 partner at her confession location.", 15, MINT)
+	var heroines: Array = game.get("Heroines", [])
+	if not heroines.is_empty():
+		_label(screen, "Heroines", 18, GOLD)
+		for heroine in heroines:
+			var config: Dictionary = heroine.Config
+			var lines := PackedStringArray([str(config.Name)])
+			for i in game.Players.size():
+				lines.append("%s: Heart %d" % [game.Players[i].Name, heroine.Hearts[i]])
+			var partner := int(heroine.Partner)
+			lines.append("Romance: " + (game.Players[partner].Name if partner >= 0 else "unclaimed"))
+			lines.append("Heart 2: Strength %d, Intelligence %d" % [config.Strength, config.Intelligence])
+			for stage in [3, 4, 5]:
+				lines.append("Heart %d locations: %s" % [stage, ", ".join(PackedStringArray(config.get("Heart%dLocations" % stage, [])))])
+			lines.append("House affinities: " + str(config.get("HouseModifiers", {})))
+			lines.append("Class affinities: " + str(config.get("ClassModifiers", {})))
+			lines.append("Mini: %s%s" % [config.get("MiniBuff", ""), " (unlocked)" if heroine.MiniActive else ""])
+			lines.append("Major: %s%s" % [config.get("MajorBuff", ""), " (unlocked)" if heroine.MajorActive else ""])
+			if int(heroine.Hearts[int(game.Actor)]) < 3:
+				lines.append("Friendship: " + (heroine.NextReason if heroine.NextReason else "available on encounter"))
+			if heroine.DateReason:
+				lines.append("Date: " + heroine.DateReason)
+			if heroine.ConfessionReason:
+				lines.append("Confession: " + heroine.ConfessionReason)
+			_label(screen, "\n".join(lines), 15, MINT)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
 	if game.Actions:

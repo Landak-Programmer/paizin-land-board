@@ -17,3 +17,21 @@ See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative
 ## Player choices
 
 Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Each category needs at least one row. New games snapshot these options when the second player joins. The shipped catalog is empty.
+
+## Heroine progression framework
+
+A heroine encounter card may opt in by including `HeroineConfig`. Cards for the same heroine ID must use identical configuration. A minimal example (the values are placeholders, not shipped content):
+
+```json
+{"Category":"heroine","Title":"Encounter","Target":"self","Heroine":"heroine-id","DrawWeight":1,
+ "HeroineConfig":{"Name":"Name","Portrait":"","Strength":10,"Intelligence":10,
+ "HouseModifiers":{"house-id":1},"ClassModifiers":{"class-id":1},"LocationModifiers":{"location-kind":1},
+ "Heart3Locations":["location-kind"],"Heart4Locations":["location-kind"],"Heart5Locations":["location-kind"],
+ "MiniBuff":"Description pending","MajorBuff":"Description pending"}}
+```
+
+Modifiers are nonnegative additions to the base weight and use catalog IDs and location kinds. Empty location lists leave that milestone unavailable. The engine validates the configuration when the room starts. Legacy heroine cards without configuration retain their existing behavior and do not advance relationships. Configure actual requirements and descriptions before use; no heroine content is shipped by this framework.
+
+Romantic cards are action cards with `RomanticCard` set to `date-invitation` or `confession`, a title, `Target` set to `self`, and an optional positive `DrawWeight`. They must have no effects or choices. Do not use the reserved item IDs in ordinary inventory effects. Action-card draw weights default to one. Romantic cards use the existing private, process-lifetime inventory. Their effects remain available in the location and end phases, without consuming the turn; whether activation should consume an action remains an open design decision.
+
+Buff descriptions and unlocked status are exposed in the game view, but do not change gameplay: ability and passive buff effects have not yet been defined or implemented. `Portrait` is reserved for future asset support.
