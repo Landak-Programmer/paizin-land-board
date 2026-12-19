@@ -138,7 +138,7 @@ func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 			return "Only the romantic partner can confess"
 		}
 	}
-	if stage >= 3 && !slices.Contains(locations, s.Locations[p.Position].Kind) {
+	if stage >= 3 && !slices.Contains(locations, s.Locations[p.Position].Kind) && !slices.Contains(locations, s.Locations[p.Position].ID) {
 		return "Incompatible location type"
 	}
 	return ""

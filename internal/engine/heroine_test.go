@@ -179,3 +179,18 @@ func TestHeroineClassAndHouseWeights(t *testing.T) {
 		}
 	}
 }
+
+func TestHeroineLocationMatchesKindOrID(t *testing.T) {
+	locations := []string{"academic", "dobi"}
+	h := HeroineConfig{Heart3Locations: locations, Heart4Locations: locations, Heart5Locations: locations}
+	s := State{Locations: []Space{{ID: "library", Kind: "academic"}, {ID: "dobi", Kind: "neutral"}, {ID: "other", Kind: "neutral"}}, Players: []Player{{Hearts: map[string]int{"heroine": 2}}}}
+	for stage := 3; stage <= 5; stage++ {
+		s.Players[0].Hearts["heroine"] = stage - 1
+		for pos, wantAllowed := range []bool{true, true, false} {
+			s.Players[0].Position = pos
+			if got := s.reason(0, "heroine", h, stage); (got == "") != wantAllowed {
+				t.Errorf("stage %d position %d: reason = %q", stage, pos, got)
+			}
+		}
+	}
+}

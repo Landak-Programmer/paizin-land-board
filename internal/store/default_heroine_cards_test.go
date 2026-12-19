@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ func TestDefaultHeroineCards(t *testing.T) {
 		"roze":  {"Jaya", "Pendekar", "buku-nota", 0, 15, 0, 20},
 		"honey": {"Maju", "Pewira", "nasi-goreng", 15, 0, 20, 0},
 	}
+	locations := map[string][]string{"yaz": {"sports", "bilik-kaunseling"}, "alyaa": {"academic", "dobi"}, "roze": {"sports", "dataran-perhimpunan"}, "honey": {"academic", "bilik-band"}}
 	for _, card := range DefaultHeroineCards() {
 		var event engine.Event
 		if err := json.Unmarshal([]byte(card.Definition), &event); err != nil {
@@ -34,6 +36,11 @@ func TestDefaultHeroineCards(t *testing.T) {
 			t.Fatalf("unexpected heroine %s", event.Heroine)
 		}
 		h := event.HeroineConfig
+		for _, got := range [][]string{h.Heart3Locations, h.Heart4Locations, h.Heart5Locations} {
+			if !slices.Equal(got, locations[event.Heroine]) {
+				t.Errorf("incorrect locations for %s: %v", event.Heroine, got)
+			}
+		}
 		if event.DrawWeight != 2 || h.HouseModifiers[strings.ToLower(w.house)] != 1 || h.ClassModifiers[strings.ToLower(w.class)] != 1 {
 			t.Errorf("incorrect draw weights for %s", event.Heroine)
 		}

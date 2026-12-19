@@ -41,7 +41,7 @@ Before the first roll, each player selects an ability, a house, and a class from
 
 ## Heroine progression framework
 
-Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory clears on game end.
+Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds or IDs at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at a configured location kind or ID in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory clears on game end.
 
 Heart 3 friendship buffs stack, and Heart 5 adds one exclusive romantic buff. Yaz and Alyaa upgrade their mini buffs at Heart 5. Effects apply from the next eligible action.
 
@@ -63,4 +63,4 @@ Each newly reached heart with each heroine awards the player 100 non-usable repu
 | Roze | Jaya | Pendekar | 15 Intelligence | 3 Buku Nota | 20 Intelligence |
 | Honey | Maju | Pewira | 15 Strength | 3 Nasi Goreng | 20 Strength |
 
-A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and item sources are listed in the location rules.
+A successful date consumes the three required items and the Date Invitation. A confession also requires its card. For Hearts 3, 4 and 5, Alyaa uses academic locations and Dobi; Honey uses academic locations and Bilik Band; Roze uses sports locations and Dataran Perhimpunan; Yaz uses sports locations and Bilik Kaunseling. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and item sources are listed in the location rules.
