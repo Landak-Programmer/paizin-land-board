@@ -26,7 +26,7 @@ The browser receives no card catalog or random cursor. Its only browser bridge r
 
 Claimable reputation is the amount paid to acquire each currently owned location, and transfers intact through fight wins. Reconciliation and pending debts are stored in the engine snapshot, and the indebted player selects locations before the prior phase resumes. Claim values and older free acquisitions are tracked in the game snapshot. Heroine progression, exclusivity, and non-usable heart reputation are stored in the engine snapshot. Configured encounters and romantic card activation share engine validation; heroine buff effects run inside the engine.
 
-Inventory is owned by the engine and kept in server memory per room. The server synchronizes inventory with snapshot commits and exposes only the requesting seat’s holdings. Inventory clears when a game finishes or the process restarts.
+Inventory is owned by the engine and persisted in the room snapshot. Seat-specific views expose only the requesting seat’s holdings. Inventory clears when a game finishes.
 
 ## Network contract
 

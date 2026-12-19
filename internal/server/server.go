@@ -25,16 +25,15 @@ import (
 var errOldGame = errors.New("this game was started on an older version and must be finished there")
 
 type service struct {
-	db          *store.Store
-	rules       engine.Rules
-	mu          sync.Mutex
-	stateMu     sync.Mutex
-	inventories map[string][]map[string]int
-	watchers    map[chan struct{}]string
+	db       *store.Store
+	rules    engine.Rules
+	mu       sync.Mutex
+	stateMu  sync.Mutex
+	watchers map[chan struct{}]string
 }
 
 func Handler(db *store.Store, rules engine.Rules) http.Handler {
-	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string), inventories: make(map[string][]map[string]int)}
+	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/rooms", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/join", s.rest)
@@ -276,7 +275,6 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if room.Snapshot == nil {
 		return engine.ErrInvalid
 	}
-	current.Inventory = s.inventories[id]
 	next, err := engine.Execute(current, actor, version, command)
 	if err != nil {
 		return err
@@ -287,11 +285,6 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	}
 	if err := s.db.Save(id, room.Snapshot, data); err != nil {
 		return err
-	}
-	if next.Phase == "finished" {
-		delete(s.inventories, id)
-	} else {
-		s.inventories[id] = next.Inventory
 	}
 	return nil
 }
@@ -339,7 +332,6 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		}
 		s.stateMu.Lock()
 		room, game, actor, err := s.load(auth.Room, user)
-		game.Inventory = s.inventories[auth.Room]
 		var payload any
 		if err == nil {
 			if room.Snapshot != nil {

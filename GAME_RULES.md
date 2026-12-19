@@ -25,7 +25,7 @@ In a fight, each player's power is Strength plus Intelligence, with Intelligence
 
 ## Inventory
 
-Each player starts with an empty private inventory. Card effects can add or remove item quantities. Inventory lasts until the game ends or the server restarts.
+Each player starts with an empty private inventory. Card effects can add or remove item quantities. Inventory lasts until the game ends and survives server restarts.
 
 ## Still undecided
 
@@ -40,7 +40,7 @@ Before the first roll, each player selects an ability, a house, and a class from
 
 ## Heroine progression framework
 
-Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory still clears on server restart or game end.
+Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory clears on game end.
 
 Heart 3 friendship buffs stack, and Heart 5 adds one exclusive romantic buff. Yaz and Alyaa upgrade their mini buffs at Heart 5. Effects apply from the next eligible action.
 

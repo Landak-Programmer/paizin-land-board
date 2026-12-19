@@ -41,8 +41,8 @@ type State struct {
 	Roll                                         MovementRoll
 	Phase                                        string
 	Players                                      []Player
-	Inventory                                    []map[string]int `json:"-"`
-	Owners                                       []int            // -1 is unowned
+	Inventory                                    []map[string]int
+	Owners                                       []int // -1 is unowned
 	FreeLocations                                []bool
 	ClaimValues                                  []int
 	Log                                          []string
@@ -555,6 +555,7 @@ func (s *State) endTurn() {
 			}
 		}
 		s.Phase = "finished"
+		s.Inventory = nil
 		return
 	}
 	if next == 0 {

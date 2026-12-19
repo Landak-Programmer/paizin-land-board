@@ -270,7 +270,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 		ts = httptest.NewTLSServer(server.Handler(db, rules))
 		socket = watch(fresh)
-		if v = read(); len(v.Inventory) != 0 || v.Version != 14 {
+		if v = read(); v.Inventory["key"] != 1 || v.Version != 14 {
 			t.Fatal(v)
 		}
 	}

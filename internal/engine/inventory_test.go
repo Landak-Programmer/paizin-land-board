@@ -30,8 +30,8 @@ func TestInventoryEffectsAndIsolation(t *testing.T) {
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if len(restored.Inventory) != 0 {
-		t.Fatal("inventory was persisted")
+	if restored.View(0).Inventory["key"] != 2 || len(restored.View(1).Inventory) != 0 {
+		t.Fatal("inventory did not persist privately")
 	}
 	card.Effects = append(card.Effects, engine.Effect{Type: "inventory"})
 	original.Catalog["supplies"] = card

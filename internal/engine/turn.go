@@ -6,7 +6,7 @@ import (
 )
 
 const PlayerCount = 4
-const GameplayVersion = 1
+const GameplayVersion = 2
 
 type MovementRoll struct {
 	Throws   [][2]int
