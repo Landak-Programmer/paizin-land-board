@@ -10,6 +10,6 @@ Populate `locations` with the intended board before starting rooms. Provide an `
 
 Run `paizin provision-card-types` before adding rows to `action_cards`. Set `type_code` to `action`, `global`, or `heroine`. The JSON `definition` includes the matching category, a title, a target, and effects or choices. Global cards target all players and run in ascending `GlobalOrder`. Action and heroine cards target the active player. Heroine cards include a heroine ID and can specify a `DrawWeight`.
 
-Supported effects change reputation or move a player. Card and choice requirements can specify a minimum reputation. The server logs and skips cards that use unsupported mechanics. A room can play with an empty card catalog.
+Supported effects change reputation, move a player, or change inventory. An inventory effect uses `{"Type":"inventory","Item":"item-id","Amount":1}`. Positive amounts add items and negative amounts remove up to the quantity held. Card and choice requirements can specify a minimum reputation. The server logs and skips cards that use unsupported mechanics. A room can play with an empty card catalog.
 
 See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative rules in the engine.

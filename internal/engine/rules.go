@@ -31,5 +31,6 @@ type Requirement struct {
 
 type Effect struct {
 	Type   string
+	Item   string
 	Amount int
 }

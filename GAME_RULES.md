@@ -18,6 +18,10 @@ An unowned location may be conquered by a player who can pay its full price in u
 3. Reputation is an integer and cannot go below zero. Gate costs with requirements. An impossible payment aborts the entire command.
 4. Landing events and their choices are the card triggers. No automatic income, passive reactions or secondary event queues.
 
+## Inventory
+
+Each player starts with an empty private inventory. Card effects can add or remove item quantities. Inventory lasts until the game ends or the server restarts.
+
 ## Still undecided
 
 Decide ownership benefits, affordability and debt, confrontation opponents and tuning, heroine interactions and exclusivity, and whether disconnected players may time out or be replaced.

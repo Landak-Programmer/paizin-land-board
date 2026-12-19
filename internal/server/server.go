@@ -25,14 +25,16 @@ import (
 var errOldGame = errors.New("this game was started on an older version and must be finished there")
 
 type service struct {
-	db       *store.Store
-	rules    engine.Rules
-	mu       sync.Mutex
-	watchers map[chan struct{}]string
+	db          *store.Store
+	rules       engine.Rules
+	mu          sync.Mutex
+	stateMu     sync.Mutex
+	inventories map[string][]map[string]int
+	watchers    map[chan struct{}]string
 }
 
 func Handler(db *store.Store, rules engine.Rules) http.Handler {
-	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string)}
+	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string), inventories: make(map[string][]map[string]int)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/rooms", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/join", s.rest)
@@ -207,6 +209,10 @@ func supportedCard(card engine.Event, definition string) bool {
 		for _, effect := range effects {
 			switch effect.Type {
 			case "reputation", "move":
+			case "inventory":
+				if strings.TrimSpace(effect.Item) == "" || effect.Amount == 0 {
+					return false
+				}
 			default:
 				return false
 			}
@@ -247,6 +253,8 @@ func (s *service) load(id string, u store.User) (store.Room, engine.State, int, 
 }
 
 func (s *service) execute(id string, u store.User, version int, command string) error {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 	room, current, actor, err := s.load(id, u)
 	if err != nil {
 		return err
@@ -254,6 +262,7 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if room.Snapshot == nil {
 		return engine.ErrInvalid
 	}
+	current.Inventory = s.inventories[id]
 	next, err := engine.Execute(current, actor, version, command)
 	if err != nil {
 		return err
@@ -262,7 +271,15 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if err != nil {
 		return err
 	}
-	return s.db.Save(id, room.Snapshot, data)
+	if err := s.db.Save(id, room.Snapshot, data); err != nil {
+		return err
+	}
+	if next.Phase == "finished" {
+		delete(s.inventories, id)
+	} else {
+		s.inventories[id] = next.Inventory
+	}
+	return nil
 }
 
 func (s *service) notify(id string) {
@@ -306,7 +323,14 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 			conn.Close(websocket.StatusPolicyViolation, "Invalid token")
 			return
 		}
+		s.stateMu.Lock()
 		room, game, actor, err := s.load(auth.Room, user)
+		game.Inventory = s.inventories[auth.Room]
+		var payload any = map[string]bool{"Waiting": true}
+		if err == nil && room.Snapshot != nil {
+			payload = game.View(actor)
+		}
+		s.stateMu.Unlock()
 		if errors.Is(err, errOldGame) {
 			wsjson.Write(ctx, conn, map[string]string{"Error": errOldGame.Error()})
 			conn.Close(websocket.StatusNormalClosure, "Old game")
@@ -315,10 +339,6 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			conn.Close(websocket.StatusPolicyViolation, "Room unavailable")
 			return
-		}
-		var payload any = map[string]bool{"Waiting": true}
-		if room.Snapshot != nil {
-			payload = game.View(actor)
 		}
 		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		err = wsjson.Write(writeCtx, conn, payload)

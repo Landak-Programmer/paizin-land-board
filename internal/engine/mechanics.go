@@ -29,6 +29,24 @@ func (s *State) apply(i int, effects []Effect) error {
 			}
 			p.Reputation += e.Amount
 			log("%+d reputation", e.Amount)
+		case "inventory":
+			if e.Item == "" || e.Amount == 0 {
+				return errors.New("invalid inventory effect")
+			}
+			if s.Inventory == nil {
+				s.Inventory = make([]map[string]int, len(s.Players))
+			}
+			if s.Inventory[i] == nil {
+				s.Inventory[i] = make(map[string]int)
+			}
+			count := s.Inventory[i][e.Item]
+			if e.Amount < 0 && e.Amount <= -count {
+				delete(s.Inventory[i], e.Item)
+			} else if e.Amount > 0 && count > int(^uint(0)>>1)-e.Amount {
+				return errors.New("inventory count overflow")
+			} else {
+				s.Inventory[i][e.Item] = count + e.Amount
+			}
 		case "move":
 			n := len(s.Locations)
 			p.Position = ((p.Position+e.Amount)%n + n) % n

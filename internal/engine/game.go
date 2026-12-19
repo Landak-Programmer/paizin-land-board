@@ -29,7 +29,8 @@ type State struct {
 	Version, Active, Round, Rounds, Die int
 	Phase                               string
 	Players                             []Player
-	Owners                              []int // -1 is unowned
+	Inventory                           []map[string]int `json:"-"`
+	Owners                              []int            // -1 is unowned
 	Log                                 []string
 	Pending                             *Decision
 	Winners                             []int
@@ -101,6 +102,14 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	s := current
 	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.Players = slices.Clone(current.Players)
+	if current.Inventory != nil {
+		s.Inventory = make([]map[string]int, len(s.Players))
+		for i := range current.Inventory {
+			if i < len(s.Inventory) {
+				s.Inventory[i] = maps.Clone(current.Inventory[i])
+			}
+		}
+	}
 	s.Owners = slices.Clone(current.Owners)
 	s.Log = slices.Clone(current.Log)
 	s.Version++
@@ -300,6 +309,7 @@ type View struct {
 	Locations                                  []Space
 	Owners, Winners                            []int
 	Players                                    []Player
+	Inventory                                  map[string]int
 	Actions                                    []Action
 }
 
@@ -307,6 +317,12 @@ func (s State) View(actor int) View {
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
 		Players: slices.Clone(s.Players), Actions: s.actions(actor)}
+	if actor >= 0 && actor < len(s.Inventory) {
+		v.Inventory = maps.Clone(s.Inventory[actor])
+	}
+	if v.Inventory == nil {
+		v.Inventory = map[string]int{}
+	}
 	if s.Pending != nil {
 		v.Prompt = s.Catalog[s.Pending.Card].Title
 	}

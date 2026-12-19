@@ -153,6 +153,7 @@ func _response(result: int, code: int, _headers: PackedStringArray, body: Packed
 
 
 func _connect_room() -> void:
+	version = -1
 	authorized = false
 	socket = WebSocketPeer.new()
 	retry_at = Time.get_ticks_msec() + 2500
@@ -214,6 +215,14 @@ func _render(game: Dictionary) -> void:
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
 		_label(screen, "%s   •   %d rep   •   Strength: %d   •   Intelligent: %d" % [who, p.Reputation, p.Strength, p.Intelligent], 16)
+	_label(screen, "Inventory", 18, GOLD)
+	var inventory: Dictionary = game.get("Inventory", {})
+	var items := inventory.keys()
+	items.sort()
+	if items.is_empty():
+		_label(screen, "Empty", 16, MINT)
+	for item in items:
+		_label(screen, "%s × %d" % [item, inventory[item]], 16)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
 	if game.Actions:

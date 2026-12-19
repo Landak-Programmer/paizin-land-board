@@ -42,7 +42,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if withCard {
 		firstPhase = "choose"
 		card := engine.Event{Title: "Choose a reward", Category: "action", Target: "self",
-			Choices: []engine.Choice{{ID: "accept", Label: "Accept", Effects: []engine.Effect{{Type: "reputation", Amount: 1}}}},
+			Choices: []engine.Choice{{ID: "accept", Label: "Accept", Effects: []engine.Effect{{Type: "reputation", Amount: 1}, {Type: "inventory", Item: "key", Amount: 1}}}},
 		}
 		data, err := json.Marshal(card)
 		if err != nil {
@@ -180,6 +180,44 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	socket = watch(fresh)
 	defer socket.CloseNow()
 	v := read()
+	if withCard {
+		choice := fmt.Sprintf(`{"Version":%d,"Command":"choose:accept"}`, v.Version)
+		results := make(chan int, 2)
+		for range 2 {
+			go func() { code, _ := post(fresh, cmd, choice); results <- code }()
+		}
+		x, y := <-results, <-results
+		if min(x, y) != 200 || max(x, y) != 409 {
+			t.Fatal(x, y)
+		}
+		v = read()
+		if v.Inventory["key"] != 1 {
+			t.Fatal(v.Inventory)
+		}
+		other = watch(b)
+		var otherView engine.View
+		if err := wsjson.Read(ctx, other, &otherView); err != nil || len(otherView.Inventory) != 0 {
+			t.Fatal(otherView, err)
+		}
+		other.CloseNow()
+		socket.CloseNow()
+		socket = watch(fresh)
+		if v = read(); v.Inventory["key"] != 1 {
+			t.Fatal(v.Inventory)
+		}
+		socket.CloseNow()
+		ts.Close()
+		db.Close()
+		db, err = store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts = httptest.NewTLSServer(server.Handler(db, rules))
+		socket = watch(fresh)
+		if v = read(); len(v.Inventory) != 0 || v.Version != 2 {
+			t.Fatal(v)
+		}
+	}
 	for v.Phase != "finished" {
 		if v.Version > 40 {
 			t.Fatal("game stalled")
@@ -201,6 +239,9 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		v = read()
 	}
 	socket.CloseNow()
+	if len(v.Inventory) != 0 {
+		t.Fatal("finished game retained inventory", v.Inventory)
+	}
 	if len(v.Winners) != 2 {
 		t.Fatal(v)
 	}
