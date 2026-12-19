@@ -10,7 +10,8 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 
 - Start each task on `main` unless the user specifies a different branch.
 - Before making changes, switch to `main` and run `git pull --ff-only origin main`.
-- Preserve existing local changes. If switching branches or pulling would overwrite changes or requires reconciling divergent commits, report the blocker before editing.
+- Preserve existing local changes. If a pull would overwrite a local edit, fetch the latest branch and compare the local patch with upstream. If upstream already contains the entire local patch and the file has no staged changes, clear the duplicate working-tree edit and retry the fast-forward. If there are unique changes or divergent commits, report the blocker before editing.
+- When authorized to publish repository instruction changes, commit and push them and verify the checkout is clean for the instruction files changed.
 
 ## 1. Reuse Existing Implementation
 
