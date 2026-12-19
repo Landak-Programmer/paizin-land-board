@@ -131,7 +131,7 @@ func (s *service) join(id string, u store.User) error {
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
 			return fmt.Errorf("card %s: %w", row.ID, err)
 		}
-		if !supportedCard(card, row.Definition) {
+		if !supportedCard(card, row.Definition) || ((card.ActionMode == "passive" || card.ActionMode == "usable") && !engine.SupportedBasicCard(row.ID, card.ActionMode)) {
 			log.Printf("skipping unsupported card %s", row.ID)
 			continue
 		}
@@ -199,6 +199,12 @@ func (s *service) join(id string, u store.User) error {
 }
 
 func supportedCard(card engine.Event, definition string) bool {
+	if card.ActionMode == "instant" && (card.Category != "action" || card.RomanticCard != "") {
+		return false
+	}
+	if card.ActionMode != "" && card.ActionMode != "instant" && ((card.ActionMode != "passive" && card.ActionMode != "usable") || card.Category != "action" || card.Target != "self" || len(card.Effects) != 0 || len(card.Choices) != 0 || card.RomanticCard != "") {
+		return false
+	}
 	// A rule that the engine cannot evaluate must never become an unrestricted card.
 	type requirements struct {
 		House, Class, Stat string
@@ -218,7 +224,11 @@ func supportedCard(card engine.Event, definition string) bool {
 	valid := func(effects []engine.Effect) bool {
 		for _, effect := range effects {
 			switch effect.Type {
-			case "reputation", "move":
+			case "reputation", "move", "strength", "intelligence":
+			case "reputation-percent":
+				if (effect.Amount != 20 && effect.Amount != -20) || effect.Cap <= 0 {
+					return false
+				}
 			case "inventory":
 				if strings.TrimSpace(effect.Item) == "" || effect.Amount == 0 || effect.Item == engine.DateInvitation || effect.Item == engine.Confession {
 					return false

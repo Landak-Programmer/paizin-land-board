@@ -219,6 +219,17 @@ func _render(game: Dictionary) -> void:
 			winners.append(game.Players[int(seat)].Name)
 		title = "Winner   •   " + " & ".join(winners)
 	_label(screen, title, 21, GOLD)
+	if game.get("Prompt", "") != "":
+		_label(screen, game.Prompt, 19, GOLD)
+		if game.get("PromptDescription", "") != "":
+			_label(screen, game.PromptDescription, 16, MINT)
+	if game.get("InspectedPlayer", "") != "":
+		_label(screen, "%s's Action cards" % game.InspectedPlayer, 18, GOLD)
+		var inspected: Dictionary = game.get("InspectedCards", {})
+		if inspected.is_empty():
+			_label(screen, "No usable cards", 16, MINT)
+		for card in inspected:
+			_label(screen, "%s × %d" % [card, inspected[card]], 16)
 	if game.Actions:
 		for action in game.Actions:
 			_button(action.Label, _command.bind(action.ID, version))
@@ -229,17 +240,32 @@ func _render(game: Dictionary) -> void:
 	if throws:
 		var results := PackedStringArray()
 		for dice in throws:
-			results.append("%d + %d" % [dice[0], dice[1]])
+			results.append(str(dice[0]) if roll.get("SingleDie", false) else "%d + %d" % [dice[0], dice[1]])
 		_label(screen, "Throws  " + "  →  ".join(results), 20, GOLD)
-		if roll.Jailed:
+		if game.Phase == "first-throw":
+			_label(screen, "First throw awaiting your choice", 16, MINT)
+		elif roll.Jailed:
 			_label(screen, "Three doubles  •  Movement canceled", 16, MINT)
 		else:
 			var final_dice: Array = roll.Final
-			_label(screen, "Final dice %d + %d  •  %d spaces" % [final_dice[0], final_dice[1], roll.Distance], 16, MINT)
+			if roll.get("SingleDie", false):
+				_label(screen, "Final die %d  •  %d spaces" % [final_dice[0], roll.Distance], 16, MINT)
+			else:
+				_label(screen, "Final dice %d + %d  •  %d spaces" % [final_dice[0], final_dice[1], roll.Distance], 16, MINT)
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
 		_label(screen, "%s   •   %d total rep   •   %d usable rep   •   %d non-usable rep   •   %d claimable rep   •   Strength: %d   •   Intelligent: %d" % [who, game.TotalReputation[i], p.Reputation, p.get("NonUsableReputation", 0), game.ClaimableReputation[i], p.Strength, p.Intelligent], 16)
+		var public_passives: Array = game.get("PublicPassives", [])
+		if i < public_passives.size():
+			for passive in public_passives[i]:
+				_label(screen, "%s × %d" % [passive, public_passives[i][passive]], 15, MINT)
+		var armed_keys: Array = game.get("ArmedKeys", [])
+		if i < armed_keys.size() and armed_keys[i]:
+			_label(screen, "Kunci Pendua armed", 15, MINT)
+		var counts: Array = game.get("UsableCardCounts", [])
+		if i < counts.size():
+			_label(screen, "%d usable Action cards" % counts[i], 15, MINT)
 		var selections := PackedStringArray()
 		for category in ["Ability", "House", "Class"]:
 			var selected: String = p.get(category, "")
@@ -250,13 +276,19 @@ func _render(game: Dictionary) -> void:
 		if not selections.is_empty():
 			_label(screen, "   •   ".join(selections), 16, MINT)
 	_label(screen, "Inventory", 18, GOLD)
+	if int(game.get("Actor", -1)) == int(game.get("Active", -2)):
+		_label(screen, "Action card used this turn" if game.get("ActionCardUsed", false) else "One Action card available this turn", 15, MINT)
 	var inventory: Dictionary = game.get("Inventory", {})
 	var items := inventory.keys()
 	items.sort()
 	if items.is_empty():
 		_label(screen, "Empty", 16, MINT)
 	for item in items:
-		_label(screen, "%s × %d" % [item, inventory[item]], 16)
+		var inventory_names: Dictionary = game.get("InventoryNames", {})
+		_label(screen, "%s × %d" % [inventory_names.get(item, item), inventory[item]], 16)
+		var inventory_descriptions: Dictionary = game.get("InventoryDescriptions", {})
+		if inventory_descriptions.get(item, "") != "":
+			_label(screen, inventory_descriptions[item], 15, MINT)
 		if item == "date-invitation":
 			_label(screen, "Date Invitation: use with an unclaimed Heart 3 heroine at her date location.", 15, MINT)
 		elif item == "confession":
@@ -310,6 +342,9 @@ func _board(game: Dictionary) -> void:
 		var owner := int(game.Owners[index])
 		if owner >= 0:
 			lines.append("Owner: " + game.Players[owner].Name)
+		var protected_locations: Array = game.get("ProtectedLocations", [])
+		if index < protected_locations.size() and int(protected_locations[index]) >= 0:
+			lines.append("Protected")
 		for p in game.Players:
 			if p.Position == index:
 				lines.append("• " + p.Name)

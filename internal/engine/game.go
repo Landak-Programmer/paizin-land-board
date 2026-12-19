@@ -30,6 +30,16 @@ type Reconciliation struct {
 	ResumePhase string
 }
 
+type PendingFight struct {
+	Attacker, Owner, Position, Roll int
+	Preview                         FightPreview
+}
+
+type InventoryInspection struct {
+	Viewer, Target int
+	Cards          map[string]int
+}
+
 type State struct {
 	Locations                                    []Space
 	PlayerChoices                                []PlayerChoice
@@ -40,6 +50,10 @@ type State struct {
 	Version, Active, Round, Rounds, RulesVersion int
 	Roll                                         MovementRoll
 	Phase                                        string
+	UsedActionCard                               bool
+	ReverseMovement                              bool
+	ProtectedLocations                           []int
+	ArmedKeys                                    []bool
 	Players                                      []Player
 	Inventory                                    []map[string]int
 	Owners                                       []int // -1 is unowned
@@ -47,8 +61,15 @@ type State struct {
 	ClaimValues                                  []int
 	Log                                          []string
 	PendingDebts                                 []int
+	DebtAppealed                                 []bool
 	Reconciliation                               *Reconciliation
 	Pending                                      *Decision
+	PendingFight                                 *PendingFight
+	PendingReveal                                string
+	ReservedAction                               string
+	BonusDraw                                    bool
+	PendingCardChoices                           []string
+	Inspection                                   *InventoryInspection
 	Winners                                      []int
 }
 
@@ -78,6 +99,11 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 	for i := range s.Owners {
 		s.Owners[i] = -1
 	}
+	s.ProtectedLocations = make([]int, len(s.Owners))
+	for i := range s.ProtectedLocations {
+		s.ProtectedLocations[i] = -1
+	}
+	s.ArmedKeys = make([]bool, len(names))
 	for _, name := range names {
 		s.Players = append(s.Players, Player{Name: name, Reputation: r.StartingReputation, Strength: 10, Intelligent: 10})
 	}
@@ -93,10 +119,16 @@ func (s State) actions(actor int) []Action {
 			return nil
 		}
 		var actions []Action
+		if s.canAppeal(actor) {
+			actions = append(actions, Action{"reconcile:appeal", "Use Surat Rayuan to reduce debt by up to 100"})
+		}
 		for i, owner := range s.Owners {
 			if owner == actor && s.claimValue(i) > 0 {
 				actions = append(actions, Action{fmt.Sprintf("surrender:%d", i), fmt.Sprintf("Surrender %s (+%d reputation)", s.Locations[i].Name, s.claimValue(i))})
 			}
+		}
+		if len(actions) > 0 && len(actions) == 1 && actions[0].ID == "reconcile:appeal" {
+			actions = append(actions, Action{"reconcile:accept", "Accept the remaining debt"})
 		}
 		return actions
 	}
@@ -122,15 +154,53 @@ func (s State) actions(actor int) []Action {
 		return nil
 	}
 	if (s.Phase == "location" || s.Phase == "end") && !s.Roll.Jailed {
-		return append(s.locationActions(actor), s.romanticActions(actor)...)
+		return append(append(s.locationActions(actor), s.romanticActions(actor)...), s.basicActions(actor)...)
 	}
-	return s.locationActions(actor)
+	return append(s.locationActions(actor), s.basicActions(actor)...)
 }
 
 func (s State) locationActions(actor int) []Action {
 	switch s.Phase {
 	case "adjust":
 		return s.adjustmentActions(actor)
+	case "first-throw":
+		return []Action{{"roll:keep", "Keep the first throw"}, {"roll:reroll", "Use Second Chance to reroll"}}
+	case "inspection":
+		return []Action{{"inspection:done", "Close inventory inspection"}}
+	case "card-reveal":
+		return []Action{{"card:accept", "Resolve the revealed card"}, {"card:reject", "Use Buang Sial to discard it"}}
+	case "card-select":
+		var actions []Action
+		for _, id := range s.PendingCardChoices {
+			card := s.Catalog[id]
+			actions = append(actions, Action{"card:pick:" + id, "Choose " + card.Title + " — " + card.Description})
+		}
+		return actions
+	case "movement":
+		actions := []Action{{"move:continue", "Continue movement"}}
+		if actor < len(s.Inventory) {
+			if s.Inventory[actor]["action-kasut-sukan"] > 0 {
+				actions = append(actions, Action{"move:kasut-sukan", "Use Kasut Sukan (+3 spaces)"})
+			}
+			if s.Inventory[actor]["action-beg-berat"] > 0 && s.Roll.Distance > 1 {
+				actions = append(actions, Action{"move:beg-berat", "Use Beg Berat (−3 spaces, minimum 1)"})
+			}
+			if s.Inventory[actor]["action-double-ticket"] > 0 && s.crossesGate(actor) {
+				actions = append(actions, Action{"move:double-ticket", "Use Double Ticket (+200 Gate reputation)"})
+			}
+		}
+		return actions
+	case "fight-loss":
+		actions := []Action{{"fight:accept-loss", "Accept fight loss"}}
+		if actor < len(s.Inventory) {
+			if s.Inventory[actor]["action-semangat-membara"] > 0 {
+				actions = append(actions, Action{"fight:retry", "Use Semangat Membara to retry"})
+			}
+			if s.Inventory[actor]["action-bendera-putih"] > 0 {
+				actions = append(actions, Action{"fight:reduce-loss", "Use Bendera Putih to halve the loss payment"})
+			}
+		}
+		return actions
 	case "location":
 		pos := s.Players[actor].Position
 		owner := s.Owners[pos]
@@ -143,7 +213,7 @@ func (s State) locationActions(actor int) []Action {
 			return actions
 		}
 		actions := []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", s.visitCost(pos))}}
-		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" {
+		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" && !s.locationProtected(pos) {
 			preview := s.fightPreview(actor, pos, owner)
 			if s.Players[actor].Reputation >= preview.WinCost {
 				actions = append(actions, Action{"fight", fmt.Sprintf("Fight (%d%% chance, %d reputation on victory)", preview.Chance, preview.WinCost)})
@@ -239,6 +309,9 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	}
 	power := func(p Player) int { return p.Strength*str + p.Intelligent*intel }
 	a, d := power(s.Players[actor]), power(s.Players[owner])
+	if owner < len(s.Inventory) && s.Inventory[owner]["action-geng-dorm"] > 0 {
+		d += 8
+	}
 	price := s.Locations[pos].Price
 	winCost := fightWinCost(price)
 	hearts := s.Players[actor].Hearts["alyaa"]
@@ -300,6 +373,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		return State{}, ErrInvalid
 	}
 	s := current
+	s.Roll.Throws = slices.Clone(current.Roll.Throws)
 	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.Players = slices.Clone(current.Players)
 	for i := range s.Players {
@@ -318,9 +392,12 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		s.ClaimValues[i] = current.claimValue(i)
 	}
 	s.Owners = slices.Clone(current.Owners)
+	s.ProtectedLocations = slices.Clone(current.ProtectedLocations)
+	s.ArmedKeys = slices.Clone(current.ArmedKeys)
 	s.FreeLocations = make([]bool, len(s.Owners))
 	copy(s.FreeLocations, current.FreeLocations)
 	s.PendingDebts = slices.Clone(current.PendingDebts)
+	s.DebtAppealed = slices.Clone(current.DebtAppealed)
 	s.Log = slices.Clone(current.Log)
 	s.Version++
 	if strings.HasPrefix(command, "select:") {
@@ -352,6 +429,13 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		}
 		return s, nil
 	}
+	if strings.HasPrefix(command, "basic:") {
+		if err := s.useBasicAction(actor, strings.TrimPrefix(command, "basic:")); err != nil {
+			return State{}, err
+		}
+		s.reconcile()
+		return s, nil
+	}
 	switch s.Phase {
 	case "roll":
 		if err := s.rollMovement(actor); err != nil {
@@ -361,9 +445,76 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		if err := s.adjustMovement(actor, command); err != nil {
 			return State{}, err
 		}
+	case "first-throw":
+		a, b := s.Roll.Final[0], s.Roll.Final[1]
+		if command == "roll:reroll" {
+			if !s.consumePassive(actor, "action-second-chance") {
+				return State{}, ErrInvalid
+			}
+			s.UsedActionCard = true
+			a, b = s.draw(6)+1, s.draw(6)+1
+			s.Roll.Throws = [][2]int{{a, b}}
+			s.Log = append(s.Log, s.Players[actor].Name+" used Second Chance")
+		}
+		if err := s.continueRoll(actor, a, b); err != nil {
+			return State{}, err
+		}
+	case "inspection":
+		s.Inspection = nil
+		s.Phase = "roll"
+	case "card-reveal":
+		id := s.PendingReveal
+		if id == "" {
+			return State{}, ErrInvalid
+		}
+		s.PendingReveal = ""
+		s.Phase = "end"
+		if command == "card:reject" {
+			if !s.consumePassive(actor, "action-buang-sial") {
+				return State{}, ErrInvalid
+			}
+			s.UsedActionCard = true
+			s.Log = append(s.Log, s.Players[actor].Name+" used Buang Sial")
+		} else if err := s.resolveDrawn(id, false); err != nil {
+			return State{}, err
+		}
+		if s.Phase == "end" && !s.BonusDraw {
+			s.location()
+		}
+	case "card-select":
+		id := strings.TrimPrefix(command, "card:pick:")
+		s.PendingCardChoices = nil
+		s.Phase = "end"
+		if err := s.resolveDrawn(id, true); err != nil {
+			return State{}, err
+		}
+		if s.Phase == "end" && !s.BonusDraw {
+			s.location()
+		}
+	case "movement":
+		if command != "move:continue" {
+			name := strings.TrimPrefix(command, "move:")
+			if !s.consumePassive(actor, "action-"+name) {
+				return State{}, ErrInvalid
+			}
+			s.UsedActionCard = true
+			switch name {
+			case "kasut-sukan":
+				s.Roll.Distance += 3
+			case "beg-berat":
+				s.Roll.Distance = max(1, s.Roll.Distance-3)
+			case "double-ticket":
+				s.Players[actor].Reputation += 200
+			}
+			s.Log = append(s.Log, s.Players[actor].Name+" used "+s.Catalog["action-"+name].Title)
+		}
+		if err := s.finishMovement(actor); err != nil {
+			return State{}, err
+		}
 	case "location":
 		pos := s.Players[actor].Position
 		owner := s.Owners[pos]
+		s.Phase = "end"
 		switch command {
 		case "conquer":
 			cost := s.conquestCost(actor, pos)
@@ -378,24 +529,63 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.Players[owner].Reputation += cost
 			s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
 		case "fight":
-			preview := s.fightPreview(actor, pos, owner)
-			roll := s.draw(100) + 1
-			if roll <= preview.Chance {
-				s.Owners[pos] = actor
-				s.FreeLocations[pos] = false
-				s.Players[actor].Reputation -= preview.WinCost
-				s.Players[owner].Reputation += preview.WinCost
-				s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less), paid %d reputation to %s and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.WinCost, s.Players[owner].Name))
-			} else {
-				s.Players[actor].Reputation -= preview.LossCost
-				s.Players[owner].Reputation += preview.LossCost
-				s.Log = append(s.Log, fmt.Sprintf("%s lost the fight at %s (roll %d, needed %d or less) and paid %d reputation to %s", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.LossCost, s.Players[owner].Name))
-			}
+			s.fight(actor, 0)
 		}
+	case "fight-loss":
+		if s.PendingFight == nil {
+			return State{}, ErrInvalid
+		}
+		pending := *s.PendingFight
+		s.PendingFight = nil
 		s.Phase = "end"
+		switch command {
+		case "fight:retry":
+			if !s.consumePassive(actor, "action-semangat-membara") {
+				return State{}, ErrInvalid
+			}
+			s.UsedActionCard = true
+			roll := s.draw(100) + 1
+			s.settleFight(pending, roll, pending.Preview.LossCost)
+		case "fight:reduce-loss":
+			if !s.consumePassive(actor, "action-bendera-putih") {
+				return State{}, ErrInvalid
+			}
+			s.UsedActionCard = true
+			s.settleFight(pending, pending.Roll, (pending.Preview.LossCost+1)/2)
+		case "fight:accept-loss":
+			s.settleFight(pending, pending.Roll, pending.Preview.LossCost)
+		}
 	case "reconcile":
+		if command == "reconcile:appeal" {
+			if !s.consumePassive(actor, "action-surat-rayuan") {
+				return State{}, ErrInvalid
+			}
+			if len(s.DebtAppealed) < len(s.Players) {
+				s.DebtAppealed = make([]bool, len(s.Players))
+			}
+			s.DebtAppealed[actor] = true
+			if actor == s.Active {
+				s.UsedActionCard = true
+			}
+			amount := min(100, s.PendingDebts[actor])
+			s.PendingDebts[actor] -= amount
+			s.Log = append(s.Log, fmt.Sprintf("%s used Surat Rayuan to reduce debt by %d", s.Players[actor].Name, amount))
+			s.Phase = s.Reconciliation.ResumePhase
+			s.Reconciliation = nil
+			break
+		}
+		if command == "reconcile:accept" {
+			s.Players[actor].Reputation -= s.PendingDebts[actor]
+			s.PendingDebts[actor] = 0
+			s.Phase = s.Reconciliation.ResumePhase
+			s.Reconciliation = nil
+			break
+		}
 		pos, _ := strconv.Atoi(strings.TrimPrefix(command, "surrender:"))
 		s.Owners[pos] = -1
+		if pos < len(s.ProtectedLocations) {
+			s.ProtectedLocations[pos] = -1
+		}
 		value := s.claimValue(pos)
 		s.FreeLocations[pos] = false
 		s.ClaimValues[pos] = 0
@@ -416,7 +606,9 @@ func Execute(current State, actor, version int, command string) (State, error) {
 				}
 				s.Pending = nil
 				s.Phase = "end"
-				s.location()
+				if !s.BonusDraw {
+					s.location()
+				}
 				break
 			}
 		}
@@ -424,6 +616,9 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		s.endTurn()
 	}
 	s.reconcile()
+	if err := s.advanceBonus(); err != nil {
+		return State{}, err
+	}
 	return s, nil
 }
 
@@ -441,11 +636,11 @@ func (s *State) reconcile() {
 				break
 			}
 		}
-		if hasClaim && s.Players[player].Reputation < 0 {
+		if (hasClaim || s.canAppeal(player)) && s.Players[player].Reputation < 0 {
 			s.PendingDebts[player] -= s.Players[player].Reputation
 			s.Players[player].Reputation = 0
 		}
-		if s.PendingDebts[player] > 0 && !hasClaim {
+		if s.PendingDebts[player] > 0 && !hasClaim && !s.canAppeal(player) {
 			s.Players[player].Reputation -= s.PendingDebts[player]
 			s.PendingDebts[player] = 0
 		}
@@ -455,6 +650,9 @@ func (s *State) reconcile() {
 			s.Reconciliation = &Reconciliation{Player: player, ResumePhase: s.Phase}
 			s.Phase = "reconcile"
 			return
+		}
+		if player < len(s.DebtAppealed) {
+			s.DebtAppealed[player] = false
 		}
 	}
 }
@@ -500,6 +698,10 @@ func (s *State) land() error {
 		}
 	}
 	if total == 0 {
+		if s.ReservedAction != "" {
+			s.ReservedAction = ""
+			s.UsedActionCard = false
+		}
 		return nil
 	}
 	roll := float64(s.draw(1000000000)) / 1000000000 * total
@@ -545,9 +747,58 @@ func (s *State) land() error {
 		}
 	}
 	s.DrawCounts[chosen]++
+	if s.ReservedAction != "" {
+		reserved := s.ReservedAction
+		s.ReservedAction = ""
+		if chosen != "action" || s.Catalog[id].RomanticCard != "" || !strings.HasPrefix(id, "action-") {
+			s.UsedActionCard = false
+		} else {
+			candidates := s.eligibleBasicDraws()
+			if len(candidates) == 0 || (reserved == "peluang-kedua" && len(candidates) < 2) {
+				s.UsedActionCard = false
+			} else {
+				if !s.consumePassive(s.Active, "action-"+reserved) {
+					return ErrInvalid
+				}
+				if reserved == "peluang-kedua" {
+					first := s.weightedBasic(candidates)
+					candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == first })
+					s.PendingCardChoices = []string{first, s.weightedBasic(candidates)}
+					s.Phase = "card-select"
+					return nil
+				}
+				id = s.weightedBasic(candidates)
+				s.BonusDraw = true
+			}
+		}
+	}
+	return s.resolveDrawn(id, true)
+}
+
+func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	card := s.Catalog[id]
 	if card.RomanticCard != "" {
 		return s.addRomanticCard(s.Active, card)
+	}
+	if allowReveal && card.Category == "action" && isNegativeBasicCard(id) && s.consumePassive(s.Active, "action-kad-kebal") {
+		s.Log = append(s.Log, s.Players[s.Active].Name+" blocked "+card.Title+" with Kad Kebal")
+		return nil
+	}
+	if allowReveal && card.Category == "action" && strings.HasPrefix(id, "action-") && !s.UsedActionCard && s.Active < len(s.Inventory) && s.Inventory[s.Active]["action-buang-sial"] > 0 {
+		s.PendingReveal = id
+		s.Phase = "card-reveal"
+		return nil
+	}
+	if card.ActionMode == "passive" || card.ActionMode == "usable" {
+		if err := s.apply(s.Active, []Effect{{Type: "inventory", Item: id, Amount: 1}}); err != nil {
+			return err
+		}
+		if card.ActionMode == "passive" {
+			s.Log = append(s.Log, s.Players[s.Active].Name+" acquired "+card.Title)
+		} else {
+			s.Log = append(s.Log, s.Players[s.Active].Name+" acquired an Action card")
+		}
+		return nil
 	}
 	if card.Category == "heroine" && card.HeroineConfig != nil {
 		s.encounter(s.Active, card)
@@ -616,6 +867,13 @@ func (s *State) endTurn() {
 		s.Round++
 	}
 	s.Active = next
+	s.UsedActionCard = false
+	s.ReverseMovement = false
+	for pos, owner := range s.ProtectedLocations {
+		if owner == next {
+			s.ProtectedLocations[pos] = -1
+		}
+	}
 	s.Phase = "roll"
 }
 
@@ -632,6 +890,16 @@ type View struct {
 	Players                                  []Player
 	PlayerChoices                            []PlayerChoice
 	Inventory                                map[string]int
+	InventoryNames                           map[string]string
+	InventoryDescriptions                    map[string]string
+	PromptDescription                        string
+	PublicPassives                           []map[string]int
+	UsableCardCounts                         []int
+	ProtectedLocations                       []int
+	ArmedKeys                                []bool
+	InspectedCards                           map[string]int
+	InspectedPlayer                          string
+	ActionCardUsed                           bool
 	Heroines                                 []HeroineView
 	Actions                                  []Action
 	FightPreview                             *FightPreview
@@ -647,6 +915,7 @@ func (s State) View(actor int) View {
 	v.Roll.Throws = slices.Clone(s.Roll.Throws)
 	if actor >= 0 && actor < len(s.Players) {
 		v.ProjectedPropertyIncome = s.propertyIncome(actor)
+		v.ActionCardUsed = s.UsedActionCard && actor == s.Active
 	}
 	v.ClaimableReputation = s.claimableReputation()
 	v.TotalReputation = make([]int, len(s.Players))
@@ -665,12 +934,49 @@ func (s State) View(actor int) View {
 	if v.Inventory == nil {
 		v.Inventory = map[string]int{}
 	}
+	v.InventoryNames = make(map[string]string)
+	v.InventoryDescriptions = make(map[string]string)
+	if s.Inspection != nil && s.Inspection.Viewer == actor {
+		v.InspectedCards = maps.Clone(s.Inspection.Cards)
+		v.InspectedPlayer = s.Players[s.Inspection.Target].Name
+	}
+	v.ProtectedLocations = slices.Clone(s.ProtectedLocations)
+	v.ArmedKeys = slices.Clone(s.ArmedKeys)
+	v.PublicPassives = make([]map[string]int, len(s.Players))
+	v.UsableCardCounts = make([]int, len(s.Players))
+	for seat := range s.Players {
+		v.PublicPassives[seat] = make(map[string]int)
+		if seat >= len(s.Inventory) {
+			continue
+		}
+		for id, count := range s.Inventory[seat] {
+			card, ok := s.Catalog[id]
+			if !ok {
+				continue
+			}
+			if seat == actor {
+				v.InventoryNames[id] = card.Title
+				v.InventoryDescriptions[id] = card.Description
+			}
+			if card.ActionMode == "passive" {
+				v.PublicPassives[seat][card.Title] += count
+			}
+			if card.ActionMode == "usable" {
+				v.UsableCardCounts[seat] += count
+			}
+		}
+	}
 	if s.Reconciliation != nil {
 		v.ReconciliationPlayer = s.Reconciliation.Player
 		v.ReconciliationDebt = s.PendingDebts[s.Reconciliation.Player]
 	}
 	if s.Pending != nil {
 		v.Prompt = s.Catalog[s.Pending.Card].Title
+		v.PromptDescription = s.Catalog[s.Pending.Card].Description
+	}
+	if s.PendingReveal != "" && actor == s.Active {
+		v.Prompt = s.Catalog[s.PendingReveal].Title
+		v.PromptDescription = s.Catalog[s.PendingReveal].Description
 	}
 	return v
 }

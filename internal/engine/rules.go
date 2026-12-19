@@ -16,6 +16,8 @@ type Event struct {
 	Title, Category, Heroine, Target string
 	GlobalOrder, DrawWeight          int
 	RomanticCard                     string
+	ActionMode                       string
+	Description                      string
 	HeroineConfig                    *HeroineConfig
 	Requires                         Requirement
 	Effects                          []Effect
@@ -36,6 +38,7 @@ type Effect struct {
 	Type   string
 	Item   string
 	Amount int
+	Cap    int
 }
 
 type PlayerChoice struct {

@@ -26,6 +26,22 @@ func (s *State) apply(i int, effects []Effect) error {
 		case "reputation":
 			p.Reputation += e.Amount
 			log("%+d reputation", e.Amount)
+		case "reputation-percent":
+			if e.Amount != 20 && e.Amount != -20 || e.Cap <= 0 {
+				return errors.New("invalid reputation percentage")
+			}
+			amount := min(max(0, p.Reputation)/5, e.Cap)
+			if e.Amount < 0 {
+				amount = -amount
+			}
+			p.Reputation += amount
+			log("%+d reputation", amount)
+		case "strength":
+			p.Strength += e.Amount
+			log("%+d Strength", e.Amount)
+		case "intelligence":
+			p.Intelligent += e.Amount
+			log("%+d Intelligence", e.Amount)
 		case "inventory":
 			if e.Item == "" || e.Amount == 0 {
 				return errors.New("invalid inventory effect")
