@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -23,6 +24,25 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if len(os.Args) == 2 && os.Args[1] == "provision-action-cards" {
+		var cards []store.Card
+		for id, card := range content.Campus().Cards {
+			kind := card.Category
+			if kind == "personal" {
+				kind = "action"
+			}
+			card.Category = kind
+			data, err := json.Marshal(card)
+			if err != nil {
+				log.Fatal(err)
+			}
+			cards = append(cards, store.Card{ID: id, Type: kind, Definition: string(data)})
+		}
+		if err := db.ProvisionActionCards(cards); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-location-kinds" {
 		if err := db.ProvisionLocationKinds(); err != nil {
 			log.Fatal(err)
@@ -31,7 +51,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-location-kinds|provision-action-cards]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {

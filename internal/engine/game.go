@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 )
 
 type Modifier struct{ Amount, Remaining int } // -1 is permanent
@@ -22,6 +23,8 @@ type Decision struct {
 }
 
 type State struct {
+	Catalog                     map[string]Event
+	DrawCounts                  map[string]int
 	Seed                        uint32
 	Version, Active, Round, Die int
 	Phase                       string
@@ -60,6 +63,9 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 }
 
 func (s State) actions(r Rules, actor int) []Action {
+	if s.Catalog != nil {
+		r.Cards = s.Catalog
+	}
 	if actor != s.Active {
 		return nil
 	}
@@ -86,6 +92,15 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 		return State{}, ErrInvalid
 	}
 	s := current
+	if current.DrawCounts != nil {
+		s.DrawCounts = make(map[string]int, len(current.DrawCounts))
+		for k, v := range current.DrawCounts {
+			s.DrawCounts[k] = v
+		}
+	}
+	if current.Catalog != nil {
+		r.Cards = current.Catalog
+	}
 	s.Players = slices.Clone(current.Players)
 	for i, p := range s.Players {
 		s.Players[i].Modifiers = slices.Clone(p.Modifiers)
@@ -124,6 +139,9 @@ func Execute(current State, r Rules, actor, version int, command string) (State,
 
 func (s *State) land(r Rules) error {
 	p := s.Players[s.Active]
+	if s.Catalog != nil {
+		return s.landCatalog(r)
+	}
 	var deck []string
 	for _, id := range r.Board[p.Position].Deck {
 		card, ok := r.Cards[id]
@@ -140,6 +158,61 @@ func (s *State) land(r Rules) error {
 	}
 	id := deck[s.draw(len(deck))]
 	card := r.Cards[id]
+	targets := []int{s.Active}
+	if card.Target == "all" {
+		targets = s.targets(card.Requires)
+	} else if card.Target != "self" {
+		return errors.New("unknown target")
+	}
+	if len(card.Choices) == 0 {
+		return s.resolve(r, card, targets)
+	}
+	s.Pending = &Decision{id, s.Active, targets}
+	s.Phase = "choose"
+	s.Log = append(s.Log, card.Title)
+	return nil
+}
+
+// landCatalog chooses a type first, then a uniformly random eligible card.
+func (s *State) landCatalog(r Rules) error {
+	p := s.Players[s.Active]
+	groups := map[string][]string{}
+	for id, card := range s.Catalog {
+		if id == r.Finale {
+			continue
+		}
+		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+			groups[card.Category] = append(groups[card.Category], id)
+		}
+	}
+	s.Phase = "end"
+	kinds := []string{"action", "global", "heroine"}
+	total := 0.0
+	for _, kind := range kinds {
+		if len(groups[kind]) > 0 {
+			total += 1.0 / float64(1+s.DrawCounts[kind])
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	roll := float64(s.draw(1000000000)) / 1000000000 * total
+	chosen := ""
+	for _, kind := range kinds {
+		if len(groups[kind]) == 0 {
+			continue
+		}
+		chosen = kind
+		roll -= 1.0 / float64(1+s.DrawCounts[kind])
+		if roll < 0 {
+			break
+		}
+	}
+	ids := groups[chosen]
+	sort.Strings(ids)
+	id := ids[s.draw(len(ids))]
+	s.DrawCounts[chosen]++
+	card := s.Catalog[id]
 	targets := []int{s.Active}
 	if card.Target == "all" {
 		targets = s.targets(card.Requires)
@@ -224,6 +297,9 @@ type View struct {
 }
 
 func (s State) View(r Rules, actor int) View {
+	if s.Catalog != nil {
+		r.Cards = s.Catalog
+	}
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: r.Rounds, Active: s.Active, Die: s.Die, Phase: s.Phase,
 		Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners), Actions: s.actions(r, actor)}
 	if s.Pending != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -105,10 +106,40 @@ func (s *service) join(id string, u store.User) error {
 	}
 	var seed [4]byte
 	rand.Read(seed[:])
+	cards, err := s.db.ActionCards()
+	if err != nil {
+		return fmt.Errorf("load action cards: %w", err)
+	}
+	catalog := make(map[string]engine.Event, len(cards))
+	for _, row := range cards {
+		var card engine.Event
+		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
+			return fmt.Errorf("card %s: %w", row.ID, err)
+		}
+		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
+			return fmt.Errorf("unknown card type %s", row.Type)
+		}
+		if card.Category != row.Type || card.Title == "" || (card.Target != "self" && card.Target != "all") || (row.Type == "global" && card.Target != "all") || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && s.rules.Heroines[card.Heroine] == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
+			return fmt.Errorf("invalid card %s", row.ID)
+		}
+		seen := map[string]bool{}
+		for _, choice := range card.Choices {
+			if choice.ID == "" || choice.Label == "" || seen[choice.ID] {
+				return fmt.Errorf("invalid choices on card %s", row.ID)
+			}
+			seen[choice.ID] = true
+		}
+		catalog[row.ID] = card
+	}
+	if finale, ok := catalog[s.rules.Finale]; !ok || finale.Category != "global" || len(finale.Choices) != 0 {
+		return errors.New("missing finale card")
+	}
 	game, err := engine.New(s.rules, []string{room.Host.Name, u.Name}, binary.LittleEndian.Uint32(seed[:]))
 	if err != nil {
 		return err
 	}
+	game.Catalog = catalog
+	game.DrawCounts = map[string]int{}
 	data, err := json.Marshal(game)
 	if err != nil {
 		return err

@@ -1,10 +1,10 @@
 # Authoring campus content
 
-Edit [internal/content/campus.json](internal/content/campus.json). Use stable, unique string IDs. The catalog is embedded into the Go binary. Rebuild the server after editing. Never accept definitions from a browser. See [Game rules](GAME_RULES.md) for timing and ordering.
+Edit shipped defaults in [internal/content/campus.json](internal/content/campus.json), then run `paizin provision-action-cards` to insert missing database cards. Existing database records are preserved. New games load the database catalog. Use stable, unique string IDs. The catalog is embedded into the Go binary. Rebuild the server after editing. Never accept definitions from a browser. See [Game rules](GAME_RULES.md) for timing and ordering.
 
 ## Cards and events
 
-Add a key under `cards` and include its ID in a board space’s `deck`. For example, a personal choice could be
+Add a key under `cards` and assign a category. The shipped `personal` category provisions as the `action` type. For example, a personal choice could be
 
 ```json
 { "tutor": {
