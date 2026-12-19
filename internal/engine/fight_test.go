@@ -96,3 +96,28 @@ func TestOldFreeLocationRemainsUnclaimable(t *testing.T) {
 		t.Fatal(result, err)
 	}
 }
+
+func TestCompleteBlockSetDoublesFightLoss(t *testing.T) {
+	s := State{
+		Locations: []Space{{ID: "blok-a", Price: 301}, {ID: "blok-b", Price: 300}, {ID: "blok-c", Price: 1000}, {ID: "blok-d", Price: 300}},
+		Owners:    []int{1, 1, 1, 1}, Players: []Player{{Reputation: 200}, {Reputation: 0}}, Phase: "location",
+	}
+	if got := s.fightPreview(0, 0, 1).LossCost; got != 122 {
+		t.Fatal(got)
+	}
+	for seed := uint32(1); ; seed++ {
+		s.Seed = seed
+		draft := s
+		if draft.draw(100)+1 > 45 {
+			break
+		}
+	}
+	result, err := Execute(s, 0, 0, "fight")
+	if err != nil || result.Players[0].Reputation != 78 || result.Players[1].Reputation != 122 {
+		t.Fatal(result.Players, err)
+	}
+	s.Owners[3] = 0
+	if got := s.fightPreview(0, 0, 1).LossCost; got != 61 {
+		t.Fatal(got)
+	}
+}

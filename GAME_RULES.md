@@ -12,9 +12,12 @@
 
 An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s claimable reputation until the loss is covered or no claimable locations remain. The recipient receives the full payment. Fighting requires usable reputation of at least 50% of the location price, rounded up. A fight win transfers ownership and pays that amount to the previous owner. A loss pays the owner 20% of the price, rounded up, triggering reconciliation if unpaid. On a fight win, the location’s existing claimable surrender value transfers to the new owner. Previously acquired free locations have no claimable value. Conquest prerequisites also apply to fighting. Each location’s price comes from the location catalog.
 
-Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires the player to own Rumah Paizin. Blok C is temporarily conquered like a normal location. Its planned requirement is two heroines of at least two stars. Ordinary landings on Bilik Disiplin have no additional penalty.
+Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires ownership of Rumah Paizin; Bilik Saka requires ownership of Kolam Kura-kura. Blok C requires two distinct heroines at Heart 2 or higher. Ordinary landings on Bilik Disiplin have no additional penalty.
 
 In a fight, each player's power is Strength plus Intelligence, with Intelligence doubled at academic locations and Strength doubled at sports locations. Neutral locations use both stats unchanged. Special locations cannot be fought over. The attacker wins on a roll of 1–100 at or below the chance, which is 45 plus twice the difference between attacker and defender power, limited to 15–85 percent.
+
+When the same player owns Blok A, B, C, and D, visit payments and fight-loss payments for those blocks double after rounding. On a dice landing, Kantin, Koperasi, Court Basketball, Bilik Guru, and Bilik Saka award one Nasi Goreng, Pensil, Bola, Buku Nota, and Summon Khalid respectively, before the card resolves, regardless of ownership. The effect of Summon Khalid remains undecided.
+
 
 ## Shared resolution conventions
 
@@ -28,8 +31,6 @@ In a fight, each player's power is Strength plus Intelligence, with Intelligence
 Each player starts with an empty private inventory. Card effects can add or remove item quantities. Inventory lasts until the game ends and survives server restarts.
 
 ## Still undecided
-
-- Define how heroine relationships affect Blok C’s planned requirement.
 
 
 Decide ownership benefits, fight tuning and whether disconnected players may time out or be replaced.
@@ -62,4 +63,4 @@ Each newly reached heart with each heroine awards the player 100 non-usable repu
 | Roze | Jaya | Pendekar | 15 Intelligence | 3 Buku Nota | 20 Intelligence |
 | Honey | Maju | Pewira | 15 Strength | 3 Nasi Goreng | 20 Strength |
 
-A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and sources of these items are not yet implemented.
+A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases are not yet implemented; the item sources are listed in the location rules.

@@ -118,6 +118,9 @@ func (s *State) finishMovement(actor int) error {
 		return err
 	}
 	s.LandingPosition = s.Players[actor].Position
+	if err := s.locationReward(actor); err != nil {
+		return err
+	}
 	if err := s.land(); err != nil {
 		return err
 	}

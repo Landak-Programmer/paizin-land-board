@@ -109,13 +109,14 @@ func TestSpecialLocationConquest(t *testing.T) {
 	s := start(t, r)
 	s.Phase = "location"
 	s.Players[0].Reputation = 3000
-	for _, pos := range []int{0, 1, 2, 3, 6} {
+	for _, pos := range []int{0, 1, 2, 3, 4, 6} {
 		s.Players[0].Position = pos
 		if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
 			t.Fatalf("position %d: %v", pos, err)
 		}
 	}
 	s.Players[0].Position = 4
+	s.Players[0].Hearts = map[string]int{"one": 2, "two": 2}
 	conquered := act(t, s, "conquer")
 	if conquered.Owners[4] != 0 || conquered.Players[0].Reputation != 2000 {
 		t.Fatal(conquered)
@@ -153,5 +154,64 @@ func TestGatePassedOnRoll(t *testing.T) {
 	want := 25 + 200*(1+(s.Roll.Distance-1)/len(r.Board))
 	if s.Players[0].Reputation != want {
 		t.Fatalf("rolled %d: got %d reputation, want %d", s.Roll.Distance, s.Players[0].Reputation, want)
+	}
+}
+
+func TestBlokCAndBilikSakaRequirements(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{{ID: "blok-c", Price: 5}, {ID: "bilik-saka", Price: 5}, {ID: "kolam-kura-kura", Price: 5}}
+	s := start(t, r)
+	s.Phase = "location"
+	s.Players[0].Hearts = map[string]int{"first": 2, "second": 1}
+	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+	s.Players[0].Hearts["second"] = 2
+	if result := act(t, s, "conquer"); result.Owners[0] != 0 {
+		t.Fatal(result)
+	}
+	s.Players[0].Position = 1
+	s.Owners[2] = 1
+	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
+		t.Fatal(err)
+	}
+	s.Owners[2] = 0
+	if result := act(t, s, "conquer"); result.Owners[1] != 0 {
+		t.Fatal(result)
+	}
+}
+
+func TestBlockPaymentRequiresCompleteSet(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{{ID: "blok-a", Price: 301}, {ID: "blok-b", Price: 300}, {ID: "blok-c", Price: 1000}, {ID: "blok-d", Price: 300}}
+	s := start(t, r)
+	s.Active, s.Phase = 1, "location"
+	s.Players[1].Reputation = 100
+	s.Owners = []int{0, 0, 0, 1}
+	if got := s.View(1).Actions[0].Label; got != "Pay (31 reputation)" {
+		t.Fatal(got)
+	}
+	s.Owners[3] = 0
+	if got := s.View(1).Actions[0].Label; got != "Pay (62 reputation)" {
+		t.Fatal(got)
+	}
+	paid := act(t, s, "pay")
+	if paid.Players[1].Reputation != 38 || paid.Players[0].Reputation != 67 {
+		t.Fatal(paid.Players)
+	}
+}
+
+func TestLandingItemRewards(t *testing.T) {
+	for location, item := range map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-khalid"} {
+		t.Run(location, func(t *testing.T) {
+			r := gameRules()
+			r.Board = []engine.Space{{ID: location, Price: 5}}
+			s := start(t, r)
+			s.Owners[0] = 1
+			s = act(t, s, "roll")
+			if s.View(0).Inventory[item] != 1 {
+				t.Fatal(s.View(0).Inventory)
+			}
+		})
 	}
 }

@@ -142,7 +142,7 @@ func (s State) locationActions(actor int) []Action {
 			}
 			return actions
 		}
-		actions := []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", (s.Locations[pos].Price+9)/10)}}
+		actions := []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", s.visitCost(pos))}}
 		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" {
 			preview := s.fightPreview(actor, pos, owner)
 			if s.Players[actor].Reputation >= preview.WinCost {
@@ -172,17 +172,31 @@ func (s State) locationActions(actor int) []Action {
 	return nil
 }
 
+func (s State) ownsLocation(actor int, id string) bool {
+	for i, location := range s.Locations {
+		if location.ID == id && s.Owners[i] == actor {
+			return true
+		}
+	}
+	return false
+}
+
 func (s State) canConquer(actor, pos int) bool {
 	switch s.Locations[pos].ID {
 	case "gate", "dm", "grand-stand", "bilik-disiplin":
 		return false
 	case "bilik-paizin":
-		for i, location := range s.Locations {
-			if location.ID == "rumah-paizin" && s.Owners[i] == actor {
-				return true
+		return s.ownsLocation(actor, "rumah-paizin")
+	case "bilik-saka":
+		return s.ownsLocation(actor, "kolam-kura-kura")
+	case "blok-c":
+		count := 0
+		for _, hearts := range s.Players[actor].Hearts {
+			if hearts >= 2 {
+				count++
 			}
 		}
-		return false
+		return count >= 2
 	default:
 		return true
 	}
@@ -237,7 +251,38 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	if hearts >= 3 && str == 2 {
 		a += 3
 	}
-	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), percentCost(price, 20), winCost, str, intel}
+	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), s.blockCharge(pos, percentCost(price, 20)), winCost, str, intel}
+}
+
+func (s State) blockCharge(pos, cost int) int {
+	if pos >= len(s.Owners) {
+		return cost
+	}
+	switch s.Locations[pos].ID {
+	case "blok-a", "blok-b", "blok-c", "blok-d":
+		owner := s.Owners[pos]
+		if owner >= 0 && s.ownsLocation(owner, "blok-a") && s.ownsLocation(owner, "blok-b") && s.ownsLocation(owner, "blok-c") && s.ownsLocation(owner, "blok-d") {
+			return cost * 2
+		}
+	}
+	return cost
+}
+
+func (s State) visitCost(pos int) int {
+	return s.blockCharge(pos, (s.Locations[pos].Price+9)/10)
+}
+
+func (s *State) locationReward(actor int) error {
+	items := map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-khalid"}
+	item := items[s.Locations[s.Players[actor].Position].ID]
+	if item == "" {
+		return nil
+	}
+	if err := s.apply(actor, []Effect{{Type: "inventory", Item: item, Amount: 1}}); err != nil {
+		return err
+	}
+	s.Log = append(s.Log, fmt.Sprintf("%s gained 1 %s", s.Players[actor].Name, item))
+	return nil
 }
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.
@@ -319,7 +364,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.ClaimValues[pos] = cost
 			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s for %d reputation", s.Players[actor].Name, s.Locations[pos].Name, cost))
 		case "pay":
-			cost := (s.Locations[pos].Price + 9) / 10
+			cost := s.visitCost(pos)
 			s.Players[actor].Reputation -= cost
 			s.Players[owner].Reputation += cost
 			s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
