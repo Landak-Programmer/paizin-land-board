@@ -266,6 +266,9 @@ func _render(game: Dictionary) -> void:
 			_label(screen, "\n".join(lines), 15, MINT)
 	_board(game)
 	_label(screen, "\n".join(game.Log), 16, MINT)
+	var fight = game.get("FightPreview")
+	if fight != null:
+		_label(screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.LossCost], 16)
 	if game.Actions:
 		for action in game.Actions:
 			_button(action.Label, _command.bind(action.ID, version))

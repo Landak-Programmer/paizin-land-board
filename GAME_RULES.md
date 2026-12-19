@@ -9,9 +9,11 @@
 
 ## Location rules
 
-An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s full price until the loss is covered or no claimable locations remain. The recipient receives the full payment. Fight is also skipped for now. Its future win transfers ownership for free, and its future loss charges 20% of the price, triggering reconciliation if unpaid. Each location’s price comes from the location catalog.
+An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s full price until the loss is covered or no claimable locations remain. The recipient receives the full payment. A fight win transfers ownership for free. A loss pays the owner 20% of the price, rounded up, triggering reconciliation if unpaid. Free acquisitions have no claimable reputation and cannot be surrendered for a refund. Conquest prerequisites also apply to fighting. Each location’s price comes from the location catalog.
 
 Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires the player to own Rumah Paizin. Blok C is temporarily conquered like a normal location. Its planned requirement is two heroines of at least two stars. Bilik Disiplin is the jail location; jail mechanics remain undecided.
+
+In a fight, each player's power is Strength plus Intelligence, with Intelligence doubled at academic locations and Strength doubled at sports locations. Neutral locations use both stats unchanged. Special locations cannot be fought over. The attacker wins on a roll of 1–100 at or below the chance, which is 45 plus twice the difference between attacker and defender power, limited to 15–85 percent.
 
 ## Shared resolution conventions
 
@@ -29,7 +31,7 @@ Each player starts with an empty private inventory. Card effects can add or remo
 - Define how heroine relationships affect Blok C’s planned requirement.
 
 
-Decide ownership benefits, confrontation opponents and tuning, heroine reward effects, and whether disconnected players may time out or be replaced.
+Decide ownership benefits, fight tuning, heroine reward effects, and whether disconnected players may time out or be replaced.
 
 ## Player setup
 
