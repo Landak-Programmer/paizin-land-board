@@ -16,7 +16,7 @@ See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative
 
 ## Player choices
 
-Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Each category needs at least one row. New games snapshot these options when the second player joins. The shipped catalog is empty.
+Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Run `paizin provision-player-choices` to add the houses and classes defined for the shipped heroines without replacing existing choices. Abilities must still be added separately. Each category needs at least one row. New games snapshot these options when the second player joins.
 
 ## Heroine progression framework
 
@@ -31,7 +31,7 @@ A heroine encounter card may opt in by including `HeroineConfig`. Cards for the 
  "MiniBuff":"Description pending","MajorBuff":"Description pending"}}
 ```
 
-Modifiers are nonnegative additions to the base weight and use catalog IDs and location kinds. Empty location lists leave that milestone unavailable. The engine validates the configuration when the room starts. Legacy heroine cards without configuration retain their existing behavior and do not advance relationships. The shipped heroines have the specified stats, classes, houses and items, but their location lists must be configured before Heart 3 or later can be reached. The shipped cards use a base encounter weight of 2, plus 1 for the matching class and 1 for the matching house. Their modifier keys are the lowercase class and house IDs (for example, `budi` and `pahlawan`); configure player choice IDs accordingly or edit the cards to match your catalog. The engine has no stat-increase effects or shipped sources for the required items yet.
+Modifiers are nonnegative additions to the base weight and use catalog IDs and location kinds. Empty location lists leave that milestone unavailable. The engine validates the configuration when the room starts. Legacy heroine cards without configuration retain their existing behavior and do not advance relationships. The shipped heroines have the specified stats, classes, houses and items, but their location lists must be configured before Heart 3 or later can be reached. The shipped cards use a base encounter weight of 2, plus 1 for the matching class and 1 for the matching house. Their modifier keys match the shipped player choice IDs (for example, `budi` and `pahlawan`). The engine has no stat-increase effects or shipped sources for the required items yet.
 
 Heart 4 consumes the configured number of the required inventory item on a successful date. Heart 5 checks its separate minimum stats.
 
