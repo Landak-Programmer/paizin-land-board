@@ -41,7 +41,7 @@ func validateHeroineCatalog(cards map[string]Event) error {
 		}
 		if c.HeroineConfig != nil {
 			h := *c.HeroineConfig
-			if c.Category != "heroine" || c.Heroine == "" || strings.Contains(c.Heroine, ":") || h.Name == "" || h.Strength < 0 || h.Intelligence < 0 {
+			if c.Category != "heroine" || c.Heroine == "" || strings.Contains(c.Heroine, ":") || h.Name == "" || h.Strength < 0 || h.Intelligence < 0 || h.Heart4ItemCount < 0 || h.Heart5Strength < 0 || h.Heart5Intelligence < 0 || (h.Heart4ItemCount > 0 && h.Heart4Item == "") {
 				return errors.New("invalid heroine configuration")
 			}
 			for _, modifiers := range []map[string]int{h.HouseModifiers, h.ClassModifiers, h.LocationModifiers} {
@@ -109,6 +109,12 @@ func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 		return fmt.Sprintf("Requires Heart %d", stage-1)
 	}
 	if stage == 2 && (p.Strength < h.Strength || p.Intelligent < h.Intelligence) {
+		return "Stat requirements not met"
+	}
+	if stage == 4 && h.Heart4ItemCount > 0 && (actor >= len(s.Inventory) || s.Inventory[actor][h.Heart4Item] < h.Heart4ItemCount) {
+		return fmt.Sprintf("Requires %d %s", h.Heart4ItemCount, h.Heart4Item)
+	}
+	if stage == 5 && (p.Strength < h.Heart5Strength || p.Intelligent < h.Heart5Intelligence) {
 		return "Stat requirements not met"
 	}
 	var locations []string
@@ -229,6 +235,12 @@ func (s *State) activateRomance(actor int, command string) error {
 		return ErrInvalid
 	}
 	delete(s.Inventory[actor], parts[1])
+	if stage == 4 && h.Heart4ItemCount > 0 {
+		s.Inventory[actor][h.Heart4Item] -= h.Heart4ItemCount
+		if s.Inventory[actor][h.Heart4Item] == 0 {
+			delete(s.Inventory[actor], h.Heart4Item)
+		}
+	}
 	s.Players[actor].Hearts[parts[2]] = stage
 	s.rewardHeart(actor, stage, h.Name)
 	return nil

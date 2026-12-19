@@ -45,9 +45,11 @@ type PlayerChoice struct {
 // HeroineConfig is authored on a heroine encounter card. Empty location lists
 // deliberately leave the corresponding progression step unavailable.
 type HeroineConfig struct {
-	Name, Portrait                                    string
-	HouseModifiers, ClassModifiers, LocationModifiers map[string]int
-	Strength, Intelligence                            int
-	Heart3Locations, Heart4Locations, Heart5Locations []string
-	MiniBuff, MajorBuff                               string
+	Name, Portrait, Class, House                        string
+	HouseModifiers, ClassModifiers, LocationModifiers   map[string]int
+	Strength, Intelligence                              int
+	Heart4Item                                          string
+	Heart4ItemCount, Heart5Strength, Heart5Intelligence int
+	Heart3Locations, Heart4Locations, Heart5Locations   []string
+	MiniBuff, MajorBuff                                 string
 }

@@ -39,6 +39,17 @@ Before the first roll, each player selects an ability, a house, and a class from
 
 Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at the configured location kind in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory still clears on server restart or game end.
 
-Mini and major rewards are marked unlocked at Hearts 3 and 5 respectively. Their effects, actual heroine content, and whether romantic activation consumes an additional action remain undecided and are not implemented.
+Mini and major rewards are marked unlocked at Hearts 3 and 5 respectively. Their effects and whether romantic activation consumes an additional action remain undecided and are not implemented.
 
 Each newly reached heart with each heroine awards the player 100 non-usable reputation, except Heart 5, which awards 1,100. Non-usable reputation counts toward the final score but cannot be spent.
+
+### Heroine requirements
+
+| Heroine | Class | House | Heart 2 | Heart 4 item | Heart 5 |
+| --- | --- | --- | --- | --- | --- |
+| Yaz | Budi | Pahlawan | 15 Intelligence | 3 Pensil | 20 Intelligence |
+| Alyaa | Usaha | Panglima | 15 Strength | 3 Bola | 20 Strength |
+| Roze | Jaya | Pendekar | 15 Intelligence | 3 Buku Nota | 20 Intelligence |
+| Honey | Maju | Pewira | 15 Strength | 3 Nasi Goreng | 20 Strength |
+
+A successful date consumes the three required items and the Date Invitation. A confession also requires its card. Existing location restrictions remain in effect; the specific location types are undecided. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and sources of these items are not yet implemented.

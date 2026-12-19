@@ -125,3 +125,57 @@ func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 		t.Fatal("eligible card not drawn", err)
 	}
 }
+
+func TestAdditionalRomanceRequirements(t *testing.T) {
+	h := &HeroineConfig{Name: "Yaz", Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 3, Heart5Intelligence: 20, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
+	card := Event{Title: "Meet Yaz", Category: "heroine", Heroine: "yaz", Target: "self", HeroineConfig: h}
+	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: map[string]Event{"yaz": card}}, []string{"one", "two"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.encounter(0, card)
+	s.encounter(0, card)
+	if s.Players[0].Hearts["yaz"] != 1 {
+		t.Fatal("Heart 2 allowed without 15 intelligence")
+	}
+	s.Players[0].Intelligent = 15
+	s.encounter(0, card)
+	s.encounter(0, card)
+	s.Phase = "end"
+	s.Inventory = []map[string]int{{DateInvitation: 1, "pensil": 2}}
+	if _, err = Execute(s, 0, s.Version, "romance:date-invitation:yaz"); err == nil {
+		t.Fatal("date allowed with only two items")
+	}
+	s.Inventory[0]["pensil"] = 3
+	s, err = Execute(s, 0, s.Version, "romance:date-invitation:yaz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Inventory[0]["pensil"] != 0 {
+		t.Fatal("date did not consume three items")
+	}
+	s.Inventory[0][Confession] = 1
+	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err == nil || !s.hasItem(0, Confession) {
+		t.Fatal("confession allowed without 20 intelligence or consumed card")
+	}
+	s.Players[0].Intelligent = 20
+	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHeroineClassAndHouseWeights(t *testing.T) {
+	card := Event{DrawWeight: 2, HeroineConfig: &HeroineConfig{ClassModifiers: map[string]int{"budi": 1}, HouseModifiers: map[string]int{"pahlawan": 1}}}
+	s := State{Players: []Player{{}}, Locations: []Space{{}}}
+	for _, tc := range []struct {
+		class, house string
+		want         int
+	}{
+		{"", "", 2}, {"budi", "", 3}, {"", "pahlawan", 3}, {"budi", "pahlawan", 4},
+	} {
+		s.Players[0].Class, s.Players[0].House = tc.class, tc.house
+		if got := s.heroineWeight(0, card); got != tc.want {
+			t.Errorf("class %q house %q: weight %d, want %d", tc.class, tc.house, got, tc.want)
+		}
+	}
+}

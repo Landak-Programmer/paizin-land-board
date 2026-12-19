@@ -29,6 +29,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "provision-heroine-cards" {
+		if err := db.ProvisionActionCards(store.DefaultHeroineCards()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-card-types" {
 		if err := db.ProvisionActionCards(nil); err != nil {
 			log.Fatal(err)
@@ -43,7 +49,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-locations|provision-location-kinds|provision-card-types]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-locations|provision-location-kinds|provision-card-types|provision-heroine-cards]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {

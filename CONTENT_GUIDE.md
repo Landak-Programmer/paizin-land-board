@@ -8,7 +8,7 @@ Populate `locations` with the intended board before starting rooms. Provide an `
 
 ## Cards
 
-Run `paizin provision-card-types` before adding rows to `action_cards`. Set `type_code` to `action`, `global`, or `heroine`. The JSON `definition` includes the matching category, a title, a target, and effects or choices. Global cards target all players and run in ascending `GlobalOrder`. Action and heroine cards target the active player. Heroine cards include a heroine ID and can specify a `DrawWeight`.
+Run `paizin provision-card-types` before adding rows to `action_cards`. Run `paizin provision-heroine-cards` to add the shipped heroine and romantic cards without replacing existing cards. Set `type_code` to `action`, `global`, or `heroine`. The JSON `definition` includes the matching category, a title, a target, and effects or choices. Global cards target all players and run in ascending `GlobalOrder`. Action and heroine cards target the active player. Heroine cards include a heroine ID and can specify a `DrawWeight`.
 
 Supported effects change reputation, move a player, or change inventory. An inventory effect uses `{"Type":"inventory","Item":"item-id","Amount":1}`. Positive amounts add items and negative amounts remove up to the quantity held. Card and choice requirements can specify a minimum reputation. The server logs and skips cards that use unsupported mechanics. A room can play with an empty card catalog.
 
@@ -24,13 +24,16 @@ A heroine encounter card may opt in by including `HeroineConfig`. Cards for the 
 
 ```json
 {"Category":"heroine","Title":"Encounter","Target":"self","Heroine":"heroine-id","DrawWeight":1,
- "HeroineConfig":{"Name":"Name","Portrait":"","Strength":10,"Intelligence":10,
+ "HeroineConfig":{"Name":"Name","Portrait":"","Class":"class name","House":"house name","Strength":10,"Intelligence":10,
+ "Heart4Item":"item-id","Heart4ItemCount":3,"Heart5Strength":20,"Heart5Intelligence":0,
  "HouseModifiers":{"house-id":1},"ClassModifiers":{"class-id":1},"LocationModifiers":{"location-kind":1},
  "Heart3Locations":["location-kind"],"Heart4Locations":["location-kind"],"Heart5Locations":["location-kind"],
  "MiniBuff":"Description pending","MajorBuff":"Description pending"}}
 ```
 
-Modifiers are nonnegative additions to the base weight and use catalog IDs and location kinds. Empty location lists leave that milestone unavailable. The engine validates the configuration when the room starts. Legacy heroine cards without configuration retain their existing behavior and do not advance relationships. Configure actual requirements and descriptions before use; no heroine content is shipped by this framework.
+Modifiers are nonnegative additions to the base weight and use catalog IDs and location kinds. Empty location lists leave that milestone unavailable. The engine validates the configuration when the room starts. Legacy heroine cards without configuration retain their existing behavior and do not advance relationships. The shipped heroines have the specified stats, classes, houses and items, but their location lists must be configured before Heart 3 or later can be reached. The shipped cards use a base encounter weight of 2, plus 1 for the matching class and 1 for the matching house. Their modifier keys are the lowercase class and house IDs (for example, `budi` and `pahlawan`); configure player choice IDs accordingly or edit the cards to match your catalog. The engine has no stat-increase effects or shipped sources for the required items yet.
+
+Heart 4 consumes the configured number of the required inventory item on a successful date. Heart 5 checks its separate minimum stats.
 
 Romantic cards are action cards with `RomanticCard` set to `date-invitation` or `confession`, a title, `Target` set to `self`, and an optional positive `DrawWeight`. They must have no effects or choices. Do not use the reserved item IDs in ordinary inventory effects. Action-card draw weights default to one. Romantic cards use the existing private, process-lifetime inventory. Their effects remain available in the location and end phases, without consuming the turn; whether activation should consume an action remains an open design decision.
 
