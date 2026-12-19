@@ -22,26 +22,49 @@ func TestFightPreview(t *testing.T) {
 	}
 }
 
-func TestFightLossAndReconciliation(t *testing.T) {
-	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}, {Name: "Claim", Price: 20}}, Players: []Player{{Name: "A", Position: 0, Reputation: 0, Strength: -100}, {Name: "B"}}, Owners: []int{1, 0}, Phase: "location", Seed: 2}
-	// Find a deterministic losing roll.
+func TestFightAffordabilityAndPayment(t *testing.T) {
+	s := State{Locations: []Space{{Name: "Arena", Kind: "sports", Price: 51}}, Players: []Player{{Name: "A", Position: 0, Reputation: 25, NonUsableReputation: 100}, {Name: "B"}}, Owners: []int{1}, Phase: "location"}
+	if _, err := Execute(s, 0, 0, "fight"); err != ErrInvalid || s.View(0).FightPreview != nil {
+		t.Fatal("fight must require 26 usable reputation")
+	}
+	s.Players[0].Reputation = 26
 	for seed := uint32(1); ; seed++ {
 		s.Seed = seed
 		draft := s
-		if draft.draw(100)+1 > 15 {
+		if draft.draw(100)+1 <= 45 {
 			break
 		}
 	}
-	v := s.View(0)
-	if v.FightPreview == nil || v.FightPreview.Chance != 15 {
-		t.Fatal(v.FightPreview)
+	result, err := Execute(s, 0, 0, "fight")
+	if err != nil || result.Owners[0] != 0 || result.Players[0].Reputation != 0 || result.Players[1].Reputation != 26 || result.View(0).ClaimableReputation[0] != 26 {
+		t.Fatalf("win: %+v %v", result, err)
 	}
-	result, err := Execute(s, 0, s.Version, "fight")
-	if err != nil || result.Phase != "reconcile" || result.PendingDebts[0] != 11 || result.Players[1].Reputation != 11 || result.Owners[0] != 1 {
-		t.Fatalf("%+v %v", result, err)
+	result.Players[0].Reputation = -10
+	result.reconcile()
+	result, err = Execute(result, 0, result.Version, "surrender:0")
+	if err != nil || result.Players[0].Reputation != 16 {
+		t.Fatalf("surrender: %+v %v", result, err)
 	}
-	result, err = Execute(result, 0, result.Version, "surrender:1")
-	if err != nil || result.Players[0].Reputation != 9 || result.Phase != "end" {
-		t.Fatalf("%+v %v", result, err)
+	for seed := uint32(1); ; seed++ {
+		s.Seed = seed
+		draft := s
+		if draft.draw(100)+1 > 45 {
+			break
+		}
+	}
+	result, err = Execute(s, 0, 0, "fight")
+	if err != nil || result.Owners[0] != 1 || result.Players[0].Reputation != 15 || result.Players[1].Reputation != 11 {
+		t.Fatalf("loss: %+v %v", result, err)
+	}
+}
+
+func TestOldFreeLocationRemainsUnclaimable(t *testing.T) {
+	s := State{Locations: []Space{{Price: 51}}, Owners: []int{0}, FreeLocations: []bool{true}, Players: []Player{{}}, Phase: "end"}
+	if s.View(0).ClaimableReputation[0] != 0 {
+		t.Fatal("legacy free location has claim value")
+	}
+	result, err := Execute(s, 0, 0, "end")
+	if err != nil || result.View(0).ClaimableReputation[0] != 0 {
+		t.Fatal(result, err)
 	}
 }

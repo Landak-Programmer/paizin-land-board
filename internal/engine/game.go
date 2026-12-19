@@ -43,6 +43,7 @@ type State struct {
 	Inventory                           []map[string]int `json:"-"`
 	Owners                              []int            // -1 is unowned
 	FreeLocations                       []bool
+	ClaimValues                         []int
 	Log                                 []string
 	PendingDebts                        []int
 	Reconciliation                      *Reconciliation
@@ -138,7 +139,7 @@ func (s State) locationActions(actor int) []Action {
 			return actions
 		}
 		actions := []Action{{"pay", fmt.Sprintf("Pay (%d reputation)", (s.Locations[pos].Price+9)/10)}}
-		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" {
+		if s.canConquer(actor, pos) && s.Locations[pos].Kind != "special" && s.Players[actor].Reputation >= fightWinCost(s.Locations[pos].Price) {
 			actions = append(actions, Action{"fight", "Fight"})
 		}
 		return actions
@@ -181,11 +182,16 @@ func (s State) canConquer(actor, pos int) bool {
 }
 
 type FightPreview struct {
-	AttackerPower, DefenderPower, Chance, LossCost int
-	StrengthMultiplier, IntelligenceMultiplier     int
+	AttackerPower, DefenderPower, Chance, LossCost, WinCost int
+	StrengthMultiplier, IntelligenceMultiplier              int
 }
 
+func fightWinCost(price int) int { return price/2 + price%2 }
+
 func (s State) claimValue(pos int) int {
+	if pos < len(s.ClaimValues) {
+		return s.ClaimValues[pos]
+	}
 	if pos < len(s.FreeLocations) && s.FreeLocations[pos] {
 		return 0
 	}
@@ -202,7 +208,7 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	}
 	power := func(p Player) int { return p.Strength*str + p.Intelligent*intel }
 	a, d := power(s.Players[actor]), power(s.Players[owner])
-	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), (s.Locations[pos].Price + 4) / 5, str, intel}
+	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), (s.Locations[pos].Price + 4) / 5, fightWinCost(s.Locations[pos].Price), str, intel}
 }
 
 // Execute validates intent before touching a private draft. Pending targets are immutable.
@@ -223,6 +229,10 @@ func Execute(current State, actor, version int, command string) (State, error) {
 				s.Inventory[i] = maps.Clone(current.Inventory[i])
 			}
 		}
+	}
+	s.ClaimValues = make([]int, len(current.Owners))
+	for i := range s.ClaimValues {
+		s.ClaimValues[i] = current.claimValue(i)
 	}
 	s.Owners = slices.Clone(current.Owners)
 	s.FreeLocations = make([]bool, len(s.Owners))
@@ -281,6 +291,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.Players[actor].Reputation -= s.Locations[pos].Price
 			s.Owners[pos] = actor
 			s.FreeLocations[pos] = false
+			s.ClaimValues[pos] = s.Locations[pos].Price
 			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s", s.Players[actor].Name, s.Locations[pos].Name))
 		case "pay":
 			cost := (s.Locations[pos].Price + 9) / 10
@@ -292,8 +303,11 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			roll := s.draw(100) + 1
 			if roll <= preview.Chance {
 				s.Owners[pos] = actor
-				s.FreeLocations[pos] = true
-				s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less) and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance))
+				s.FreeLocations[pos] = false
+				s.ClaimValues[pos] = preview.WinCost
+				s.Players[actor].Reputation -= preview.WinCost
+				s.Players[owner].Reputation += preview.WinCost
+				s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less), paid %d reputation to %s and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.WinCost, s.Players[owner].Name))
 			} else {
 				s.Players[actor].Reputation -= preview.LossCost
 				s.Players[owner].Reputation += preview.LossCost
@@ -306,13 +320,14 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		s.Owners[pos] = -1
 		value := s.claimValue(pos)
 		s.FreeLocations[pos] = false
+		s.ClaimValues[pos] = 0
 		if value >= s.PendingDebts[actor] {
 			s.Players[actor].Reputation += value - s.PendingDebts[actor]
 			s.PendingDebts[actor] = 0
 		} else {
 			s.PendingDebts[actor] -= value
 		}
-		s.Log = append(s.Log, fmt.Sprintf("%s surrendered %s and recovered %d reputation", s.Players[actor].Name, s.Locations[pos].Name, s.Locations[pos].Price))
+		s.Log = append(s.Log, fmt.Sprintf("%s surrendered %s and recovered %d reputation", s.Players[actor].Name, s.Locations[pos].Name, value))
 		s.Phase = s.Reconciliation.ResumePhase
 		s.Reconciliation = nil
 	case "choose":
