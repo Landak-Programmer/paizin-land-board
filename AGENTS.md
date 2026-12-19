@@ -10,6 +10,12 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 
 # Rules
 
+## Git Workflow
+
+- Start each task on `main` unless the user specifies a different branch.
+- Before making changes, switch to `main` and run `git pull --ff-only origin main`.
+- Preserve existing local changes. If switching branches or pulling would overwrite changes or requires reconciling divergent commits, report the blocker before editing.
+
 ## 1. Reuse Existing Implementation
 
 - ALWAYS inspect the relevant existing code before making changes.
