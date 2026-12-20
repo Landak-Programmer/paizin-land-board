@@ -66,7 +66,7 @@ Prioritize correctness, simplicity, and maintainability over introducing new fea
 ## 8. Paizin Land boundaries
 
 - For UI work, read [UI_GUIDE.md](UI_GUIDE.md) for the intended player experience and visual review criteria.
-- For UI progression, follow the [execution workflow](UI_MASTERPLAN.md#execution-workflow-for-every-stage) for every batch. Resolve the handoff, inspect a relevant visual reference, verify one live sample before expanding and log the result. Handle visual review autonomously. Keep planning-only and targeted requests within their stated scope.
+- For UI progression, follow the [execution workflow](UI_MASTERPLAN.md#execution-workflow-for-every-stage) for every batch. Apply the [shared school theme](UI_GUIDE.md#malaysian-school-art-direction) and [match composition](UI_GUIDE.md#compose-the-match-around-the-board) before reusing old visuals or generating new ones. Resolve the handoff, inspect a relevant visual reference, verify one live sample before expanding and log the result. Handle visual review autonomously. Keep planning-only and targeted requests within their stated scope.
 - ALWAYS follow [ARCHITECTURE.md](ARCHITECTURE.md) and inspect the relevant implementations before adding logic. Keep each mechanic in its designated layer.
 - Reuse existing mechanics whenever possible. Never create an alternative execution path or duplicate game rules across modules.
 - Never bypass the game-state mutation interface. Only internal/engine.New and internal/engine.Execute create games or execute commands. Only engine internals may change a draft. Never implement authoritative gameplay rules in presentation, networking or persistence.

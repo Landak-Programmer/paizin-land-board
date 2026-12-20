@@ -10,6 +10,8 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 ## Execution workflow for every stage
 
+**Every batch inherits the [Malaysian school art direction](UI_GUIDE.md#malaysian-school-art-direction) and [full-screen match layout](UI_GUIDE.md#compose-the-match-around-the-board).** Apply these rules to the brief, reference selection, production and review. They override conflicting styling in older prompts, workbook labels, screenshots and prior work. Keep non-match screens visually consistent without adding a game board to menus.
+
 **Scope first.** A request to plan, document or audit a workflow ends with the requested documentation or report. Do not generate artwork, implement a stage or advance the handoff for that request. For a targeted change, apply the relevant checks without expanding into unrelated stages. For “continue the UI”, run the following loop. The agent makes routine design decisions, compares results and fixes defects without waiting for user sign-off.
 
 ### 1. Resolve the work
@@ -21,7 +23,7 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 ### 2. Establish a visual target before building
 
-Capture the current state for comparison. For a new state, use the closest existing view and record the difference. Inspect the actual pixels of the closest verified reference for this type of work. The [campus concept](docs/ui/campus-target.png) establishes the overall art direction. Use its material and lighting cues only where relevant. Live game data governs layout, identities, text, choices and values.
+Capture the current state for comparison. For a new state, use the closest existing view and record the difference. Inspect the actual pixels of the closest verified reference for this type of work. Check each reference against the shared visual rules before reusing it. Record what to carry forward and what to discard. A beautiful background, ornate frame or previously completed step cannot establish the visual standard on its own. Live game data governs layout, identities, text, choices and values.
 
 Choose the applicable rows below. Combine rows for mixed interactions. Record the reference path and two or three visible features the implementation must preserve.
 
@@ -38,9 +40,15 @@ If no suitable reference exists, establish **one representative target for the m
 
 > Create one [asset, view or short pose sequence] for [state and subject]. Match [attached source] in [specific features]. Change only [visible difference]. Compose for [viewport or crop] with [focal point and safe area]. Preserve [identity, lighting, scale or hierarchy]. Leave [live fields] editable. Exclude unrelated controls, slide furniture, fake data and generic placeholders. The result must show [observable visual checks].
 
+Include this direction in every visual brief, adapting the subject to its role.
+
+> Simple Malaysian school. Original stylized 2.5D miniature game art, clear shapes, matte surfaces, consistent scale and soft upper-left light. Keep the subject readable at play size. Use quiet surroundings and a single focal point. No photorealistic wallpaper, metallic trim, oversized frames or ornamental clutter. For a match scene, float compact controls over one continuous world and keep the route, active piece and decision clear. For an isolated asset, omit the rest of the scene and all unrelated UI.
+
 Replace every bracketed field from the working brief. Keep new references separate from runtime assets. Preserve sources, rights and creation settings. If a tool is unavailable, use an existing compatible technique or continue independent work. Document a real blocker if the target still cannot be established.
 
 ### 3. Prove one sample, then expand
+
+Before polishing artwork, check the live composition. For match work, verify that the world fills the viewport, controls overlay it and the primary action fits without scrolling. If the affected layout fails, address the layout within scope before decorating it. For other assets, check the intended crop, visual hierarchy and available space in their actual destination. Record unrelated defects without expanding the task.
 
 1. Integrate the smallest representative unit into the running game with real state and existing controls. Keep the surrounding experience usable. Use the same camera, framing and seat as the baseline where possible.
 2. Inspect the live capture beside the target at phone size, then inspect the relevant detail at full size. Name each visible mismatch, change the source responsible and recapture. Check for flat stand-ins, generic controls, inconsistent scale, muddy contrast, clipped content and effects hiding a decision.
@@ -50,9 +58,21 @@ Replace every bracketed field from the working brief. Keep new references separa
 ### 4. Verify the integrated result
 
 - Follow [UI_GUIDE.md](UI_GUIDE.md) and the checks in [AGENTS.md](AGENTS.md) and [README.md](README.md). For frontend changes run the pinned Godot import, headless startup and Web export, then exercise the exported game in a supported browser.
-- Inspect 540 × 760, 360 × 640 and desktop. Check the active seat and any affected observer or recipient. Verify the normal path, relevant alternatives and recovery. For motion, inspect the transition and a settled still. Recheck the prior interaction that leads into this one.
+- Inspect 540 × 760, 360 × 640, 844 × 390 and desktop. Resize during a decision. Check the active seat and any affected observer or recipient. Verify the normal path, relevant alternatives and recovery. For motion, inspect the transition and a settled still. Recheck the prior interaction that leads into this one.
 - Compare against the reference **and** the step’s functional exit condition. Record what changed visibly and what the player can now do. A concept image, passing build, code review or textual claim cannot substitute for seeing the live result.
 - If a check fails, fix and rerun it. If verification is genuinely blocked, keep the step open, preserve progress and name the exact unrun check and recovery action. Never record an unobserved pass.
+
+### Visual acceptance for every batch
+
+For each applicable test, log the observation and evidence path. Fix a failed test before marking the batch verified. Explain any inapplicable test briefly.
+
+| Inspect | Pass condition |
+|---|---|
+| First glance | At phone size the subject and current action stand out before borders, scenery or secondary controls. |
+| Setting and depth | School details are recognizable without relying on a photograph. Raised objects share perspective, light and ground contact. Flat UI symbols stay clean at their actual size. |
+| Composition | In play, the world continues behind the HUD. No page scrollbar, detached panel stack, clipped route or unanchored occupants. On other screens the task remains clear without competing decoration. |
+| Interaction | Inspect rest, action and result as applicable. Check that pending state, resizing and opening secondary controls preserve the decision and board position. |
+| Consistency | Compare with the preceding verified work. Identify the shared material, palette and scale. Remove legacy gold framing and visual noise from the affected surface before reuse. |
 
 ### 5. Leave a reproducible handoff
 
@@ -71,8 +91,8 @@ A reused ID needs a source path and a verified state. A paired X entry needs bot
 
 - **Source of truth.** Read [GAME_RULES.md](GAME_RULES.md), [CONTENT_GUIDE.md](CONTENT_GUIDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Consult the current room and `internal/store/default_*.go` for names, order and content. The Go engine determines actions, costs, outcomes and visibility. The client presents confirmed state. Record catalog changes by stable content key when numbering drifts.
 - **Depth.** Target a miniature Malaysian campus with raised bevels, visible side faces, planted pieces, layered silhouettes and contact shadows. Start with an orthographic 45° azimuth, 35° elevation and upper-left light as a proposal. Preserve the verified camera. Blender can render offline sprites. Godot remains native 2D with Compatibility rendering.
-- **Style.** Start with original anime portraits, compact chibi pieces, navy, ivory, brass and restrained teal. Reuse the verified palette, uniform, face, proportions and pivots. Leave room for live names and values. Use original illustrated symbols and legible silhouettes.
-- **Generation brief.** For each needed image, specify one subject and state, attach the closest verified source and actual crop, name the details to preserve and describe the change. Request one isolated asset with clear margins or one full-bleed portrait scene. Exclude decks, annotation panels, fake labels, emoji and unrelated controls. Review the result at actual display size before reuse. Save editable sources, settings, origin, rights and any attribution alongside the work.
+- **Style.** Start with original anime portraits, compact chibi pieces, matte cream surfaces, muted green, ink and one teal interaction accent. Reuse the verified palette, uniform, face, proportions and pivots. Leave room for live names and values. Use original illustrated symbols and legible silhouettes.
+- **Generation brief.** For each needed image, specify one subject and state, attach the closest verified source and actual crop, name the details to preserve and describe the change. Request one isolated asset with clear margins or one scene composed for the target viewport. Exclude decks, annotation panels, fake labels, emoji and unrelated controls. Review the result at actual display size before reuse. Save editable sources, settings, origin, rights and any attribution alongside the work.
 - **Suggested crops.** Square miniature or icon, 2:3 full figure or card, 4:3 illustration window, 9:16 phone composition adapted to the real viewport. Keep text and interactive regions separate. Check alpha edges, readable tap targets and focus. Never make a secret hand visible to another seat.
 - **Motion.** Use the same subjects and camera through anticipation, travel, contact, impact, recovery and settled result. Inspect a peak frame and the whole sequence. Draw a six-beat storyboard only when timing or staging remains unclear. Short motion must leave the same readable outcome and usable next control.
 
@@ -417,7 +437,7 @@ Within each row, read left to right in ID order. For X, check both the peak pose
 | S116–S120 | Final exam / Turn income / Turn close / Round change / School ends |
 | S121–S125 | Local victory / Local defeat / Shared victory / Final scores / Abandon vote |
 | S126–S130 | Abandoned / Server pending / Disconnected / Resume / Command error |
-| U001–U005 | Button • Primary gold command / Button • Secondary navy control / Button • Destructive crimson confirm / Button • Die roll pedestal / Button • Compact circular inspection |
+| U001–U005 | Button • Primary teal command / Button • Quiet secondary control / Button • Destructive crimson confirm / Button • Die roll pedestal / Button • Compact circular inspection |
 | U006–U010 | Button • Square icon socket / Button • Return arrow / Button • Choice tile / Button state • Raised resting face / Button state • Bright keyboard focus rim |
 | U011–U015 | Button state • Depressed inset face / Button state • Selected check crest / Button state • Disabled matte surface / Button state • Pending spinner socket / HUD • Local portrait plaque |
 | U016–U020 | HUD • Rival portrait tab / HUD • Active turn halo / HUD • Turn banner / HUD • Round counter / HUD • Global progress rail |
@@ -443,7 +463,7 @@ Within each row, read left to right in ID order. For X, check both the peak pose
 | F011–F015 | Turn • Swap crossing arcs / Turn • Teleport column / Turn • Gate reward arch / Card • Draw glow / Card • Edge glint |
 | F016–F020 | Card • Flip crescent / Card • Reveal flash / Card • Selection border / Card • Stored card trail / Card • Passive trigger burst |
 | F021–F025 | Card • Discard wisps / Card • Transfer stream / Card • Hostile interception / Card • Copy echo / Card • Sabotage tear |
-| F026–F030 | Stat • Gold reputation rise / Stat • Crimson reputation loss / Stat • Sealed medal gain / Stat • Property income stream / Stat • Strength flare |
+| F026–F030 | Stat • Reputation gain pulse / Stat • Crimson reputation loss / Stat • Sealed medal gain / Stat • Property income stream / Stat • Strength flare |
 | F031–F035 | Stat • Intelligence spark / Stat • Item pickup / Stat • Item consumption / Stat • Temporary buff swirl / Stat • Debuff cloud |
 | F036–F040 | Stat • Rule expiry dust / Stat • Debt relief / Heroine • Soft entrance petals / Heroine • Heart flight / Heroine • Heart fill glint |
 | F041–F045 | Heroine • Friendship bloom / Heroine • Date invitation seal / Heroine • Commitment ribbon / Heroine • Confession light / Heroine • Five heart celebration |
@@ -463,7 +483,7 @@ Within each row, read left to right in ID order. For X, check both the peak pose
 
 ## Evidence log
 
-Planning history only. The original mapping covered 36 stages. The [campus concept](docs/ui/campus-target.png) was inspected for materials, composition and gameplay discrepancies. Neither planning activity verified a live stage.
+Planning history only. The original mapping covered 36 stages. The earlier generated campus concept was retired. Planning does not verify a live stage.
 
 | Stage, batch and status | Created or reused IDs and source paths | Reference, baseline and live evidence | Reproduction, checks and observed result | Next action or blocker |
 |---|---|---|---|---|

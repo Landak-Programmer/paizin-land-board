@@ -14,16 +14,38 @@ This guide describes the finished experience. It grants no permission to start i
 
 - Follow [AGENTS.md](AGENTS.md), the pins in [README.md](README.md) and the ownership boundaries in [ARCHITECTURE.md](ARCHITECTURE.md). Inspect the current frontend and the actual view sent to each seat. Check [GAME_RULES.md](GAME_RULES.md) and [CONTENT_GUIDE.md](CONTENT_GUIDE.md) before depicting mechanics or content.
 - Use [Game of Dice](https://play.google.com/store/apps/details?id=com.joycity.god) as a reference for the depth of its board, the prominence of character art and the excitement of a roll. Give Paizin Land original artwork, silhouettes, symbols, typography and compositions. Keep the school's own place names and identity.
-- The suggested direction combines illustrated anime portraits, small chibi pieces and an isometric campus drawn in 2D. Treat the exact palette, projection and character treatment as creative guidance. The current project is portrait-first. A landscape-only redesign or a new production tool needs a separate decision.
+- Apply the [Malaysian school art direction](#malaysian-school-art-direction) to every new or reused visual. Use original artwork for the game. Keep the existing Godot 2D runtime and support both wide and narrow screens.
 - **No placeholders.** Every delivered surface must use finished artwork, real labels and working interactions. Exclude sample players, invented numbers, generic silhouettes awaiting replacement, emoji standing in for art, dead buttons and mock screenshots embedded as UI. If essential art or data is missing, preserve the working surface and identify the specific gap. Never present an unfinished surface as complete.
+
+## Malaysian school art direction
+
+The game should look like a small, tangible Malaysian school board game. The track, miniature locations and students carry the scene. Use stylized, hand-painted shapes, simple materials and consistent 2.5D depth. A quiet field with a few recognizable school details is enough.
+
+- **Setting.** Draw from everyday details such as cream classroom blocks with open corridors, shaded walkways, louvred windows, red pitched roofs, a canteen awning, a court or a rain tree. Pick a few that help identify the location. Keep large areas of grass or tabletop calm. Avoid photographic scenery, elaborate estates, ornate gates and dense flowers competing with the route.
+- **Depth.** Give each space a rounded matte top, visible side wall, narrow seam and soft contact shadow. Use one elevated orthographic viewpoint and one light direction across buildings, pieces, props and dice. Show location identity with a short label or simple illustrated mark. Place miniature property details on their spaces. Keep the center quiet for dice, cards and results.
+- **People.** Use expressive, age-appropriate students in recognizable school attire. Match the portrait to the chibi piece through hair, uniform and silhouette. Keep feet and shadow on the occupied tile. Offset shared occupants within the tile or an anchored expansion. Detached numbered counters fail this test.
+- **Palette.** Start with chalk cream `#FFF7E5` for tile tops, muted field green `#83AD8B` for the ground, ink `#203345` for labels, and teal `#00695F` with white text for the main action. Use terracotta `#BA6049` sparingly on roofs. These are starting swatches. Check contrast on the rendered surface. Keep seat marks distinct through shape as well as color.
+- **Restraint.** No default gold, brass or metallic trim on tiles, controls, cards, panels or portraits. Avoid double borders, glossy plaques, repeated crests and persistent glow. Use whitespace, shape, local contrast and a soft shadow to group information. Limit strong emphasis to the current action or outcome. A reward may briefly animate without restyling the interface.
 
 ## Compose the match around the board
 
-At rest, give the campus the largest uninterrupted area. Keep a compact player display at the edge and reserve a reachable area for the current decision. The turn indicator, relevant balance and next action must fit together without scrolling the page. A player's first tap should be able to advance an ordinary roll turn.
+Use one continuous playfield covering the viewport, including the area behind the HUD. Keep the board route inside safe margins. A rectangular scene inserted between header and footer controls fails even if the illustration is attractive.
+
+| Layer | Behavior |
+| --- | --- |
+| Ground and route | Fill the screen with quiet illustrated ground. Fit the complete loop at rest, with room for raised buildings and the active piece. Use the same perspective for the environment and route. |
+| Pieces and effects | Anchor occupants and ownership to spaces. Stage a roll over the open center. A result should settle without obscuring the next decision. |
+| Floating HUD | Position compact portrait groups at safe edges, turn and Global progress near the top, and one primary action within reach. Keep the relevant balance beside the decision. Avoid opaque bands across the viewport. |
+| Contextual controls | Open class and house changes, inventory, calendar, player details and history on demand. Use anchored popovers or a compact drawer. Keep legal choices discoverable. No full-width stack of secondary actions. |
+| Temporary states | Indicate a submitted action locally without shifting the scene. Keep pending choices available after inspection. Let cards and fights take focus briefly, then restore the previous board view. |
+
+**Wide screens.** Use open corners for seat portraits, the side for a small utility cluster and the lower edge for hand or roll. **Narrow screens.** Regroup portraits into compact pairs, simplify secondary labels and move utilities into one expanding control. Preserve readable tap areas and the same full-screen world. The match itself never scrolls. Only bounded detail lists may scroll inside their overlays.
+
+**Godot implementation.** Inspect the current match layout before reuse. In native 2D, use a viewport-sized playfield with separate world and screen-space Control layers. Fit and anchor them on resize. A page-level ScrollContainer or VBoxContainer must not determine match height. Restrict list containers to their local content. Leave empty overlay regions transparent to board input, and prevent taps through modal controls. Preserve existing command and privacy boundaries.
 
 | Question | What the screen should answer |
 | --- | --- |
-| Who am I and who acts now? | Both players have distinct portraits or emblems, names and matching token marks. Identify the local seat explicitly. Pair the active frame with a written turn cue and show the round limit. |
+| Who am I and who acts now? | All four players have distinct portraits or emblems, names and matching token marks. Identify the local seat explicitly. Pair the active frame with a written turn cue and show the round and Global event progress separately. |
 | Where am I going? | Show the active piece, nearby spaces and direction of travel. Keep the destination clear of the action panel. Give a way back to the active piece if the camera can be moved. |
 | What can I afford? | Label usable reputation beside spending choices. Give total reputation its own label. Make claimable and non-usable amounts easy to inspect without implying they are cash. |
 | What can I do? | Give the current action the strongest visual weight. Present mutually exclusive decisions with comparable prominence and visible consequences. Keep inspection controls quieter. |
@@ -37,14 +59,13 @@ Keep player stats, inventory, heroine requirements, room details and history ava
 
 **Geography.** Follow the room's ordered locations. The shipped 40-space loop has four natural corner landmarks at Gate, DM, Grand Stand and Bilik Disiplin. Make their silhouettes recognizable at board scale. Use details such as dormitory windows, a canteen awning or the pond at Kolam Kura-kura to distinguish areas. Preserve the room's order and names if its catalog differs.
 
-**Information at two scales.** At overview size, prioritize the path, occupancy, special spaces and ownership. Pair player color with an emblem or flag shape. If both pieces share a space, both remain identifiable. On inspection show the full name, kind, price, owner and occupants where relevant. A short label on a tile must never be the only way to identify it.
+**Information at two scales.** At overview size, prioritize the path, occupancy, special spaces and ownership. Pair player color with an emblem or flag shape. If pieces share a space, every occupant remains identifiable. On inspection show the full name, kind, price, owner and occupants where relevant. A short label on a tile must never be the only way to identify it.
 
 **Character continuity.** Carry the same hair shape, outfit colors and signature detail from portrait to token to event art. At small sizes simplify details and exaggerate silhouettes. Frame portraits so faces survive cropping. Keep student depictions age-appropriate and grounded in school life.
 
 ## Give controls a consistent visual language
 
-- Start with deep navy for quiet panels, warm ivory for readable surfaces, turquoise for interaction and restrained gold for emphasis. Keep player identity separate from action and warning colors. Use a text or shape cue alongside color.
-- Use a few recurring school motifs, such as a crest, enamel badge or notebook edge. Repeat corner shapes, border widths, shadow direction and spacing. Reserve elaborate frames for focal elements. If everything shines, reduce the decoration around secondary controls.
+- Use the shared school palette. Keep controls compact and mostly borderless. Highlight the acting seat with a clear marker and written cue. Let supporting icons and text remain quiet. Distinguish warnings through wording and shape.
 - A raised button should have a readable face, a lit upper edge and a darker lower edge. On press, compress the edge and move the face slightly. Show focus, hover where supported, pressed, pending and unavailable states distinctly. A pending action should acknowledge the tap immediately.
 - Use expressive lettering sparingly for short titles. Keep costs, names, odds and explanations in a clear typeface with distinct digits. Keep text live, with stable alignment as numbers change. Use opaque backing over busy artwork. Target at least 4.5:1 contrast for ordinary text.
 - Use Godot themes and resizable texture borders for repeated frames. Preserve corners and icon proportions when labels wrap. Keep touch areas comfortably separated, aiming for about 44 CSS pixels or more on phones. Check the actual browser scale. Tiny board spaces may need magnification or a larger inspection surface.
@@ -97,7 +118,7 @@ The owner's Mac is optional for heavier offline rendering or local image generat
 
 Review the affected states in the running Web export. Follow the checks in [README.md](README.md) and [AGENTS.md](AGENTS.md). A successful build establishes that the project runs. Use the following questions to judge the result.
 
-1. **First glance.** With the log closed, can a new player point to their piece, the current actor, usable reputation and the next decision? Does the campus still dominate at phone size?
+1. **First glance.** With the log closed, can a new player point to their piece, the current actor, usable reputation and the next decision? Do the route and pieces stand out before scenery and controls at phone size?
 2. **Small screen.** Check portrait Android Chrome and desktop Chrome at their actual display sizes. Try a narrow viewport, a wider window and a resize during a choice. Verify long location names, large balances, overlapping pieces, browser controls and the on-screen keyboard. Keep primary actions visible and reachable.
 3. **Two seats.** Compare both views of the same turn. Confirm ownership, balances and results agree while private information stays private. Check waiting, rapid taps and a refresh during a decision. No duplicate command, stale overlay or false celebration should appear.
 4. **Visual finish.** Inspect resting, pressed, busy and result states. Look for stretched frames, blurry icons, clipped faces, unreadable numerals, inconsistent shadows and generic assets. Verify that a still frame communicates the outcome with effects disabled.
