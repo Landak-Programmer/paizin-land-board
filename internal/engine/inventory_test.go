@@ -46,3 +46,19 @@ func TestInventoryEffectsAndIsolation(t *testing.T) {
 		t.Fatal("removal changed source or left items")
 	}
 }
+
+func TestSummonKamalSavedInventory(t *testing.T) {
+	r := gameRules()
+	r.Board = []engine.Space{{ID: "bilik-saka", Price: 5}}
+	s := start(t, r)
+	s.Inventory = make([]map[string]int, len(s.Players))
+	s.Inventory[0] = map[string]int{"summon-khalid": 2}
+	s = act(t, s, "roll")
+	v := s.View(0)
+	if v.Inventory["summon-kamal"] != 3 || v.Inventory["summon-khalid"] != 0 || v.InventoryNames["summon-kamal"] != "Summon Kamal" {
+		t.Fatalf("unexpected inventory %v, names %v", v.Inventory, v.InventoryNames)
+	}
+	if s.Inventory[0]["summon-khalid"] != 2 || s.Inventory[0]["summon-kamal"] != 1 {
+		t.Fatal("view changed saved holdings")
+	}
+}

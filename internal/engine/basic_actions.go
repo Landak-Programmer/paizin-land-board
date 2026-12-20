@@ -43,6 +43,7 @@ func (s *State) advanceBonus() error {
 	if !s.BonusDraw || s.Phase != "end" {
 		return nil
 	}
+	previous := slices.Clone(s.Players)
 	s.BonusDraw = false
 	ids := s.eligibleBasicDraws()
 	if len(ids) == 0 {
@@ -56,7 +57,7 @@ func (s *State) advanceBonus() error {
 	if s.Phase == "end" {
 		s.location()
 	}
-	s.reconcile()
+	s.reconcile(previous)
 	return nil
 }
 
@@ -138,7 +139,7 @@ func (s State) basicActions(actor int) []Action {
 		}
 		if s.Inventory[actor]["action-slow-and-steady"] > 0 {
 			for distance := 1; distance <= 4; distance++ {
-				destination := (s.Players[actor].Position + distance) % len(s.Locations)
+				destination := movementDestination(s.Players[actor].Position, s.directedDistance(distance), len(s.Locations))
 				actions = append(actions, Action{fmt.Sprintf("basic:slow-and-steady:%d", distance), fmt.Sprintf("Move %d spaces to %s with Slow and Steady", distance, s.Locations[destination].Name)})
 			}
 		}
@@ -179,7 +180,7 @@ func (s State) basicActions(actor int) []Action {
 				}
 			}
 			for pos, owner := range s.Owners {
-				if owner != target || !s.locationProtected(pos) {
+				if owner != target || !s.personalProtection(pos) {
 					continue
 				}
 				if s.Inventory[actor]["action-sabotaj"] > 0 {
@@ -312,7 +313,7 @@ func (s *State) useBasicAction(actor int, name string) error {
 			}
 		} else if strings.HasPrefix(effect, "property-") {
 			location, err := strconv.Atoi(strings.TrimPrefix(effect, "property-"))
-			if err != nil || !s.locationProtected(location) {
+			if err != nil || !s.personalProtection(location) {
 				return ErrInvalid
 			}
 			if name == "sabotaj" {
@@ -338,7 +339,7 @@ func (s *State) useBasicAction(actor int, name string) error {
 		return nil
 	}
 	if name == "langkah-terancang" {
-		return s.rollSingle(actor)
+		return s.rollMovement(actor, true)
 	}
 	if name == "peta-sekolah" {
 		s.ReverseMovement = true
@@ -493,5 +494,9 @@ func (s State) locationProtected(pos int) bool {
 	if s.hasGlobalEffect("takeover-protection") && pos >= 0 && pos < len(s.Owners) && s.Owners[pos] >= 0 {
 		return true
 	}
+	return s.personalProtection(pos)
+}
+
+func (s State) personalProtection(pos int) bool {
 	return pos >= 0 && pos < len(s.ProtectedLocations) && s.ProtectedLocations[pos] >= 0 && s.ProtectedLocations[pos] == s.Owners[pos]
 }

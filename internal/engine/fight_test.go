@@ -40,7 +40,7 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 		t.Fatalf("win: %+v %v", result, err)
 	}
 	result.Players[0].Reputation = -10
-	result.reconcile()
+	result.reconcile(nil)
 	result, err = Execute(result, 0, result.Version, "surrender:0")
 	if err != nil || result.Players[0].Reputation != 16 || result.View(0).TotalReputation[0] != 116 {
 		t.Fatalf("surrender: %+v %v", result, err)

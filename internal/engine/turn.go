@@ -16,21 +16,32 @@ type MovementRoll struct {
 	SingleDie bool
 }
 
-func (s *State) rollMovement(actor int) error {
+func (s *State) firstThrow(single bool) {
+	dice := [2]int{s.draw(6) + 1, 0}
+	if !single {
+		dice[1] = s.draw(6) + 1
+	}
+	s.Roll = MovementRoll{SingleDie: single, Throws: [][2]int{dice}, Final: dice}
+}
+
+func (s *State) rollMovement(actor int, single bool) error {
 	s.Log = nil
-	s.Roll = MovementRoll{}
-	a, b := s.draw(6)+1, s.draw(6)+1
-	s.Roll.Throws = append(s.Roll.Throws, [2]int{a, b})
-	s.Roll.Final = [2]int{a, b}
+	s.firstThrow(single)
 	if !s.UsedActionCard && actor < len(s.Inventory) && s.Inventory[actor]["action-second-chance"] > 0 {
 		s.Phase = "first-throw"
 		return nil
 	}
-	return s.continueRoll(actor, a, b)
+	return s.continueRoll(actor)
 }
 
-func (s *State) continueRoll(actor, a, b int) error {
+func (s *State) continueRoll(actor int) error {
 	p := &s.Players[actor]
+	a, b := s.Roll.Final[0], s.Roll.Final[1]
+	if s.Roll.SingleDie {
+		s.Roll.Distance = a
+		s.Log = append(s.Log, fmt.Sprintf("%s rolled %d", p.Name, a))
+		return s.afterThrows(actor)
+	}
 	streak := 0
 	honey := p.Hearts["honey"]
 	bonusAvailable := honey >= 5
@@ -80,6 +91,10 @@ func (s *State) continueRoll(actor, a, b int) error {
 		a, b = s.draw(6)+1, s.draw(6)+1
 		s.Roll.Throws = append(s.Roll.Throws, [2]int{a, b})
 	}
+	return s.afterThrows(actor)
+}
+
+func (s *State) afterThrows(actor int) error {
 	if s.adjustmentLimit(actor) > 0 {
 		s.Phase = "adjust"
 		return nil
@@ -87,15 +102,11 @@ func (s *State) continueRoll(actor, a, b int) error {
 	return s.movementReady(actor)
 }
 
-func (s *State) rollSingle(actor int) error {
-	a := s.draw(6) + 1
-	s.Roll = MovementRoll{Throws: [][2]int{{a, 0}}, Final: [2]int{a, 0}, Distance: a, SingleDie: true}
-	s.Log = []string{fmt.Sprintf("%s rolled %d", s.Players[actor].Name, a)}
-	if s.adjustmentLimit(actor) > 0 {
-		s.Phase = "adjust"
-		return nil
+func (s State) directedDistance(distance int) int {
+	if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
+		return -distance
 	}
-	return s.movementReady(actor)
+	return distance
 }
 
 func (s State) adjustmentLimit(actor int) int {
@@ -115,9 +126,7 @@ func adjustmentID(die, value int) string {
 
 func (s State) adjustmentActions(actor int) []Action {
 	destination := func(distance int) string {
-		if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
-			distance = -distance
-		}
+		distance = s.directedDistance(distance)
 		return s.Locations[movementDestination(s.Players[actor].Position, distance, len(s.Locations))].Name
 	}
 	actions := []Action{{"keep-roll", fmt.Sprintf("Keep roll (%d spaces to %s)", s.Roll.Distance, destination(s.Roll.Distance))}}
@@ -172,7 +181,7 @@ func (s State) crossesGate(actor int) bool {
 			continue
 		}
 		distance := (i - s.Players[actor].Position + n) % n
-		if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
+		if s.directedDistance(s.Roll.Distance) < 0 {
 			distance = (s.Players[actor].Position - i + n) % n
 		}
 		if distance == 0 {
@@ -184,10 +193,7 @@ func (s State) crossesGate(actor int) bool {
 }
 
 func (s *State) finishMovement(actor int) error {
-	distance := s.Roll.Distance
-	if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
-		distance = -distance
-	}
+	distance := s.directedDistance(s.Roll.Distance)
 	s.ReverseMovement = false
 	if err := s.apply(actor, []Effect{{Type: "move", Amount: distance}}); err != nil {
 		return err

@@ -491,6 +491,8 @@ func (s State) visitCost(pos int) int {
 	return cost
 }
 
+const summonKamalName = "Summon Kamal"
+
 func (s *State) locationReward(actor int) error {
 	player := &s.Players[actor]
 	switch s.Locations[player.Position].ID {
@@ -501,7 +503,7 @@ func (s *State) locationReward(actor int) error {
 		player.Intelligent++
 		s.Log = append(s.Log, fmt.Sprintf("%s gained 1 Intelligent", player.Name))
 	}
-	items := map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-khalid"}
+	items := map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-kamal"}
 	item := items[s.Locations[s.Players[actor].Position].ID]
 	if item == "" {
 		return nil
@@ -509,7 +511,10 @@ func (s *State) locationReward(actor int) error {
 	if err := s.apply(actor, []Effect{{Type: "inventory", Item: item, Amount: 1}}); err != nil {
 		return err
 	}
-	s.Log = append(s.Log, fmt.Sprintf("%s gained 1 %s", s.Players[actor].Name, item))
+	if item == "summon-kamal" {
+		item = summonKamalName
+	}
+	s.Log = append(s.Log, fmt.Sprintf("%s gained 1 %s", player.Name, item))
 	return nil
 }
 
@@ -591,18 +596,16 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		if err := s.useBasicAction(actor, strings.TrimPrefix(command, "basic:")); err != nil {
 			return State{}, err
 		}
-		s.reconcile()
+		s.reconcile(current.Players)
 		return s, nil
 	}
 	switch s.Phase {
 	case "roll":
-		var err error
-		if actor < len(s.PendingSingleDie) && s.PendingSingleDie[actor] {
+		single := actor < len(s.PendingSingleDie) && s.PendingSingleDie[actor]
+		if single {
 			s.PendingSingleDie[actor] = false
-			err = s.rollSingle(actor)
-		} else {
-			err = s.rollMovement(actor)
 		}
+		err := s.rollMovement(actor, single)
 		if err != nil {
 			return State{}, err
 		}
@@ -611,17 +614,15 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			return State{}, err
 		}
 	case "first-throw":
-		a, b := s.Roll.Final[0], s.Roll.Final[1]
 		if command == "roll:reroll" {
 			if !s.consumePassive(actor, "action-second-chance") {
 				return State{}, ErrInvalid
 			}
 			s.UsedActionCard = true
-			a, b = s.draw(6)+1, s.draw(6)+1
-			s.Roll.Throws = [][2]int{{a, b}}
+			s.firstThrow(s.Roll.SingleDie)
 			s.Log = append(s.Log, s.Players[actor].Name+" used Second Chance")
 		}
-		if err := s.continueRoll(actor, a, b); err != nil {
+		if err := s.continueRoll(actor); err != nil {
 			return State{}, err
 		}
 	case "inspection":
@@ -780,7 +781,12 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	case "end":
 		s.endTurn()
 	}
-	s.reconcile()
+	if current.Phase == "reconcile" {
+		// Settling a pending debt cannot create a new loss.
+		s.reconcile(s.Players)
+	} else {
+		s.reconcile(current.Players)
+	}
 	if err := s.advanceBonus(); err != nil {
 		return State{}, err
 	}
@@ -789,7 +795,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 
 // Reconcile after resolving the command, allowing each indebted player to choose
 // which conquered locations to surrender. Uncovered debt remains negative.
-func (s *State) reconcile() {
+func (s *State) reconcile(previous []Player) {
 	if len(s.PendingDebts) == 0 {
 		s.PendingDebts = make([]int, len(s.Players))
 	}
@@ -801,9 +807,14 @@ func (s *State) reconcile() {
 				break
 			}
 		}
-		if (hasClaim || s.canAppeal(player)) && s.Players[player].Reputation < 0 {
-			s.PendingDebts[player] -= s.Players[player].Reputation
-			s.Players[player].Reputation = 0
+		// An uncovered negative balance is settled. Only a new shortfall can be appealed.
+		baseline := 0
+		if previous != nil && !hasClaim {
+			baseline = min(0, previous[player].Reputation)
+		}
+		if (hasClaim || s.canAppeal(player)) && s.Players[player].Reputation < baseline {
+			s.PendingDebts[player] += baseline - s.Players[player].Reputation
+			s.Players[player].Reputation = baseline
 		}
 		if s.PendingDebts[player] > 0 && !hasClaim && !s.canAppeal(player) {
 			s.Players[player].Reputation -= s.PendingDebts[player]
@@ -1239,6 +1250,14 @@ func (s State) View(actor int) View {
 		v.Inventory = map[string]int{}
 	}
 	v.InventoryNames = make(map[string]string)
+	// Combine older holdings in the detached view without rewriting saved rooms.
+	if count := v.Inventory["summon-khalid"]; count > 0 {
+		v.Inventory["summon-kamal"] += count
+		delete(v.Inventory, "summon-khalid")
+	}
+	if v.Inventory["summon-kamal"] > 0 {
+		v.InventoryNames["summon-kamal"] = summonKamalName
+	}
 	v.InventoryDescriptions = make(map[string]string)
 	if s.Inspection != nil && s.Inspection.Viewer == actor {
 		v.InspectedCards = maps.Clone(s.Inspection.Cards)

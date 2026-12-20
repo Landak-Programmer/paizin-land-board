@@ -138,7 +138,7 @@ func TestSecondChanceKeepsOrConsumesOnlyOne(t *testing.T) {
 
 func TestAppealCoversPartOfDebtWithoutProperty(t *testing.T) {
 	s := State{Players: []Player{{Name: "A", Reputation: -120}}, Locations: []Space{{ID: "x"}}, Owners: []int{-1}, Inventory: []map[string]int{{"action-surat-rayuan": 1}}, Phase: "end", DrawCounts: map[string]int{}}
-	s.reconcile()
+	s.reconcile(nil)
 	if s.Phase != "reconcile" || s.PendingDebts[0] != 120 {
 		t.Fatalf("missing opportunity: %+v", s)
 	}
@@ -162,7 +162,7 @@ func TestReservedBonusDrawsResolveInSequence(t *testing.T) {
 	if !s.BonusDraw || s.Inventory[0]["action-nasib-berganda"] != 0 {
 		t.Fatal("bonus not reserved")
 	}
-	s.reconcile()
+	s.reconcile(nil)
 	if err := s.advanceBonus(); err != nil {
 		t.Fatal(err)
 	}

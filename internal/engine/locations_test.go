@@ -202,7 +202,7 @@ func TestBlockPaymentRequiresCompleteSet(t *testing.T) {
 }
 
 func TestLandingItemRewards(t *testing.T) {
-	for location, item := range map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-khalid"} {
+	for location, item := range map[string]string{"kantin": "nasi-goreng", "koperasi": "pensil", "court-basketball": "bola", "bilik-guru": "buku-nota", "bilik-saka": "summon-kamal"} {
 		t.Run(location, func(t *testing.T) {
 			r := gameRules()
 			r.Board = []engine.Space{{ID: location, Price: 5}}

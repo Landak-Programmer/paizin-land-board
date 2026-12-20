@@ -77,7 +77,7 @@ func TestFixedMovementSkipsDiceLandingRewards(t *testing.T) {
 		location, item         string
 		strength, intelligence int
 	}{
-		{"kantin", "nasi-goreng", 0, 0}, {"koperasi", "pensil", 0, 0}, {"court-basketball", "bola", 0, 0}, {"bilik-guru", "buku-nota", 0, 0}, {"bilik-saka", "summon-khalid", 0, 0}, {"bilik-gym", "", 1, 0}, {"library", "", 0, 1},
+		{"kantin", "nasi-goreng", 0, 0}, {"koperasi", "pensil", 0, 0}, {"court-basketball", "bola", 0, 0}, {"bilik-guru", "buku-nota", 0, 0}, {"bilik-saka", "summon-kamal", 0, 0}, {"bilik-gym", "", 1, 0}, {"library", "", 0, 1},
 	} {
 		t.Run(tc.location, func(t *testing.T) {
 			base := State{Players: []Player{{Name: "A", Position: 2, Reputation: 100, Strength: 10, Intelligent: 10}, {Name: "B"}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: tc.location, Name: "Destination", Kind: "academic", Price: 100}, {ID: "start", Name: "Start"}}, Owners: []int{-1, 1, -1}, Inventory: []map[string]int{{"action-slow-and-steady": 1}}, Phase: "roll", DrawCounts: map[string]int{}, Catalog: map[string]Event{"event": {Category: "action", Title: "Event", Target: "self"}}}
@@ -185,5 +185,88 @@ func TestPetaSekolahYazPreviewAndGateReward(t *testing.T) {
 		if next.Players[0].Reputation != expected {
 			t.Errorf("%s: reputation %d, want %d", action.ID, next.Players[0].Reputation, expected)
 		}
+	}
+}
+
+func TestSettledDebtDoesNotReopen(t *testing.T) {
+	for _, tc := range []struct {
+		command         string
+		balance, copies int
+	}{
+		{"reconcile:accept", -200, 2}, {"reconcile:appeal", -100, 1},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			s := State{Phase: "location", Players: []Player{{Name: "A"}, {Name: "B"}}, Locations: []Space{{ID: "bilik-paizin", Price: 2000}}, Owners: []int{1}, Inventory: []map[string]int{{"action-surat-rayuan": 2}, {}}}
+			for _, cmd := range []string{"pay", tc.command, "end"} {
+				next, err := Execute(s, 0, s.Version, cmd)
+				if err != nil {
+					t.Fatalf("%s: %v", cmd, err)
+				}
+				s = next
+			}
+			if s.Phase != "roll" || s.Reconciliation != nil || s.Players[0].Reputation != tc.balance || s.Inventory[0]["action-surat-rayuan"] != tc.copies || s.Players[1].Reputation != 200 {
+				t.Fatalf("after settlement: %s %+v %v", s.Phase, s.Players, s.Inventory)
+			}
+			// A new loss can be appealed independently of the old negative balance.
+			previous := slices.Clone(s.Players)
+			s.Players[0].Reputation -= 30
+			s.reconcile(previous)
+			if s.Phase != "reconcile" || s.PendingDebts[0] != 30 {
+				t.Fatal(s.PendingDebts)
+			}
+		})
+	}
+}
+
+func TestInjurySecondChance(t *testing.T) {
+	s := State{Phase: "roll", Players: []Player{{Hearts: map[string]int{"yaz": 3, "honey": 5}}}, PendingSingleDie: []bool{true}, Inventory: []map[string]int{{"action-second-chance": 2}}, Locations: []Space{{Name: "Gate"}}, Owners: []int{-1}}
+	pending, err := Execute(s, 0, 0, "roll")
+	if err != nil || pending.Phase != "first-throw" || pending.PendingSingleDie[0] || !pending.Roll.SingleDie {
+		t.Fatalf("missing single die choice: %v %+v", err, pending.Roll)
+	}
+	for _, cmd := range []string{"roll:keep", "roll:reroll"} {
+		expected := pending
+		die, copies := pending.Roll.Final[0], 2
+		if cmd == "roll:reroll" {
+			die = expected.draw(6) + 1
+			copies--
+		}
+		next, err := Execute(pending, 0, pending.Version, cmd)
+		if err != nil || next.Phase != "adjust" || next.Seed != expected.Seed || !next.Roll.SingleDie || next.Roll.Final != [2]int{die, 0} || next.Roll.Distance != die || next.Inventory[0]["action-second-chance"] != copies || next.UsedActionCard != (copies == 1) {
+			t.Fatalf("%s: %v %+v", cmd, err, next.Roll)
+		}
+	}
+}
+
+func TestSlowAndSteadyReversedPreview(t *testing.T) {
+	s := State{Phase: "roll", Players: []Player{{}}, Locations: []Space{{Name: "Gate"}, {Name: "Surau Lelaki"}, {Name: "Dewan"}}, Owners: []int{-1, -1, -1}, Inventory: []map[string]int{{"action-slow-and-steady": 1}}, GlobalEffects: []Effect{{Type: "reverse-movement"}}}
+	const cmd = "basic:slow-and-steady:1"
+	if !slices.ContainsFunc(s.actions(0), func(a Action) bool { return a.ID == cmd && strings.Contains(a.Label, "Dewan") }) {
+		t.Fatal(s.actions(0))
+	}
+	next, err := Execute(s, 0, 0, cmd)
+	if err != nil || next.Players[0].Position != 2 {
+		t.Fatalf("landing: %v %v", next.Players, err)
+	}
+}
+
+func TestSabotajTargetsOnlyPersonalProtection(t *testing.T) {
+	s := State{Phase: "roll", Players: []Player{{}, {}}, Locations: []Space{{Name: "Dewan"}}, Owners: []int{1}, ProtectedLocations: []int{-1}, Inventory: []map[string]int{{"action-sabotaj": 1}, {}}, GlobalEffects: []Effect{{Type: "takeover-protection"}}}
+	const cmd = "basic:sabotaj:1:property-0"
+	if _, err := Execute(s, 0, 0, cmd); err != ErrInvalid {
+		t.Fatal("global protection was targetable")
+	}
+	s.ProtectedLocations[0] = 1
+	next, err := Execute(s, 0, 0, cmd)
+	if err != nil || next.personalProtection(0) || !next.locationProtected(0) || next.Inventory[0]["action-sabotaj"] != 0 {
+		t.Fatalf("personal protection: %v %v", next.ProtectedLocations, err)
+	}
+}
+
+func TestSparringUsesPermanentStatsOnly(t *testing.T) {
+	s := State{Phase: "roll", Players: []Player{{Strength: 15, Intelligent: 5, Reputation: 100, Hearts: map[string]int{"alyaa": 5}}, {Strength: 10, Intelligent: 10, Reputation: 100}}, Locations: []Space{{Kind: "sports"}}, Owners: []int{1}, Inventory: []map[string]int{{"action-ajak-sparring": 1}, {"action-geng-dorm": 1}}, GlobalEffects: []Effect{{Type: "attack-power", Amount: 5}}}
+	next, err := Execute(s, 0, 0, "basic:ajak-sparring:1")
+	if err != nil || !strings.Contains(strings.Join(next.Log, " "), "needed 45 or less") || next.Inventory[1]["action-geng-dorm"] != 1 || next.Players[0].Reputation+next.Players[1].Reputation != 200 || (next.Players[0].Reputation != 50 && next.Players[0].Reputation != 150) {
+		t.Fatalf("sparring: %v %v %v", next.Log, next.Players, err)
 	}
 }
