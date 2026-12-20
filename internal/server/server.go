@@ -35,6 +35,11 @@ type service struct {
 func Handler(db *store.Store, rules engine.Rules) http.Handler {
 	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string)}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/login", s.rest)
+	mux.HandleFunc("POST /api/games", s.rest)
+	mux.HandleFunc("POST /api/rooms/{room}/leave", s.rest)
+	mux.HandleFunc("POST /api/rooms/{room}/cancel", s.rest)
+	mux.HandleFunc("POST /api/rooms/{room}/abandon", s.rest)
 	mux.HandleFunc("POST /api/rooms", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/join", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/commands", s.rest)
@@ -56,6 +61,12 @@ func reply(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	d.DisallowUnknownFields()
+	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
+}
+
 func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	u, err := s.db.Authenticate(raw)
@@ -65,8 +76,30 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("room")
 	switch r.Pattern {
+	case "POST /api/login":
+		reply(w, 200, map[string]string{"name": u.Name})
+		return
 	case "POST /api/rooms":
-		id, err = s.db.Create(u.ID)
+		id, err = s.create(u)
+	case "POST /api/games":
+		games, e := s.games(u)
+		if e == nil {
+			reply(w, 200, map[string]any{"Games": games})
+			return
+		}
+		err = e
+	case "POST /api/rooms/{room}/leave", "POST /api/rooms/{room}/cancel":
+		err = s.leave(id, u, r.Pattern == "POST /api/rooms/{room}/cancel")
+	case "POST /api/rooms/{room}/abandon":
+		var input struct {
+			Version *int
+			Approve *bool
+		}
+		if !decode(w, r, &input) || input.Version == nil || input.Approve == nil {
+			reply(w, 400, "Invalid vote")
+			return
+		}
+		err = s.vote(id, u, *input.Version, *input.Approve)
 	case "POST /api/rooms/{room}/join":
 		err = s.join(id, u)
 	default:
@@ -74,9 +107,7 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 			Version *int
 			Command string
 		}
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-		d.DisallowUnknownFields()
-		if d.Decode(&input) != nil || input.Version == nil || d.Decode(new(any)) != io.EOF {
+		if !decode(w, r, &input) || input.Version == nil {
 			reply(w, 400, "Invalid command")
 			return
 		}
@@ -85,6 +116,8 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		reply(w, 403, "Room unavailable")
+	case errors.Is(err, errConfiguration):
+		reply(w, 409, errConfiguration.Error())
 	case errors.Is(err, store.ErrEmptyPlayerChoices):
 		reply(w, 409, err.Error())
 	case errors.Is(err, engine.ErrGlobalCatalog):
@@ -113,7 +146,11 @@ func (s *service) join(id string, u store.User) error {
 		return err
 	}
 	seat := len(room.Members)
-	if seat == 0 || seat >= engine.PlayerCount || room.Snapshot != nil {
+	if seat == 0 {
+		_, err = s.db.Result(id, u.ID)
+		return err
+	}
+	if seat >= engine.PlayerCount || room.Snapshot != nil {
 		return sql.ErrNoRows
 	}
 	if seat < engine.PlayerCount-1 {
@@ -121,9 +158,26 @@ func (s *service) join(id string, u store.User) error {
 	}
 	var seed [4]byte
 	rand.Read(seed[:])
+	rules, err := s.roomRules()
+	if err != nil {
+		return configurationError(err)
+	}
+	names := append(memberNames(room), u.Name)
+	game, err = engine.New(rules, names, binary.LittleEndian.Uint32(seed[:]))
+	if err != nil {
+		return configurationError(err)
+	}
+	data, err := json.Marshal(game)
+	if err != nil {
+		return err
+	}
+	return s.db.Join(id, u.ID, seat, data)
+}
+
+func (s *service) roomRules() (engine.Rules, error) {
 	cards, err := s.db.ActionCards()
 	if err != nil {
-		return fmt.Errorf("load action cards: %w", err)
+		return engine.Rules{}, fmt.Errorf("load action cards: %w", err)
 	}
 	catalog := make(map[string]engine.Event, len(cards))
 	globalOrders := map[int]bool{}
@@ -131,49 +185,49 @@ func (s *service) join(id string, u store.User) error {
 	for _, row := range cards {
 		var card engine.Event
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
-			return fmt.Errorf("card %s: %w", row.ID, err)
+			return engine.Rules{}, fmt.Errorf("card %s: %w", row.ID, err)
 		}
 		if !supportedCard(card, row.Definition) || ((card.ActionMode == "passive" || card.ActionMode == "usable") && !engine.SupportedBasicCard(row.ID, card.ActionMode)) {
 			if row.Type == "global" && card.GlobalType != "" {
-				return fmt.Errorf("%w: unsupported card %s", engine.ErrGlobalCatalog, row.ID)
+				return engine.Rules{}, fmt.Errorf("%w: unsupported card %s", engine.ErrGlobalCatalog, row.ID)
 			}
 			log.Printf("skipping unsupported card %s", row.ID)
 			continue
 		}
 		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
-			return fmt.Errorf("unknown card type %s", row.Type)
+			return engine.Rules{}, fmt.Errorf("unknown card type %s", row.Type)
 		}
 		globalTarget := card.Target == "all" || (card.GlobalType != "" && (card.Target == "board" || card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class" || card.Target == "lowest-score"))
 		if card.Category != row.Type || card.Title == "" || (row.Type == "global" && !globalTarget) || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "" && card.HeroineMode != "romantic") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
 			if row.Type == "global" && card.GlobalType != "" {
-				return fmt.Errorf("%w: invalid card %s", engine.ErrGlobalCatalog, row.ID)
+				return engine.Rules{}, fmt.Errorf("%w: invalid card %s", engine.ErrGlobalCatalog, row.ID)
 			}
-			return fmt.Errorf("invalid card %s", row.ID)
+			return engine.Rules{}, fmt.Errorf("invalid card %s", row.ID)
 		}
 		if row.Type == "global" {
 			if card.GlobalType != "random" {
 				if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
 					if card.GlobalType != "" {
-						return fmt.Errorf("%w: invalid order on %s", engine.ErrGlobalCatalog, row.ID)
+						return engine.Rules{}, fmt.Errorf("%w: invalid order on %s", engine.ErrGlobalCatalog, row.ID)
 					}
-					return fmt.Errorf("invalid global order on card %s", row.ID)
+					return engine.Rules{}, fmt.Errorf("invalid global order on card %s", row.ID)
 				}
 				globalOrders[card.GlobalOrder] = true
 			}
 		}
 		if row.Type == "heroine" {
 			if card.DrawWeight < 0 || uint64(card.DrawWeight) > 1<<32 {
-				return fmt.Errorf("invalid draw weight on card %s", row.ID)
+				return engine.Rules{}, fmt.Errorf("invalid draw weight on card %s", row.ID)
 			}
 			heroineWeight += uint64(max(1, card.DrawWeight))
 			if heroineWeight > 1<<32 {
-				return errors.New("total heroine weight exceeds random draw range")
+				return engine.Rules{}, errors.New("total heroine weight exceeds random draw range")
 			}
 		}
 		seen := map[string]bool{}
 		for _, choice := range card.Choices {
 			if choice.ID == "" || choice.Label == "" || seen[choice.ID] {
-				return fmt.Errorf("invalid choices on card %s", row.ID)
+				return engine.Rules{}, fmt.Errorf("invalid choices on card %s", row.ID)
 			}
 			seen[choice.ID] = true
 		}
@@ -181,11 +235,11 @@ func (s *service) join(id string, u store.User) error {
 	}
 	locations, err := s.db.Locations()
 	if err != nil {
-		return fmt.Errorf("load locations: %w", err)
+		return engine.Rules{}, fmt.Errorf("load locations: %w", err)
 	}
 	choices, err := s.db.PlayerChoices()
 	if err != nil {
-		return err
+		return engine.Rules{}, err
 	}
 	rules := s.rules
 	supportedAbilities := map[string]bool{}
@@ -205,27 +259,14 @@ func (s *service) join(id string, u store.User) error {
 		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
 	}
 	if abilityCount == 0 {
-		return store.ErrEmptyPlayerChoices
+		return engine.Rules{}, store.ErrEmptyPlayerChoices
 	}
 	rules.Board = make([]engine.Space, len(locations))
 	for i, location := range locations {
 		rules.Board[i] = engine.Space{ID: location.ID, Name: location.Name, Kind: location.Kind, Price: location.Price}
 	}
 	rules.Cards = catalog
-	names := make([]string, 0, engine.PlayerCount)
-	for _, member := range room.Members {
-		names = append(names, member.Name)
-	}
-	names = append(names, u.Name)
-	game, err = engine.New(rules, names, binary.LittleEndian.Uint32(seed[:]))
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(game)
-	if err != nil {
-		return err
-	}
-	return s.db.Join(id, u.ID, seat, data)
+	return rules, nil
 }
 
 func supportedCard(card engine.Event, definition string) bool {
@@ -347,6 +388,16 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if err != nil {
 		return err
 	}
+	if next.Phase == "finished" {
+		views := make([][]byte, len(room.Members))
+		for seat := range room.Members {
+			views[seat], err = json.Marshal(next.View(seat))
+			if err != nil {
+				return err
+			}
+		}
+		return s.db.Finish(id, room, views)
+	}
 	data, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -392,6 +443,7 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.mu.Lock(); delete(s.watchers, updates); s.mu.Unlock() }()
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
+	wasWaiting := false
 	for {
 		user, err := s.db.Authenticate(auth.Token)
 		if err != nil {
@@ -401,19 +453,29 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		s.stateMu.Lock()
 		room, game, actor, err := s.load(auth.Room, user)
 		var payload any
-		if err == nil {
+		finished := false
+		if errors.Is(err, sql.ErrNoRows) && len(room.Members) == 0 {
+			var result []byte
+			result, err = s.db.Result(auth.Room, user.ID)
+			payload = json.RawMessage(result)
+			finished = err == nil
+		} else if err == nil {
 			if room.Snapshot != nil {
-				payload = game.View(actor)
+				payload, err = s.liveView(auth.Room, room, game, actor)
+				finished = game.Phase == "finished"
 			} else {
-				names := make([]string, 0, len(room.Members))
-				for _, member := range room.Members {
-					names = append(names, member.Name)
-				}
+				wasWaiting = true
+				names := memberNames(room)
 				payload = map[string]any{"Waiting": true, "RequiredPlayers": engine.PlayerCount,
 					"JoinedPlayers": len(names), "Names": names, "Actor": actor}
 			}
 		}
 		s.stateMu.Unlock()
+		if wasWaiting && errors.Is(err, sql.ErrNoRows) {
+			payload = map[string]any{"Closed": true}
+			finished = true
+			err = nil
+		}
 		if errors.Is(err, errOldGame) {
 			wsjson.Write(ctx, conn, map[string]string{"Error": errOldGame.Error()})
 			conn.Close(websocket.StatusNormalClosure, "Old game")
@@ -427,6 +489,10 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		err = wsjson.Write(writeCtx, conn, payload)
 		stop()
 		if err != nil {
+			return
+		}
+		if finished {
+			conn.Close(websocket.StatusNormalClosure, "Room closed")
 			return
 		}
 		select {

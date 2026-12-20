@@ -124,7 +124,9 @@ func (s *Store) Authenticate(token string) (User, error) {
 
 func (s *Store) Create(host int64) (string, error) {
 	id := RandomID(8)
-	_, err := s.db.Exec("INSERT INTO rooms(id,host) VALUES(?,?)", id, host)
+	// Retired room codes must keep resolving to the original private results.
+	err := changed(s.db.Exec(`INSERT INTO rooms(id,host)
+ SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM game_results WHERE room_id=?)`, id, host, id))
 	return id, err
 }
 
@@ -197,5 +199,51 @@ func (s *Store) Join(id string, user int64, seat int, state []byte) error {
 }
 
 func (s *Store) Save(id string, previous, state []byte) error {
-	return changed(s.db.Exec("UPDATE rooms SET snapshot=? WHERE id=? AND snapshot=?", state, id, previous))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = changed(tx.Exec("UPDATE rooms SET snapshot=? WHERE id=? AND snapshot=?", state, id, previous)); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM abandonment_votes WHERE room_id=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Finish replaces the live room with a private result for each member.
+// A failed or stale final command leaves the game available to resume.
+func (s *Store) Finish(id string, room Room, views [][]byte) error {
+	if len(views) != len(room.Members) || len(views) != 4 {
+		return ErrConflict
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return finish(tx, id, room, views)
+}
+
+func finish(tx *sql.Tx, id string, room Room, views [][]byte) error {
+	for seat, member := range room.Members {
+		if _, err := tx.Exec("INSERT INTO game_results(room_id,account_id,final_view) VALUES(?,?,?)", id, member.ID, views[seat]); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM room_middle_seats WHERE room_id=?", id); err != nil {
+		return err
+	}
+	if err := changed(tx.Exec("DELETE FROM rooms WHERE id=? AND snapshot=?", id, room.Snapshot)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) Result(id string, account int64) ([]byte, error) {
+	var view []byte
+	err := s.db.QueryRow("SELECT final_view FROM game_results WHERE room_id=? AND account_id=?", id, account).Scan(&view)
+	return view, err
 }

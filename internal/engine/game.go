@@ -93,15 +93,16 @@ type Action struct{ ID, Label string }
 var ErrInvalid = errors.New("stale or unavailable command")
 var ErrGlobalCatalog = errors.New("invalid Global calendar")
 
-func New(r Rules, names []string, seed uint32) (State, error) {
-	if len(names) != PlayerCount || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
-		return State{}, errors.New("invalid setup")
+// ValidateRules checks a new room's configuration without creating a game.
+func ValidateRules(r Rules) error {
+	if len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
+		return errors.New("invalid setup")
 	}
 	if err := validateHeroineCatalog(r.Cards, r.RequireGlobalCalendar); err != nil {
-		return State{}, err
+		return err
 	}
 	if err := validateGlobalCalendar(r.Cards); err != nil {
-		return State{}, fmt.Errorf("%w: %v", ErrGlobalCatalog, err)
+		return fmt.Errorf("%w: %v", ErrGlobalCatalog, err)
 	}
 	if r.RequireGlobalCalendar {
 		found := false
@@ -112,7 +113,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 			}
 		}
 		if !found {
-			return State{}, fmt.Errorf("%w: calendar is required", ErrGlobalCatalog)
+			return fmt.Errorf("%w: calendar is required", ErrGlobalCatalog)
 		}
 	}
 	for id, card := range r.Cards {
@@ -129,7 +130,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 					}
 				}
 				if !found {
-					return State{}, fmt.Errorf("%w: card %s requires configured heroines", ErrGlobalCatalog, id)
+					return fmt.Errorf("%w: card %s requires configured heroines", ErrGlobalCatalog, id)
 				}
 			}
 			if effect.Type == "global-romantic-card" || effect.Type == "global-final-exam" {
@@ -146,7 +147,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 						}
 					}
 					if !found {
-						return State{}, fmt.Errorf("%w: card %s requires romantic card %s", ErrGlobalCatalog, id, item)
+						return fmt.Errorf("%w: card %s requires romantic card %s", ErrGlobalCatalog, id, item)
 					}
 				}
 			}
@@ -158,7 +159,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 					}
 				}
 				if !modes["usable"] || !modes["passive"] {
-					return State{}, fmt.Errorf("%w: card %s requires usable and passive Action cards", ErrGlobalCatalog, id)
+					return fmt.Errorf("%w: card %s requires usable and passive Action cards", ErrGlobalCatalog, id)
 				}
 			}
 			if effect.Type == "global-exam-mid" || effect.Type == "global-final-exam" {
@@ -168,13 +169,13 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 				}
 				action, ok := r.Cards[required]
 				if !ok || !SupportedBasicCard(required, action.ActionMode) {
-					return State{}, fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, required)
+					return fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, required)
 				}
 			}
 			if effect.Type == "inventory" && strings.HasPrefix(effect.Item, "action-") {
 				action, ok := r.Cards[effect.Item]
 				if !ok || !SupportedBasicCard(effect.Item, action.ActionMode) {
-					return State{}, fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, effect.Item)
+					return fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, effect.Item)
 				}
 			}
 			if effect.Type == "global-flood" {
@@ -185,7 +186,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 					}
 				}
 				if count < 3 {
-					return State{}, fmt.Errorf("%w: card %s requires three conquerable locations", ErrGlobalCatalog, id)
+					return fmt.Errorf("%w: card %s requires three conquerable locations", ErrGlobalCatalog, id)
 				}
 			}
 			if effect.Type == "global-random-card" {
@@ -197,7 +198,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 					}
 				}
 				if !found {
-					return State{}, fmt.Errorf("%w: card %s requires %s Action cards", ErrGlobalCatalog, id, effect.Item)
+					return fmt.Errorf("%w: card %s requires %s Action cards", ErrGlobalCatalog, id, effect.Item)
 				}
 			}
 			if effect.Type == "global-relocate" {
@@ -209,15 +210,25 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 					}
 				}
 				if !found {
-					return State{}, fmt.Errorf("%w: card %s requires location %s", ErrGlobalCatalog, id, effect.Item)
+					return fmt.Errorf("%w: card %s requires location %s", ErrGlobalCatalog, id, effect.Item)
 				}
 			}
 		}
 	}
 	for _, space := range r.Board {
 		if space.Price < 0 {
-			return State{}, errors.New("invalid location price")
+			return errors.New("invalid location price")
 		}
+	}
+	return nil
+}
+
+func New(r Rules, names []string, seed uint32) (State, error) {
+	if len(names) != PlayerCount {
+		return State{}, errors.New("invalid setup")
+	}
+	if err := ValidateRules(r); err != nil {
+		return State{}, err
 	}
 	s := State{
 		Locations: slices.Clone(r.Board), PlayerChoices: slices.Clone(r.PlayerChoices), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
@@ -238,6 +249,17 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 		s.Players = append(s.Players, Player{Name: name, Reputation: r.StartingReputation, Strength: 10, Intelligent: 10})
 	}
 	return s, nil
+}
+
+// DecisionMakers identifies seats with legal input without disclosing their choices.
+func (s State) DecisionMakers() []int {
+	var seats []int
+	for seat := range s.Players {
+		if len(s.actions(seat)) > 0 {
+			seats = append(seats, seat)
+		}
+	}
+	return seats
 }
 
 func (s State) actions(actor int) []Action {

@@ -7,11 +7,18 @@ const MINT := Color("#a1dfc3")
 
 var origin := ""
 var token := ""
+var account_name := ""
+var finished := false
 var room := ""
 var request := HTTPRequest.new()
 var socket := WebSocketPeer.new()
 var authorized := false
 var busy := false
+var pending_path := ""
+var games_list: VBoxContainer
+var confirmation: ConfirmationDialog
+var room_details := ""
+var scroll := ScrollContainer.new()
 var retry_at := 0
 var version := -1
 var column := VBoxContainer.new()
@@ -31,7 +38,6 @@ func _ready() -> void:
 		origin = JavaScriptBridge.get_interface("location").origin
 	add_child(request)
 	request.request_completed.connect(_response)
-	var scroll := ScrollContainer.new()
 	add_child(scroll)
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
@@ -48,7 +54,7 @@ func _ready() -> void:
 	status.add_theme_color_override("font_color", GOLD)
 	column.add_child(screen)
 	screen.add_theme_constant_override("separation", 9)
-	_lobby()
+	_logout()
 
 
 func _label(parent: Node, caption: String, size: int = 18, color: Color = CREAM) -> Label:
@@ -70,7 +76,7 @@ func _style(color: Color) -> StyleBoxFlat:
 	return box
 
 
-func _button(caption: String, callback: Callable) -> void:
+func _button(caption: String, callback: Callable, parent: Node = screen) -> void:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = 66
@@ -81,7 +87,7 @@ func _button(caption: String, callback: Callable) -> void:
 	button.add_theme_color_override("font_color", DARK)
 	button.add_theme_color_override("font_hover_color", DARK)
 	button.pressed.connect(callback)
-	screen.add_child(button)
+	parent.add_child(button)
 
 
 func _toggle_calendar(game: Dictionary) -> void:
@@ -123,15 +129,32 @@ func _finish_global_announcement() -> void:
 
 
 func _clear() -> void:
+	if is_instance_valid(confirmation):
+		confirmation.queue_free()
+		confirmation = null
 	for child in screen.get_children():
 		screen.remove_child(child)
 		child.queue_free()
 
 
+func _logout() -> void:
+	token = ""
+	account_name = ""
+	_lobby()
+
+
 func _lobby() -> void:
+	status.text = ""
+	if busy:
+		request.cancel_request()
+		busy = false
 	_clear()
 	room = ""
-	token = ""
+	room_details = ""
+	scroll.scroll_vertical = 0
+	finished = false
+	show_calendar = false
+	show_global_history = false
 	version = -1
 	last_global_announcement = 0
 	pending_global_announcements.clear()
@@ -141,25 +164,141 @@ func _lobby() -> void:
 	socket.close()
 	socket = WebSocketPeer.new()
 	authorized = false
-	_label(screen, "Use your private account token to play.", 18, MINT)
-	credential = LineEdit.new()
-	credential.secret = true
-	credential.placeholder_text = "Account token"
-	credential.custom_minimum_size.y = 50
-	screen.add_child(credential)
+	if account_name.is_empty():
+		_label(screen, "Use your private account token to play.", 18, MINT)
+		credential = LineEdit.new()
+		credential.secret = true
+		credential.placeholder_text = "Account token"
+		credential.custom_minimum_size.y = 50
+		screen.add_child(credential)
+		_button("Log in", _login)
+		return
+	_label(screen, "Signed in as " + account_name, 20, MINT)
 	_button("Create room", _enter.bind(false))
 	invite = LineEdit.new()
 	invite.placeholder_text = "Room code"
 	invite.custom_minimum_size.y = 50
 	screen.add_child(invite)
 	_button("Join or resume room", _enter.bind(true))
+	_button("Log out", _logout)
+	_label(screen, "My Games", 23, GOLD)
+	games_list = VBoxContainer.new()
+	screen.add_child(games_list)
+	_button("Refresh games", _refresh_games)
+	_refresh_games()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and is_node_ready():
+		_refresh_games()
+
+
+func _refresh_games() -> void:
+	if not account_name.is_empty() and room.is_empty() and not busy:
+		_post("/games", {})
+
+
+func _seat_names(names: Array, seats: Array) -> String:
+	var selected := PackedStringArray()
+	for seat in seats:
+		selected.append(names[int(seat)])
+	return ", ".join(selected)
+
+
+func _show_games(games: Array) -> void:
+	for child in games_list.get_children():
+		games_list.remove_child(child)
+		child.queue_free()
+	if games.is_empty():
+		_label(games_list, "Create a room or join with a code to get started.", 16, MINT)
+		return
+	var sections := ["Your turn", "Waiting for others", "Waiting rooms", "Completed", "Abandoned", "Older version"]
+	for section in sections:
+		var heading := false
+		for game in games:
+			var group := "Your turn" if game.YourTurn else "Waiting for others"
+			var detail := str(game.Phase).replace("-", " ").capitalize()
+			match game.Phase:
+				"waiting":
+					group = "Waiting rooms"
+					detail = "%d/4  •  Host %s" % [game.Names.size(), game.Names[0]]
+				"finished":
+					group = "Completed"
+					detail = "Won by " + _seat_names(game.Names, game.Winners)
+				"abandoned":
+					group = "Abandoned"
+					detail = "Ended without a winner"
+				"incompatible":
+					group = "Older version"
+					detail = "Requires the previous server version"
+				_:
+					if not game.YourTurn and game.DecisionMakers:
+						detail += "  •  Waiting for " + _seat_names(game.Names, game.DecisionMakers)
+			if group != section:
+				continue
+			if not heading:
+				_label(games_list, section, 19, MINT)
+				heading = true
+			_label(games_list, ", ".join(game.Names), 16)
+			if group == "Older version":
+				_label(games_list, game.Room + "  •  " + detail, 16)
+			else:
+				_button(detail + "\n" + game.Room, _open_room.bind(game.Room), games_list)
+
+
+func _open_room(id: String) -> void:
+	if busy:
+		return
+	room = id
+	scroll.scroll_vertical = 0
+	_clear()
+	_label(screen, "Connecting…")
+	_connect_room()
+
+
+func _confirm_action(caption: String, message: String, path: String, body: Dictionary) -> void:
+	if busy or is_instance_valid(confirmation):
+		return
+	confirmation = ConfirmationDialog.new()
+	confirmation.title = caption
+	confirmation.ok_button_text = caption
+	confirmation.dialog_text = message
+	confirmation.confirmed.connect(_post.bind(path, body))
+	confirmation.visibility_changed.connect(func():
+		if is_instance_valid(confirmation) and not confirmation.visible:
+			confirmation.queue_free()
+			confirmation = null)
+	add_child(confirmation)
+	confirmation.popup_centered(Vector2i(460, 180))
+
+
+func _vote_controls(game: Dictionary) -> void:
+	var voters: Array = game.Voters
+	var voted := voters.has(game.Players[int(game.Actor)].Name)
+	var path := "/rooms/" + room + "/abandon"
+	if not voters.is_empty():
+		_label(screen, "End without a winner  •  %d/3 votes\n%s" % [voters.size(), ", ".join(voters)], 16, GOLD)
+		_label(screen, "The next game action clears these votes.", 15, MINT)
+	if voted:
+		_button("Withdraw my vote", _post.bind(path, {"Version": version, "Approve": false}))
+	else:
+		_button("Vote to abandon", _confirm_action.bind("Vote to abandon", "Three votes end this game without a winner.\nThe next game action clears all votes.", path, {"Version": version, "Approve": true}))
+
+
+func _login() -> void:
+	if busy:
+		return
+	token = credential.text.strip_edges()
+	if token.is_empty():
+		status.text = "Enter your account token."
+		return
+	_post("/login", {})
 
 
 func _enter(join: bool) -> void:
-	token = credential.text.strip_edges()
 	var code := invite.text.strip_edges()
-	if token.is_empty() or (join and (code.length() != 16 or not code.is_valid_hex_number())):
-		status.text = "Check your token and room code."
+	if join and (code.length() != 16 or not code.is_valid_hex_number()):
+		status.text = "Check your room code."
 		return
 	_post("/rooms/" + code + "/join" if join else "/rooms", {})
 
@@ -176,6 +315,8 @@ func _post(path: String, body: Dictionary) -> void:
 		status.text = "An HTTPS connection is required."
 		return
 	busy = true
+	pending_path = path
+	status.text = "Contacting server…"
 	var headers := ["Content-Type: application/json", "Authorization: Bearer " + token]
 	if request.request(origin + "/api" + path, headers, HTTPClient.METHOD_POST, JSON.stringify(body)) != OK:
 		busy = false
@@ -191,14 +332,19 @@ func _response(result: int, code: int, _headers: PackedStringArray, body: Packed
 	if code != 200:
 		status.text = str(payload) if payload is String else "Request failed."
 		if code == 401:
-			_lobby()
+			_logout()
+			status.text = "Invalid or revoked token."
 		return
 	status.text = ""
-	if room.is_empty():
-		room = payload.room
-		_clear()
-		_label(screen, "Connecting…")
-		_connect_room()
+	if account_name.is_empty():
+		account_name = payload.name
+		_lobby()
+	elif pending_path == "/games":
+		_show_games(payload.Games)
+	elif pending_path.ends_with("/leave") or pending_path.ends_with("/cancel"):
+		_lobby()
+	elif room.is_empty():
+		_open_room(payload.room)
 
 
 func _connect_room() -> void:
@@ -214,39 +360,54 @@ func _process(_delta: float) -> void:
 	if room.is_empty():
 		return
 	socket.poll()
-	match socket.get_ready_state():
-		WebSocketPeer.STATE_OPEN:
-			if not authorized:
-				socket.send_text(JSON.stringify({"Token": token, "Room": room}))
-				authorized = true
-			while socket.get_available_packet_count() > 0:
-				var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
-				if data is Dictionary and data.has("Error"):
-					_lobby()
-					status.text = data.Error
-					return
-				if data is Dictionary:
-					status.text = ""
-					_render(data)
-		WebSocketPeer.STATE_CLOSED:
-			authorized = false
-			if socket.get_close_code() == 1008:
-				status.text = "Account or room unavailable."
+	if finished:
+		return
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN and not authorized:
+		socket.send_text(JSON.stringify({"Token": token, "Room": room}))
+		authorized = true
+	# The server closes the stream immediately after sending the final view.
+	while socket.get_available_packet_count() > 0:
+		var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
+		if data is Dictionary and data.get("Closed", false):
+			_lobby()
+			return
+		if data is Dictionary and data.has("Error"):
+			_lobby()
+			status.text = data.Error
+			return
+		if data is Dictionary:
+			status.text = ""
+			finished = data.get("Phase", "") in ["finished", "abandoned"]
+			if finished:
+				scroll.scroll_vertical = 0
+			_render(data)
+			if finished:
+				return
+	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		authorized = false
+		if socket.get_close_code() == 1008:
+			if socket.get_close_reason() == "Invalid token":
+				_logout()
+				status.text = "Invalid or revoked token."
+			else:
 				_lobby()
-			elif Time.get_ticks_msec() >= retry_at:
-				status.text = "Reconnecting…"
-				_connect_room()
+		elif Time.get_ticks_msec() >= retry_at:
+			status.text = "Reconnecting…"
+			_connect_room()
 
 
 func _render(game: Dictionary) -> void:
 	var revision := int(game.get("Version", -2 - int(game.get("JoinedPlayers", 0))))
-	if revision == version:
+	var details := JSON.stringify([game.get("Names"), game.get("Voters"), game.get("Actor"), game.get("Phase")])
+	if revision == version and details == room_details:
 		return
+	room_details = details
 	version = revision
 	_clear()
 	var code := LineEdit.new()
 	code.text = room
 	code.editable = false
+	code.add_theme_color_override("font_uneditable_color", CREAM)
 	code.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	screen.add_child(code)
 	if game.get("Waiting", false):
@@ -256,7 +417,18 @@ func _render(game: Dictionary) -> void:
 		for seat in int(game.RequiredPlayers):
 			var player_name: String = names[seat] if seat < names.size() else "Waiting for player"
 			_label(screen, "Seat %d  •  %s%s" % [seat + 1, player_name, " (you)" if seat == int(game.Actor) else ""], 16)
-		_button("Leave room", _lobby)
+		_label(screen, "Returning to the lobby keeps your seat.", 16, MINT)
+		_button("Return to lobby", _lobby)
+		if int(game.Actor) == 0:
+			_button("Cancel room", _confirm_action.bind("Cancel room", "Close this waiting room for everyone?", "/rooms/" + room + "/cancel", {}))
+		else:
+			_button("Leave room", _confirm_action.bind("Leave room", "Release your seat in this room?", "/rooms/" + room + "/leave", {}))
+		return
+	if game.Phase == "abandoned":
+		_label(screen, "Game abandoned", 22, GOLD)
+		_label(screen, "Three players voted to end the game without a winner.")
+		_label(screen, ", ".join(game.Names), 18, MINT)
+		_button("Return to lobby", _lobby)
 		return
 	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
 	if int(game.get("GlobalTotal", 0)) > 0:
@@ -269,10 +441,10 @@ func _render(game: Dictionary) -> void:
 		var winners := PackedStringArray()
 		for seat in game.Winners:
 			winners.append(game.Players[int(seat)].Name)
-		title = "Winner   •   " + " & ".join(winners)
+		title = ("Winner" if winners.size() == 1 else "Winners") + "   •   " + " & ".join(winners)
 	_label(screen, title, 21, GOLD)
 	if game.Phase == "finished":
-		_label(screen, "Final standings  •  %d rounds played" % int(game.Round), 18, GOLD)
+		_label(screen, "Final standings  •  Round %d" % int(game.Round), 18, GOLD)
 		var standings: Array = range(game.Players.size())
 		standings.sort_custom(func(a, b):
 			if int(game.TotalReputation[a]) == int(game.TotalReputation[b]):
@@ -281,6 +453,7 @@ func _render(game: Dictionary) -> void:
 		for seat in standings:
 			var player: Dictionary = game.Players[seat]
 			_label(screen, "%s  •  %d total\n%d usable  ·  %d claimable  ·  %d non-usable" % [player.Name, game.TotalReputation[seat], player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)], 18)
+		_button("Return to lobby", _lobby)
 	if int(game.get("GlobalTotal", 0)) > 0:
 		_label(screen, "School calendar  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 17, MINT)
 		if game.get("PrivateGlobalResult", "") != "":
@@ -340,6 +513,8 @@ func _render(game: Dictionary) -> void:
 			_label(screen, "No usable cards", 16, MINT)
 		for card in inspected:
 			_label(screen, "%s × %d" % [card, inspected[card]], 16)
+	if game.Phase != "finished" and game.Voters:
+		_vote_controls(game)
 	if game.Actions:
 		var ability_descriptions := {
 			"the-scholar": "Start with 5 Strength and 15 Intelligence.",
@@ -361,7 +536,11 @@ func _render(game: Dictionary) -> void:
 					_label(screen, ability_descriptions[ability_id], 15, MINT)
 			_button(action.Label, _command.bind(action.ID, version))
 	elif game.Phase != "finished":
-		_label(screen, "Waiting for everyone to finish choosing…" if game.Phase == "setup" else "Waiting for the active player…")
+		var actors := PackedStringArray()
+		if game.DecisionMakers:
+			for seat in game.DecisionMakers:
+				actors.append(game.Players[int(seat)].Name)
+		_label(screen, "Waiting for " + ", ".join(actors) if not actors.is_empty() else "Waiting for the next decision…")
 	var roll: Dictionary = game.get("Roll", {})
 	var candidates: Array = roll.get("Candidates", [])
 	if candidates.size() == 2:
@@ -461,7 +640,10 @@ func _render(game: Dictionary) -> void:
 	var fight = game.get("FightPreview")
 	if fight != null:
 		_label(screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: pay %d and take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.WinCost, fight.LossCost], 16)
-	_button("Return to lobby", _lobby)
+	if game.Phase != "finished":
+		_button("Return to lobby", _lobby)
+		if not game.Voters:
+			_vote_controls(game)
 
 
 func _board(game: Dictionary) -> void:

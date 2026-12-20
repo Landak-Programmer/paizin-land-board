@@ -21,6 +21,14 @@ unzip -jo Godot_v4.7.2-stable_export_templates.tpz 'templates/web*.zip' -d "$tem
 echo "d3ee2f08cef0cf3cf6678a6355a92a8db48ccdd35cbd2e8bfd5f0e8a0b4032a0  $templates/web_nothreads_release.zip" | sha256sum -c -
 ```
 
+## Rooms and saved games
+
+Log in with your private account token. Share only the room code. **My Games** shows all your waiting rooms, pending decisions and results. Choose an entry to open it or use **Refresh games** to update the list. You can play in several rooms. Returning to the lobby, logging out and closing the browser all keep your seats.
+
+Before the fourth distinct account joins, the host can cancel the room and other players can leave to release a seat. Setup starts automatically on the fourth join, even if earlier players are offline. If configuration is incomplete, check the board, player choices and card provisioning below. Correct the configuration and retry. A failed start keeps the first three seats.
+
+During setup or play, **Vote to abandon** at the bottom of the game allows three participants to end the game without a winner. You can withdraw your vote until the third approval. Each accepted game action clears all votes. Votes and pending decisions survive restarts. There is no inactivity timeout. Completed games keep private final views and abandoned games keep a participant summary indefinitely. Cancelled waiting rooms leave no history.
+
 ## Development and build
 
 ```sh
@@ -70,7 +78,7 @@ Before using an existing database with this release, finish active rooms on the 
 
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
-For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play until Habis Sekolah. Reload and resume with the same token and room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
+For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, log in with the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play until Habis Sekolah. There is no turn timeout. Returning to the lobby or disconnecting keeps the seat reserved. After a reload, log in again and resume with the room code. When the game ends, the server removes the live room and snapshot. Each player can reopen their read-only final view with the same room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
 
 Revoke with `docker compose exec game /paizin revoke Ada`. Issue a replacement with `docker compose exec game /paizin rotate Ada`. There is no public signup or guest access.
 

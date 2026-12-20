@@ -2,11 +2,14 @@ package server_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +80,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	ts := httptest.NewTLSServer(handler)
 	defer func() { ts.Close(); db.Close() }()
 	post := func(token, path, body string) (int, string) {
-		req, err := http.NewRequest("POST", ts.URL+"/api/rooms"+path, strings.NewReader(body))
+		req, err := http.NewRequest("POST", ts.URL+"/api"+path, strings.NewReader(body))
 		if err != nil {
 			t.Error(err)
 			return 0, ""
@@ -90,11 +93,14 @@ func testPrivateSession(t *testing.T, withCard bool) {
 			return 0, ""
 		}
 		defer resp.Body.Close()
-		var result struct{ Room string }
+		var result struct{ Room, Name string }
 		if resp.StatusCode == 200 {
 			if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 				t.Error(err)
 			}
+		}
+		if path == "/login" {
+			return resp.StatusCode, result.Name
 		}
 		return resp.StatusCode, result.Room
 	}
@@ -104,12 +110,16 @@ func testPrivateSession(t *testing.T, withCard bool) {
 			t.Fatalf("%s status %d, want %d", path, got, want)
 		}
 	}
-	expect("wrong", "", "", 401)
-	status, id := post(a, "", "")
+	expect("wrong", "/login", "", 401)
+	if status, name := post(a, "/login", "{}"); status != 200 || name != "Ada" {
+		t.Fatal("login", status, name)
+	}
+	expect("wrong", "/rooms", "", 401)
+	status, id := post(a, "/rooms", "")
 	if status != 200 || id == "" {
 		t.Fatal("create")
 	}
-	join, cmd := "/"+id+"/join", "/"+id+"/commands"
+	join, cmd := "/rooms/"+id+"/join", "/rooms/"+id+"/commands"
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	watch := func(token string) *websocket.Conn {
@@ -298,7 +308,27 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, v.Version, action), 200)
 		v = readAt(v.Version + 1)
 	}
-	socket.CloseNow()
+	if _, _, err := socket.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Fatal("final stream did not close", err)
+	}
+	if _, err := db.Room(id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("live game was not removed", err)
+	}
+	expect(fresh, cmd, roll, 403)
+	expect(outsider, join, "", 403)
+	other = watch(outsider)
+	if _, _, err := other.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatal("unauthorized result", err)
+	}
+	for seat, token := range []string{fresh, b, c, d} {
+		expect(token, join, "", 200)
+		socket = watch(token)
+		result := read()
+		if result.Phase != "finished" || result.Actor != seat || !slices.Equal(result.Winners, v.Winners) || !slices.Equal(result.TotalReputation, v.TotalReputation) {
+			t.Fatal("wrong final view", seat, result)
+		}
+		socket.CloseNow()
+	}
 	if len(v.Inventory) != 0 {
 		t.Fatal("finished game retained inventory", v.Inventory)
 	}
