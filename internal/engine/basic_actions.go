@@ -127,9 +127,13 @@ func (s State) basicActions(actor int) []Action {
 			}
 		}
 		if s.Inventory[actor]["action-peta-sekolah"] > 0 {
-			actions = append(actions, Action{"basic:peta-sekolah", "Use Peta Sekolah to roll anticlockwise"})
+			label := "Use Peta Sekolah to roll anticlockwise"
+			if s.hasGlobalEffect("reverse-movement") {
+				label = "Use Peta Sekolah to roll clockwise"
+			}
+			actions = append(actions, Action{"basic:peta-sekolah", label})
 		}
-		if s.Inventory[actor]["action-langkah-terancang"] > 0 {
+		if s.Inventory[actor]["action-langkah-terancang"] > 0 && (actor >= len(s.PendingSingleDie) || !s.PendingSingleDie[actor]) {
 			actions = append(actions, Action{"basic:langkah-terancang", "Use Langkah Terancang to roll one die"})
 		}
 		if s.Inventory[actor]["action-slow-and-steady"] > 0 {
@@ -198,7 +202,7 @@ func (s State) basicActions(actor int) []Action {
 	p := s.Players[actor]
 	pos, owner := p.Position, s.Owners[p.Position]
 	var actions []Action
-	if owner >= 0 && owner != actor && s.Inventory[actor]["action-surat-kebenaran"] > 0 {
+	if owner >= 0 && owner != actor && s.visitCost(pos) > 0 && s.Inventory[actor]["action-surat-kebenaran"] > 0 {
 		actions = append(actions, Action{"basic:surat-kebenaran", "Use Surat Kebenaran to leave without paying"})
 	}
 	if !s.canConquer(actor, pos) {
@@ -486,5 +490,8 @@ func (s *State) settleFight(pending PendingFight, roll, lossCost int) {
 }
 
 func (s State) locationProtected(pos int) bool {
+	if s.hasGlobalEffect("takeover-protection") && pos >= 0 && pos < len(s.Owners) && s.Owners[pos] >= 0 {
+		return true
+	}
 	return pos >= 0 && pos < len(s.ProtectedLocations) && s.ProtectedLocations[pos] >= 0 && s.ProtectedLocations[pos] == s.Owners[pos]
 }

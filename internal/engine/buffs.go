@@ -13,14 +13,20 @@ const (
 
 func (s State) conquestCost(actor, pos int) int {
 	space := s.Locations[pos]
-	if s.Players[actor].Hearts["roze"] < 3 {
-		return space.Price
+	cost := space.Price
+	if s.Players[actor].Hearts["roze"] >= 3 {
+		rate := 80
+		if space.Kind == "academic" {
+			rate = 70
+		}
+		cost = percentCost(cost, rate)
 	}
-	rate := 80
-	if space.Kind == "academic" {
-		rate = 70
+	for _, effect := range s.GlobalEffects {
+		if effect.Type == "conquest-discount" {
+			cost = percentCost(cost, 100-effect.Amount)
+		}
 	}
-	return percentCost(space.Price, rate)
+	return cost
 }
 
 func percentCost(price, rate int) int {

@@ -3,16 +3,94 @@
 ## Turn rules
 
 - Four players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
-- In **roll**, throw two six-sided dice and accumulate their total. Natural doubles grant another throw before moving. Move clockwise by the accumulated distance and draw from the eligible session catalog once at the final location. Intermediate spaces have no card or property interaction. Eligible types have weight 1 divided by one plus their game-wide draw count. Global cards follow their configured order once per game. An ineligible next global card waits until eligible. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
+- In **roll**, throw two six-sided dice and accumulate their total. Natural doubles grant another throw before moving. Move clockwise by the accumulated distance and draw from the eligible session catalog once at the final location. Intermediate spaces have no card or property interaction. Eligible types have weight 64 for Action, 49 for Heroine and 25 for Global, each divided by one plus its game-wide draw count. The Global calendar uses scheduled events at fixed Global draw numbers and random events selected without replacement within their assigned intervals. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
 - Three consecutive natural doubles cancel accumulated movement and send the player directly to Bilik Disiplin. Skip movement and Gate rewards, the card, property interaction and romantic actions. Previously earned Honey rewards and end-of-turn Roze income still apply. The player rolls normally from Bilik Disiplin on their next turn. If a custom board omits Bilik Disiplin, stay in place.
-- An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction.
-- In **end**, the active player acknowledges the consequences. The last seat ends the round. After 25 equal rounds, score the game. Highest combined usable, claimable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
+- An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction. A Global relocation skips the interaction even if the active player returns to the same position.
+- In **end**, the active player acknowledges the consequences. The last seat ends the round. Habis Sekolah ends the game immediately when Global event 25 is drawn, even if the round is incomplete. Highest combined usable, claimable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
+
+## Global school calendar
+
+Each match draws 25 Global events. Nine scheduled events occur at the stated Global draw numbers. Sixteen other events are selected without replacement from the eligible random pools. Habis Sekolah ends play immediately before any remaining property interaction or end-of-turn income. Players may have taken unequal numbers of turns.
+
+Competitions randomly select one represented house or class unless the event specifies the highest average permanent stat. All group members receive the stated reward. Ties are resolved randomly. Players may change house or class before rolling.
+
+Global relocation does not trigger another landing, movement rewards, Gate rewards, or a property interaction. Cuti Pertengahan Tahun explicitly awards 200 reputation. Global events bypass Basic Action card protections. Transferred usable cards are selected by physical copy and exchanged simultaneously. Names are visible to the sender and recipient.
+
+Temporary effects coexist and expire immediately before the specified scheduled event. Global discounts apply after Roze's discount and before personal Action discounts, rounding up at each percentage step. Hari Kantin multiplies the ordinary visit payment after the block bonus. Banjir Kilat suspends the chosen locations' visit payments. Jalan Ditutup reverses ordinary movement, while Peta Sekolah toggles it again.
+
+Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine at Heart 0 through 5. Final examination romance benefits retain stat, item, relationship and normal activation-phase requirements. The usual location requirement for romantic actions is lifted until Habis Sekolah.
+
+### Scheduled events
+
+| Global draw | Event | Effect |
+|---:|---|---|
+| 1 | Perhimpunan Pertama | Everyone receives a random usable Action card. |
+| 4 | Larian Jalan Raya | A random house gains 150 reputation and 1 Strength per member. |
+| 7 | Hari Sukan Tahunan | The house with the highest average Strength gains 200 reputation and an Energy Drink per member. |
+| 10 | Peperiksaan Pertengahan Tahun | Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive two Buku Nota. |
+| 13 | Cuti Pertengahan Tahun | Everyone moves to Gate and gains 200 reputation. |
+| 16 | Hari Kantin | Property visit payments double until the final examination. |
+| 21 | Peperiksaan Akhir Tahun | Intelligence 20 or higher gains 250 reputation, 15–19 gains 100. The best class gains 150 and Kad Kebal. Eligible players receive missing romantic cards and may use romantic actions anywhere until school ends. |
+| 24 | Majlis Perpisahan | Gain non-usable reputation for each heroine friendship. |
+| 25 | Habis Sekolah | School ends immediately and final standings are calculated. |
+
+### Random events
+
+| Event | Global draw range | Effect |
+|---|---|---|
+| Pendaftaran Kelab | 2–3 | Each player randomly gains 2 Strength or 2 Intelligence. |
+| Pembahagian Alat Tulis | 2–3 | Everyone receives two Pensil and one Buku Nota. |
+| Gotong-Royong Perdana | 2–3 | Everyone gains 1 Strength and 50 reputation. |
+| Sesat Cari Kelas | 2–3 | Everyone moves to a random academic location. |
+| Pemeriksaan Uniform | 2–3 | Everyone receives Nama Baik. |
+| Pertandingan Kelas Terbersih | 2–3 | A random class receives Kabel Kuat and Sijil Penyertaan per member. |
+| Latihan Rumah Sukan | 5–6 | Everyone gains 2 Strength. |
+| Pertandingan Tarik Tali | 5–6 | A random house receives Energy Drink and Senior Backup per member. |
+| Kecederaan Semasa Latihan | 5–6 | Each player uses one die on their next ordinary roll. |
+| Kejohanan Bola Keranjang | 5–6 | A random house receives three Bola per member. |
+| Semangat Kesukanan | 5–6 | Attackers gain 5 power until Hari Sukan Tahunan. |
+| Perbarisan Rumah Sukan | 5–6 | A random house receives Kasut Sukan and Double Ticket per member. |
+| Kelas Tambahan | 8–9 | Everyone gains 2 Intelligence. |
+| Soalan Bocor | 8–9 | A random class gains 1 Intelligence and Nota Bocor per member. |
+| Study Group | 8–9 | Gain 1 Intelligence per classmate, up to 2. |
+| Cikgu Tak Masuk Kelas | 8–9 | Everyone receives Langkah Terancang. |
+| Lawatan Perpustakaan | 8–9 | Everyone moves to Library and gains 1 Intelligence. |
+| Pertandingan Debat | 8–9 | A random class receives two random usable Action cards per member. |
+| Spot Check | 11–12 | Everyone loses one random usable Action card if they have one. |
+| Jualan Buku Terpakai | 11–12 | Gain 40 reputation per Buku Nota, up to 120. Keep the books. |
+| Pertukaran Hadiah | 11–12 | Everyone passes one random usable Action card clockwise. |
+| Kem Motivasi | 11–12 | Everyone gains 1 Strength and 1 Intelligence. |
+| Pemeriksaan Asrama | 11–12 | Everyone receives Surat Doktor. |
+| Program Mentor Mentee | 11–12 | Advance one random eligible friendship by one heart, up to Heart 3. |
+| Blackout Asrama | 14–15 | Players randomly exchange board positions. |
+| Sambutan Hari Guru | 14–15 | Owned locations are protected from takeover until Hari Kantin. |
+| Pergaduhan Besar | 14–15 | Everyone moves to Bilik Disiplin. |
+| Surat Cinta Tersebar | 14–15 | Eligible players receive a Date Invitation if they do not hold one. |
+| Hari Tanpa Kerja Rumah | 14–15 | Everyone receives Second Chance. |
+| Pertandingan Menghias Kelas | 14–15 | A random class receives a random passive Action card per member. |
+| Jualan Murah | 17–20 | Unowned locations cost 30% less until the final examination. |
+| Pertandingan Memasak | 17–20 | A random class receives three Nasi Goreng per member. |
+| Cabutan Bertuah | 17–20 | Each player randomly receives a passive, two usable cards, or 200 reputation. |
+| Pengunjung VIP | 17–20 | Gain 30 reputation per owned location, up to 300. |
+| Banjir Kilat | 17–20 | Three random locations collect no visit payments until the final examination. |
+| Jalan Ditutup | 17–20 | Movement is anticlockwise until the final examination. |
+| Rompakan Locker | 17–20 | Everyone passes one random usable Action card anticlockwise. |
+| Pertandingan Kawad Kaki | 17–20 | A random house receives Geng Dorm and Kunci Pendua per member. |
+| Karnival Sains | 17–20 | A random class gains 2 Intelligence and one Buku Nota per member. |
+| Sambutan Hari Kemerdekaan | 17–20 | A random class receives two random usable Action cards per member. |
+| Minggu Ulang Kaji | 17–20 | Everyone gains 1 Intelligence and one Pensil. |
+| Pemulangan Buku Teks | 22–23 | Gain 50 reputation per Buku Nota, up to 200. Keep the books. |
+| Kenangan Bersama | 22–23 | Receive one required item per heroine at Heart 3 or higher. |
+| Anugerah Pelajar Harapan | 22–23 | The lowest-scoring players receive two random usable cards and 150 reputation. |
+| Jualan Akhir Tahun | 22–23 | Unowned locations cost 50% less until Majlis Perpisahan. |
+| Pengakuan Terakhir | 22–23 | Eligible players receive a Confession card if they do not hold one. |
+| Sesi Bergambar | 22–23 | Advance one random eligible friendship by one heart, up to Heart 3. |
 
 ## Location rules
 
 An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s claimable reputation until the loss is covered or no claimable locations remain. The recipient receives the full payment. Fighting requires usable reputation of at least 50% of the location price, rounded up. A fight win transfers ownership and pays that amount to the previous owner. A loss pays the owner 20% of the price, rounded up, triggering reconciliation if unpaid. On a fight win, the location’s existing claimable surrender value transfers to the new owner. Previously acquired free locations have no claimable value. Conquest prerequisites also apply to fighting. Each location’s price comes from the location catalog.
 
-Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires ownership of Rumah Paizin; Bilik Saka requires ownership of Kolam Kura-kura. Blok C requires two distinct heroines at Heart 2 or higher. Ordinary landings on Bilik Disiplin have no additional penalty.
+Each nonzero movement action awards 20 usable reputation, including movement from card effects. Gate awards 200 usable reputation whenever a player passes or lands on it, including movement from card effects. Global relocation has the separate rules above. Gate, DM, Grand Stand and Bilik Disiplin cannot be conquered. Bilik Paizin requires ownership of Rumah Paizin; Bilik Saka requires ownership of Kolam Kura-kura. Blok C requires two distinct heroines at Heart 2 or higher. Ordinary landings on Bilik Disiplin have no additional penalty.
 
 In a fight, each player's power is Strength plus Intelligence, with Intelligence doubled at academic locations and Strength doubled at sports locations. Neutral locations use both stats unchanged. Special locations cannot be fought over. The attacker wins on a roll of 1–100 at or below the chance, which is 45 plus twice the difference between attacker and defender power, limited to 15–85 percent.
 
@@ -21,7 +99,7 @@ When the same player owns Blok A, B, C, and D, visit payments and fight-loss pay
 
 ## Shared resolution conventions
 
-1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select self or all in seat order, filtering recipients by card requirements. Freeze decision targets until the choice. A heroine ID supplies context only.
+1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select recipients in seat order, filtering by card requirements. Global competitions use the group rules above. Freeze decision targets until the choice. A heroine ID supplies context only.
 2. Resolve each target's effects in list order before the next target. Later effects see earlier changes.
 3. Usable reputation is spent first for losses and payments. A location’s claimable reputation counts toward its owner’s final score and transfers with ownership. Surrendering the location releases that reputation; other reputation is not claimable. Non-usable reputation cannot be spent or claimed. If all claimable locations are exhausted, the usable balance may be negative and reduces the final score. Requirements still gate optional actions.
 4. Landing events and their choices are the card triggers. The scheduled heroine effects below are resolved inside the turn.

@@ -87,6 +87,8 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 		reply(w, 403, "Room unavailable")
 	case errors.Is(err, store.ErrEmptyPlayerChoices):
 		reply(w, 409, err.Error())
+	case errors.Is(err, engine.ErrGlobalCatalog):
+		reply(w, 409, err.Error())
 	case errors.Is(err, errOldGame):
 		reply(w, 409, errOldGame.Error())
 	case errors.Is(err, engine.ErrInvalid), errors.Is(err, store.ErrConflict):
@@ -132,20 +134,32 @@ func (s *service) join(id string, u store.User) error {
 			return fmt.Errorf("card %s: %w", row.ID, err)
 		}
 		if !supportedCard(card, row.Definition) || ((card.ActionMode == "passive" || card.ActionMode == "usable") && !engine.SupportedBasicCard(row.ID, card.ActionMode)) {
+			if row.Type == "global" && card.GlobalType != "" {
+				return fmt.Errorf("%w: unsupported card %s", engine.ErrGlobalCatalog, row.ID)
+			}
 			log.Printf("skipping unsupported card %s", row.ID)
 			continue
 		}
 		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
 			return fmt.Errorf("unknown card type %s", row.Type)
 		}
-		if card.Category != row.Type || card.Title == "" || (card.Target != "self" && card.Target != "all") || (row.Type == "global" && card.Target != "all") || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
+		globalTarget := card.Target == "all" || (card.GlobalType != "" && (card.Target == "board" || card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class" || card.Target == "lowest-score"))
+		if card.Category != row.Type || card.Title == "" || (row.Type == "global" && !globalTarget) || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
+			if row.Type == "global" && card.GlobalType != "" {
+				return fmt.Errorf("%w: invalid card %s", engine.ErrGlobalCatalog, row.ID)
+			}
 			return fmt.Errorf("invalid card %s", row.ID)
 		}
 		if row.Type == "global" {
-			if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
-				return fmt.Errorf("invalid global order on card %s", row.ID)
+			if card.GlobalType != "random" {
+				if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
+					if card.GlobalType != "" {
+						return fmt.Errorf("%w: invalid order on %s", engine.ErrGlobalCatalog, row.ID)
+					}
+					return fmt.Errorf("invalid global order on card %s", row.ID)
+				}
+				globalOrders[card.GlobalOrder] = true
 			}
-			globalOrders[card.GlobalOrder] = true
 		}
 		if row.Type == "heroine" {
 			if card.DrawWeight < 0 || uint64(card.DrawWeight) > 1<<32 {
@@ -224,6 +238,10 @@ func supportedCard(card engine.Event, definition string) bool {
 	valid := func(effects []engine.Effect) bool {
 		for _, effect := range effects {
 			switch effect.Type {
+			case "visit-payment-multiplier", "conquest-discount", "attack-power", "takeover-protection", "reverse-movement", "romance-location-exemption", "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-flood", "global-final-exam":
+				if card.Category != "global" || card.GlobalType == "" || card.Target != "board" {
+					return false
+				}
 			case "reputation", "move", "strength", "intelligence":
 			case "reputation-percent":
 				if (effect.Amount != 20 && effect.Amount != -20) || effect.Cap <= 0 {
@@ -231,6 +249,30 @@ func supportedCard(card engine.Event, definition string) bool {
 				}
 			case "inventory":
 				if strings.TrimSpace(effect.Item) == "" || effect.Amount == 0 || effect.Item == engine.DateInvitation || effect.Item == engine.Confession {
+					return false
+				}
+			case "global-random-card":
+				if card.Category != "global" || card.GlobalType == "" || (effect.Item != "usable" && effect.Item != "passive") || effect.Amount < 1 || effect.Amount > 2 {
+					return false
+				}
+			case "global-relocate":
+				if card.Category != "global" || card.GlobalType == "" || (effect.Item != "academic" && effect.Item != "gate" && effect.Item != "library" && effect.Item != "bilik-disiplin") {
+					return false
+				}
+			case "global-random-stat":
+				if card.Category != "global" || card.GlobalType == "" || effect.Amount != 2 {
+					return false
+				}
+			case "global-friendship", "global-farewell", "global-study-group", "global-exam-mid", "global-exam-final", "global-raffle", "global-relationship-items":
+				if card.Category != "global" || card.GlobalType == "" {
+					return false
+				}
+			case "global-romantic-card":
+				if card.Category != "global" || card.GlobalType == "" || (effect.Item != engine.DateInvitation && effect.Item != engine.Confession) {
+					return false
+				}
+			case "global-book-reward", "global-property-reward":
+				if card.Category != "global" || card.GlobalType == "" || effect.Amount <= 0 || effect.Cap <= 0 {
 					return false
 				}
 			default:

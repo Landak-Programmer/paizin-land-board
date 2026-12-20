@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"sort"
 )
 
 // Mulberry32 uses one serializable cursor.
@@ -59,6 +60,172 @@ func (s *State) apply(i int, effects []Effect) error {
 				return errors.New("inventory count overflow")
 			} else {
 				s.Inventory[i][e.Item] = count + e.Amount
+			}
+		case "global-random-card":
+			var candidates []string
+			for id, card := range s.Catalog {
+				if card.Category == "action" && card.ActionMode == e.Item && SupportedBasicCard(id, e.Item) {
+					candidates = append(candidates, id)
+				}
+			}
+			sort.Strings(candidates)
+			if len(candidates) == 0 {
+				return fmt.Errorf("no %s action cards", e.Item)
+			}
+			for n := 0; n < e.Amount; n++ {
+				id := s.weightedBasic(candidates)
+				if err := s.apply(i, []Effect{{Type: "inventory", Item: id, Amount: 1}}); err != nil {
+					return err
+				}
+				if i < len(s.GlobalPrivateResults) {
+					s.GlobalPrivateResults[i] += " Received " + s.Catalog[id].Title
+				}
+				if e.Item == "passive" {
+					log("received %s", s.Catalog[id].Title)
+				} else {
+					log("received an Action card")
+				}
+			}
+		case "global-relocate":
+			var destinations []int
+			for n, location := range s.Locations {
+				if location.ID == e.Item || (e.Item == "academic" && location.Kind == "academic") {
+					destinations = append(destinations, n)
+				}
+			}
+			if len(destinations) == 0 {
+				return fmt.Errorf("missing destination %s", e.Item)
+			}
+			p.Position = destinations[s.draw(len(destinations))]
+			if i == s.Active {
+				s.LandingPosition = -1
+			}
+			log("moved to %s", s.Locations[p.Position].Name)
+		case "global-random-stat":
+			stat := "strength"
+			if s.draw(2) == 1 {
+				stat = "intelligence"
+			}
+			if err := s.apply(i, []Effect{{Type: stat, Amount: e.Amount}}); err != nil {
+				return err
+			}
+		case "global-friendship":
+			configs := s.configs()
+			var ids []string
+			for id, config := range configs {
+				stage := p.Hearts[id] + 1
+				if stage <= 3 && s.reason(i, id, config, stage) == "" {
+					ids = append(ids, id)
+				}
+			}
+			sort.Strings(ids)
+			if len(ids) > 0 {
+				id := ids[s.draw(len(ids))]
+				config := configs[id]
+				s.encounter(i, Event{Heroine: id, HeroineConfig: &config})
+			}
+		case "global-farewell":
+			awards := [...]int{0, 10, 25, 50, 75, 100}
+			total := 0
+			for _, hearts := range p.Hearts {
+				if hearts > 0 && hearts < len(awards) {
+					total += awards[hearts]
+				}
+			}
+			p.NonUsableReputation += total
+			log("gained %d non-usable reputation from farewell", total)
+		case "global-romantic-card":
+			card := Event{RomanticCard: e.Item, Title: e.Item}
+			if s.cardEligible(i, card) {
+				if err := s.apply(i, []Effect{{Type: "inventory", Item: e.Item, Amount: 1}}); err != nil {
+					return err
+				}
+				if i < len(s.GlobalPrivateResults) {
+					s.GlobalPrivateResults[i] += " Received " + e.Item
+				}
+			}
+		case "global-book-reward":
+			if i < len(s.Inventory) {
+				amount := min(e.Cap, e.Amount*s.Inventory[i]["buku-nota"])
+				p.Reputation += amount
+				log("gained %d reputation", amount)
+			}
+		case "global-property-reward":
+			count := 0
+			for _, owner := range s.Owners {
+				if owner == i {
+					count++
+				}
+			}
+			amount := min(e.Cap, e.Amount*count)
+			p.Reputation += amount
+			log("gained %d reputation", amount)
+		case "global-study-group":
+			count := 0
+			for other, player := range s.Players {
+				if other != i && player.Class == p.Class {
+					count++
+				}
+			}
+			amount := min(2, count)
+			p.Intelligent += amount
+			log("gained %d Intelligence", amount)
+		case "global-exam-mid":
+			switch {
+			case p.Intelligent >= 18:
+				p.Reputation += 200
+				log("gained 200 reputation and received an Action card")
+				if err := s.apply(i, []Effect{{Type: "inventory", Item: "action-nota-bocor", Amount: 1}}); err != nil {
+					return err
+				}
+				if i < len(s.GlobalPrivateResults) {
+					s.GlobalPrivateResults[i] += " Received Nota Bocor"
+				}
+			case p.Intelligent >= 15:
+				p.Reputation += 100
+				log("gained 100 reputation")
+			default:
+				if err := s.apply(i, []Effect{{Type: "inventory", Item: "buku-nota", Amount: 2}}); err != nil {
+					return err
+				}
+				log("received two Buku Nota")
+			}
+		case "global-exam-final":
+			if p.Intelligent >= 20 {
+				p.Reputation += 250
+				log("gained 250 reputation")
+			} else if p.Intelligent >= 15 {
+				p.Reputation += 100
+				log("gained 100 reputation")
+			}
+		case "global-raffle":
+			switch s.draw(3) {
+			case 0:
+				if err := s.apply(i, []Effect{{Type: "global-random-card", Item: "passive", Amount: 1}}); err != nil {
+					return err
+				}
+			case 1:
+				if err := s.apply(i, []Effect{{Type: "global-random-card", Item: "usable", Amount: 2}}); err != nil {
+					return err
+				}
+			case 2:
+				p.Reputation += 200
+				log("gained 200 reputation")
+			}
+		case "global-relationship-items":
+			configs := s.configs()
+			ids := make([]string, 0, len(configs))
+			for id := range configs {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				if p.Hearts[id] >= 3 && configs[id].Heart4Item != "" {
+					if err := s.apply(i, []Effect{{Type: "inventory", Item: configs[id].Heart4Item, Amount: 1}}); err != nil {
+						return err
+					}
+					log("received one %s", configs[id].Heart4Item)
+				}
 			}
 		case "move":
 			n := len(s.Locations)

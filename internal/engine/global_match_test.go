@@ -1,0 +1,159 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"paizin.land/board/internal/engine"
+	"paizin.land/board/internal/store"
+)
+
+func TestGlobalMatches(t *testing.T) {
+	rules := engine.Rules{Rounds: 25, StartingReputation: 5, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
+	for _, choice := range store.DefaultPlayerChoices() {
+		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
+	}
+	for _, loc := range store.DefaultLocations() {
+		rules.Board = append(rules.Board, engine.Space{ID: loc.ID, Name: loc.Name, Kind: loc.Kind, Price: loc.Price})
+	}
+	rows := append(append(store.DefaultGlobalCards(), store.DefaultActionCards()...), store.DefaultHeroineCards()...)
+	for _, row := range rows {
+		var event engine.Event
+		if err := json.Unmarshal([]byte(row.Definition), &event); err != nil {
+			t.Fatal(err)
+		}
+		rules.Cards[row.ID] = event
+	}
+	games := 10
+	if v := os.Getenv("GLOBAL_SIMULATIONS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			games = n
+		}
+	}
+	var turns, actionDraws, heroineDraws, strength, intelligence, owned, hearts3, hearts4, hearts5 int
+	var wins [4]int
+	var scores [4]int
+	for seed := 0; seed < games; seed++ {
+		state, err := engine.New(rules, []string{"A", "B", "C", "D"}, uint32(seed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for actor := 0; actor < 4; actor++ {
+			for _, cmd := range []string{"select:ability:ability", fmt.Sprintf("select:house:%s", []string{"pahlawan", "panglima", "pendekar", "pewira"}[actor]), fmt.Sprintf("select:class:%s", []string{"budi", "usaha", "jaya", "maju"}[actor])} {
+				state, err = engine.Execute(state, actor, state.Version, cmd)
+				if err != nil {
+					t.Fatalf("setup %d %s: %v", actor, cmd, err)
+				}
+			}
+		}
+		random := rand.New(rand.NewSource(int64(seed)))
+		lastTurn, changes := -1, 0
+		for step := 0; state.Phase != "finished"; step++ {
+			if step > 4000 {
+				t.Fatalf("seed %d stalled at %s", seed, state.Phase)
+			}
+			actor := state.Active
+			if state.Reconciliation != nil {
+				actor = state.Reconciliation.Player
+			}
+			var actions []engine.Action
+			turn := state.Round*4 + state.Active
+			if turn != lastTurn {
+				lastTurn, changes = turn, 0
+			}
+			for _, action := range state.View(actor).Actions {
+				if state.Phase != "roll" || !strings.HasPrefix(action.ID, "select:") || (seed%6 == 5 && changes == 0) {
+					actions = append(actions, action)
+				}
+			}
+			if len(actions) == 0 {
+				t.Fatalf("seed %d no actions at %s", seed, state.Phase)
+			}
+			action := actions[random.Intn(len(actions))].ID
+			var preferred []string
+			switch seed % 6 {
+			case 1:
+				preferred = []string{"conquer", "fight"}
+			case 2:
+				preferred = []string{"basic:energy-drink", "basic:senior-backup"}
+			case 3:
+				preferred = []string{"basic:nota-bocor"}
+			case 4:
+				preferred = []string{"romance:"}
+			case 5:
+				if changes == 0 {
+					preferred = []string{"select:"}
+				}
+			}
+			for _, prefix := range preferred {
+				found := false
+				for _, candidate := range actions {
+					if candidate.ID == prefix || (strings.HasSuffix(prefix, ":") && strings.HasPrefix(candidate.ID, prefix)) {
+						action = candidate.ID
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+			}
+			if strings.HasPrefix(action, "select:") {
+				changes++
+			}
+			phase := state.Phase
+			state, err = engine.Execute(state, actor, state.Version, action)
+			if err != nil {
+				t.Fatalf("seed %d phase %s action %s: %v", seed, phase, action, err)
+			}
+			if step%20 == 0 {
+				data, err := json.Marshal(state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(data, &state); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if len(state.GlobalHistory) != 25 || state.GlobalHistory[24] != "global-habis-sekolah" || len(state.Winners) == 0 {
+			t.Fatalf("seed %d did not finish via calendar", seed)
+		}
+		turns += (state.Round-1)*4 + state.Active + 1
+		actionDraws += state.DrawCounts["action"]
+		heroineDraws += state.DrawCounts["heroine"]
+		for _, winner := range state.Winners {
+			wins[winner]++
+		}
+		finalView := state.View(0)
+		for seat, score := range finalView.TotalReputation {
+			scores[seat] += score
+		}
+		for _, owner := range state.Owners {
+			if owner >= 0 {
+				owned++
+			}
+		}
+		for _, player := range state.Players {
+			strength += player.Strength
+			intelligence += player.Intelligent
+			for _, heart := range player.Hearts {
+				if heart >= 3 {
+					hearts3++
+				}
+				if heart >= 4 {
+					hearts4++
+				}
+				if heart >= 5 {
+					hearts5++
+				}
+			}
+		}
+	}
+	t.Logf("%d games, mean %.1f turns, %.1f Action draws, %.1f Heroine draws, %.1f properties, Strength %.1f, Intelligence %.1f, hearts 3/4/5 %d/%d/%d, winners by seat %v, aggregate scores by seat %v", games, float64(turns)/float64(games), float64(actionDraws)/float64(games), float64(heroineDraws)/float64(games), float64(owned)/float64(games), float64(strength)/float64(games*4), float64(intelligence)/float64(games*4), hearts3, hearts4, hearts5, wins, scores)
+}

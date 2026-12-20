@@ -40,12 +40,25 @@ type InventoryInspection struct {
 	Cards          map[string]int
 }
 
+type GlobalEventResult struct {
+	Number             int
+	Title, Description string
+	PrivateDetail      string
+	Details            []string
+}
+
 type State struct {
 	Locations                                    []Space
 	PlayerChoices                                []PlayerChoice
 	LandingPosition                              int
 	Catalog                                      map[string]Event
 	DrawCounts                                   map[string]int
+	GlobalHistory                                []string
+	GlobalEvents                                 []GlobalEventResult
+	GlobalEffects                                []Effect
+	GlobalPrivateResults                         []string
+	GlobalPrivateHistory                         [][]string
+	PendingSingleDie                             []bool
 	Seed                                         uint32
 	Version, Active, Round, Rounds, RulesVersion int
 	Roll                                         MovementRoll
@@ -76,6 +89,7 @@ type State struct {
 type Action struct{ ID, Label string }
 
 var ErrInvalid = errors.New("stale or unavailable command")
+var ErrGlobalCatalog = errors.New("invalid Global calendar")
 
 func New(r Rules, names []string, seed uint32) (State, error) {
 	if len(names) != PlayerCount || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
@@ -83,6 +97,120 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 	}
 	if err := validateHeroineCatalog(r.Cards); err != nil {
 		return State{}, err
+	}
+	if err := validateGlobalCalendar(r.Cards); err != nil {
+		return State{}, fmt.Errorf("%w: %v", ErrGlobalCatalog, err)
+	}
+	if r.RequireGlobalCalendar {
+		found := false
+		for _, card := range r.Cards {
+			if card.Category == "global" && card.GlobalType != "" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return State{}, fmt.Errorf("%w: calendar is required", ErrGlobalCatalog)
+		}
+	}
+	for id, card := range r.Cards {
+		if card.Category != "global" || card.GlobalType == "" {
+			continue
+		}
+		for _, effect := range card.Effects {
+			if effect.Type == "global-friendship" || effect.Type == "global-relationship-items" || effect.Type == "global-romantic-card" || effect.Type == "global-final-exam" {
+				found := false
+				for _, candidate := range r.Cards {
+					if candidate.Category == "heroine" && candidate.HeroineConfig != nil {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return State{}, fmt.Errorf("%w: card %s requires configured heroines", ErrGlobalCatalog, id)
+				}
+			}
+			if effect.Type == "global-romantic-card" || effect.Type == "global-final-exam" {
+				required := []string{effect.Item}
+				if effect.Type == "global-final-exam" {
+					required = []string{DateInvitation, Confession}
+				}
+				for _, item := range required {
+					found := false
+					for _, candidate := range r.Cards {
+						if candidate.Category == "action" && candidate.RomanticCard == item {
+							found = true
+							break
+						}
+					}
+					if !found {
+						return State{}, fmt.Errorf("%w: card %s requires romantic card %s", ErrGlobalCatalog, id, item)
+					}
+				}
+			}
+			if effect.Type == "global-raffle" {
+				modes := map[string]bool{}
+				for actionID, action := range r.Cards {
+					if action.Category == "action" && SupportedBasicCard(actionID, action.ActionMode) {
+						modes[action.ActionMode] = true
+					}
+				}
+				if !modes["usable"] || !modes["passive"] {
+					return State{}, fmt.Errorf("%w: card %s requires usable and passive Action cards", ErrGlobalCatalog, id)
+				}
+			}
+			if effect.Type == "global-exam-mid" || effect.Type == "global-final-exam" {
+				required := "action-nota-bocor"
+				if effect.Type == "global-final-exam" {
+					required = "action-kad-kebal"
+				}
+				action, ok := r.Cards[required]
+				if !ok || !SupportedBasicCard(required, action.ActionMode) {
+					return State{}, fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, required)
+				}
+			}
+			if effect.Type == "inventory" && strings.HasPrefix(effect.Item, "action-") {
+				action, ok := r.Cards[effect.Item]
+				if !ok || !SupportedBasicCard(effect.Item, action.ActionMode) {
+					return State{}, fmt.Errorf("%w: card %s requires action card %s", ErrGlobalCatalog, id, effect.Item)
+				}
+			}
+			if effect.Type == "global-flood" {
+				count := 0
+				for _, space := range r.Board {
+					if space.Kind != "special" {
+						count++
+					}
+				}
+				if count < 3 {
+					return State{}, fmt.Errorf("%w: card %s requires three conquerable locations", ErrGlobalCatalog, id)
+				}
+			}
+			if effect.Type == "global-random-card" {
+				found := false
+				for actionID, action := range r.Cards {
+					if action.Category == "action" && action.ActionMode == effect.Item && SupportedBasicCard(actionID, effect.Item) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return State{}, fmt.Errorf("%w: card %s requires %s Action cards", ErrGlobalCatalog, id, effect.Item)
+				}
+			}
+			if effect.Type == "global-relocate" {
+				found := false
+				for _, space := range r.Board {
+					if space.ID == effect.Item || (effect.Item == "academic" && space.Kind == "academic") {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return State{}, fmt.Errorf("%w: card %s requires location %s", ErrGlobalCatalog, id, effect.Item)
+				}
+			}
+		}
 	}
 	for _, space := range r.Board {
 		if space.Price < 0 {
@@ -221,7 +349,11 @@ func (s State) locationActions(actor int) []Action {
 		}
 		return actions
 	case "roll":
-		actions := []Action{{"roll", "Roll 2d6"}}
+		rollLabel := "Roll 2d6"
+		if actor < len(s.PendingSingleDie) && s.PendingSingleDie[actor] {
+			rollLabel = "Roll 1d6"
+		}
+		actions := []Action{{"roll", rollLabel}}
 		for _, choice := range s.PlayerChoices {
 			if choice.Category == "house" && choice.ID != s.Players[actor].House || choice.Category == "class" && choice.ID != s.Players[actor].Class {
 				actions = append(actions, Action{"select:" + choice.Category + ":" + choice.ID, "Change " + choice.Category + ": " + choice.Name})
@@ -309,6 +441,11 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	}
 	power := func(p Player) int { return p.Strength*str + p.Intelligent*intel }
 	a, d := power(s.Players[actor]), power(s.Players[owner])
+	for _, effect := range s.GlobalEffects {
+		if effect.Type == "attack-power" {
+			a += effect.Amount
+		}
+	}
 	if owner < len(s.Inventory) && s.Inventory[owner]["action-geng-dorm"] > 0 {
 		d += 8
 	}
@@ -342,7 +479,16 @@ func (s State) blockCharge(pos, cost int) int {
 }
 
 func (s State) visitCost(pos int) int {
-	return s.blockCharge(pos, (s.Locations[pos].Price+9)/10)
+	cost := s.blockCharge(pos, (s.Locations[pos].Price+9)/10)
+	for _, effect := range s.GlobalEffects {
+		if effect.Type == "visit-payment-multiplier" {
+			cost *= effect.Amount
+		}
+		if effect.Type == "payment-suspension" && effect.Item == s.Locations[pos].ID {
+			cost = 0
+		}
+	}
+	return cost
 }
 
 func (s *State) locationReward(actor int) error {
@@ -375,6 +521,18 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	s := current
 	s.Roll.Throws = slices.Clone(current.Roll.Throws)
 	s.DrawCounts = maps.Clone(current.DrawCounts)
+	s.GlobalHistory = slices.Clone(current.GlobalHistory)
+	s.GlobalEvents = slices.Clone(current.GlobalEvents)
+	for i := range s.GlobalEvents {
+		s.GlobalEvents[i].Details = slices.Clone(current.GlobalEvents[i].Details)
+	}
+	s.GlobalEffects = slices.Clone(current.GlobalEffects)
+	s.GlobalPrivateResults = slices.Clone(current.GlobalPrivateResults)
+	s.GlobalPrivateHistory = slices.Clone(current.GlobalPrivateHistory)
+	for i := range s.GlobalPrivateHistory {
+		s.GlobalPrivateHistory[i] = slices.Clone(current.GlobalPrivateHistory[i])
+	}
+	s.PendingSingleDie = slices.Clone(current.PendingSingleDie)
 	s.Players = slices.Clone(current.Players)
 	for i := range s.Players {
 		s.Players[i].Hearts = maps.Clone(current.Players[i].Hearts)
@@ -438,7 +596,14 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	}
 	switch s.Phase {
 	case "roll":
-		if err := s.rollMovement(actor); err != nil {
+		var err error
+		if actor < len(s.PendingSingleDie) && s.PendingSingleDie[actor] {
+			s.PendingSingleDie[actor] = false
+			err = s.rollSingle(actor)
+		} else {
+			err = s.rollMovement(actor)
+		}
+		if err != nil {
 			return State{}, err
 		}
 	case "adjust":
@@ -672,8 +837,10 @@ func (s *State) land() error {
 	p := s.Players[s.Active]
 	groups := map[string][]string{}
 	var globals []string
+	var calendar bool
 	for id, card := range s.Catalog {
 		if card.Category == "global" {
+			calendar = calendar || card.GlobalType != ""
 			globals = append(globals, id)
 			continue
 		}
@@ -682,7 +849,24 @@ func (s *State) land() error {
 		}
 	}
 	sort.Slice(globals, func(i, j int) bool { return s.Catalog[globals[i]].GlobalOrder < s.Catalog[globals[j]].GlobalOrder })
-	if index := s.DrawCounts["global"]; index < len(globals) {
+	if calendar {
+		next := s.DrawCounts["global"] + 1
+		for _, id := range globals {
+			card := s.Catalog[id]
+			if card.GlobalType == "scheduled" && card.GlobalOrder == next {
+				groups["global"] = []string{id}
+				break
+			}
+		}
+		if len(groups["global"]) == 0 {
+			for _, id := range globals {
+				card := s.Catalog[id]
+				if card.GlobalType == "random" && card.MinGlobalOrder <= next && next <= card.MaxGlobalOrder && !slices.Contains(s.GlobalHistory, id) {
+					groups["global"] = append(groups["global"], id)
+				}
+			}
+		}
+	} else if index := s.DrawCounts["global"]; index < len(globals) {
 		id := globals[index]
 		card := s.Catalog[id]
 		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
@@ -691,10 +875,11 @@ func (s *State) land() error {
 	}
 	s.Phase = "end"
 	kinds := []string{"action", "global", "heroine"}
+	baseWeights := map[string]float64{"action": 64, "global": 25, "heroine": 49}
 	total := 0.0
 	for _, kind := range kinds {
 		if len(groups[kind]) > 0 {
-			total += 1.0 / float64(1+s.DrawCounts[kind])
+			total += baseWeights[kind] / float64(1+s.DrawCounts[kind])
 		}
 	}
 	if total == 0 {
@@ -711,7 +896,7 @@ func (s *State) land() error {
 			continue
 		}
 		chosen = kind
-		roll -= 1.0 / float64(1+s.DrawCounts[kind])
+		roll -= baseWeights[kind] / float64(1+s.DrawCounts[kind])
 		if roll < 0 {
 			break
 		}
@@ -732,7 +917,7 @@ func (s *State) land() error {
 				break
 			}
 		}
-	} else if chosen == "action" {
+	} else if chosen == "action" || (chosen == "global" && calendar) {
 		totalWeight := 0
 		for _, candidate := range ids {
 			totalWeight += max(1, s.Catalog[candidate].DrawWeight)
@@ -746,7 +931,19 @@ func (s *State) land() error {
 			}
 		}
 	}
+	globalLogStart := len(s.Log)
 	s.DrawCounts[chosen]++
+	if chosen == "global" && calendar {
+		s.GlobalHistory = append(s.GlobalHistory, id)
+		s.GlobalPrivateResults = make([]string, len(s.Players))
+		s.GlobalEffects = slices.DeleteFunc(s.GlobalEffects, func(effect Effect) bool { return effect.ExpiresAtGlobal <= s.DrawCounts["global"] })
+		if s.DrawCounts["global"] == 25 {
+			s.Log = append(s.Log, s.Catalog[id].Title)
+			s.recordGlobalResult(id, globalLogStart)
+			s.finishGame()
+			return nil
+		}
+	}
 	if s.ReservedAction != "" {
 		reserved := s.ReservedAction
 		s.ReservedAction = ""
@@ -772,11 +969,27 @@ func (s *State) land() error {
 			}
 		}
 	}
-	return s.resolveDrawn(id, true)
+	if err := s.resolveDrawn(id, true); err != nil {
+		return err
+	}
+	if chosen == "global" && calendar {
+		s.recordGlobalResult(id, globalLogStart)
+	}
+	return nil
+}
+
+func (s *State) recordGlobalResult(id string, start int) {
+	card := s.Catalog[id]
+	s.GlobalEvents = append(s.GlobalEvents, GlobalEventResult{Number: s.DrawCounts["global"], Title: card.Title, Description: card.Description, Details: slices.Clone(s.Log[start:])})
+	s.GlobalPrivateHistory = append(s.GlobalPrivateHistory, slices.Clone(s.GlobalPrivateResults))
 }
 
 func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	card := s.Catalog[id]
+	if card.Category == "global" && card.GlobalType != "" && card.Target == "board" {
+		s.Log = append(s.Log, card.Title)
+		return s.resolveGlobalBoard(card.Effects)
+	}
 	if card.RomanticCard != "" {
 		return s.addRomanticCard(s.Active, card)
 	}
@@ -806,6 +1019,31 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	targets := []int{s.Active}
 	if card.Target == "all" {
 		targets = s.targets(card.Requires)
+	} else if card.Category == "global" && card.GlobalType != "" && card.Target == "lowest-score" {
+		claimable := s.claimableReputation()
+		lowest := 0
+		targets = nil
+		for i, player := range s.Players {
+			score := player.Reputation + player.NonUsableReputation + claimable[i]
+			if i == 0 || score < lowest {
+				lowest = score
+				targets = nil
+			}
+			if score == lowest {
+				targets = append(targets, i)
+			}
+		}
+	} else if card.Category == "global" && card.GlobalType != "" && (card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class") {
+		targets = s.globalGroupTargets(card.Target)
+		if len(targets) > 0 {
+			group := s.Players[targets[0]].Class
+			category := "class"
+			if card.Target == "random-house" || card.Target == "strongest-house" {
+				group = s.Players[targets[0]].House
+				category = "house"
+			}
+			s.Log = append(s.Log, "Winning "+category+": "+s.globalGroupName(category, group))
+		}
 	} else if card.Target != "self" {
 		return errors.New("unknown target")
 	}
@@ -835,6 +1073,25 @@ func (s *State) resolve(e Event, targets []int) error {
 			if err := s.apply(i, e.Effects); err != nil {
 				return err
 			}
+			if e.Category == "global" && e.GlobalType != "" {
+				for _, effect := range e.Effects {
+					if effect.Type != "inventory" || effect.Amount <= 0 {
+						continue
+					}
+					name := effect.Item
+					if card, ok := s.Catalog[effect.Item]; ok {
+						if card.ActionMode == "usable" {
+							name = "an Action card"
+							if i < len(s.GlobalPrivateResults) {
+								s.GlobalPrivateResults[i] += " Received " + card.Title
+							}
+						} else {
+							name = card.Title
+						}
+					}
+					s.Log = append(s.Log, fmt.Sprintf("%s received %d %s", s.Players[i].Name, effect.Amount, name))
+				}
+			}
 		}
 	}
 	return nil
@@ -846,21 +1103,8 @@ func (s *State) endTurn() {
 		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from Property Empire", s.Players[s.Active].Name, income))
 	}
 	next := (s.Active + 1) % len(s.Players)
-	if next == 0 && s.Round == s.Rounds {
-		high := 0
-		claimable := s.claimableReputation()
-		for i, p := range s.Players {
-			score := p.Reputation + p.NonUsableReputation + claimable[i]
-			if i == 0 || score > high {
-				high = score
-				s.Winners = nil
-			}
-			if score == high {
-				s.Winners = append(s.Winners, i)
-			}
-		}
-		s.Phase = "finished"
-		s.Inventory = nil
+	if next == 0 && s.Round == s.Rounds && !s.hasGlobalCalendar() {
+		s.finishGame()
 		return
 	}
 	if next == 0 {
@@ -877,8 +1121,42 @@ func (s *State) endTurn() {
 	s.Phase = "roll"
 }
 
+func (s State) hasGlobalCalendar() bool {
+	for _, c := range s.Catalog {
+		if c.Category == "global" && c.GlobalType != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *State) finishGame() {
+	high := 0
+	claimable := s.claimableReputation()
+	for i, p := range s.Players {
+		score := p.Reputation + p.NonUsableReputation + claimable[i]
+		if i == 0 || score > high {
+			high = score
+			s.Winners = nil
+		}
+		if score == high {
+			s.Winners = append(s.Winners, i)
+		}
+	}
+	s.Phase = "finished"
+	s.Inventory = nil
+}
+
 type View struct {
 	Version, Actor, Round, Rounds, Active    int
+	GlobalProgress, GlobalTotal              int
+	NextScheduledGlobal                      string
+	NextScheduledOrder                       int
+	ActiveGlobalEffects                      []Effect
+	PrivateGlobalResult                      string
+	PendingGlobalSingleDie                   bool
+	GlobalEvents                             []GlobalEventResult
+	GlobalSchedule                           []GlobalEventResult
 	Roll                                     MovementRoll
 	ProjectedPropertyIncome                  int
 	ReconciliationPlayer, ReconciliationDebt int
@@ -909,6 +1187,32 @@ func (s State) View(actor int) View {
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Roll: s.Roll, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
 		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices), Actions: s.actions(actor)}
+	if s.hasGlobalCalendar() {
+		v.GlobalProgress, v.GlobalTotal = s.DrawCounts["global"], 25
+		v.ActiveGlobalEffects = append([]Effect{}, s.GlobalEffects...)
+		v.GlobalEvents = append([]GlobalEventResult{}, s.GlobalEvents...)
+		for i := range v.GlobalEvents {
+			v.GlobalEvents[i].Details = slices.Clone(s.GlobalEvents[i].Details)
+			if i < len(s.GlobalPrivateHistory) && actor >= 0 && actor < len(s.GlobalPrivateHistory[i]) {
+				v.GlobalEvents[i].PrivateDetail = s.GlobalPrivateHistory[i][actor]
+			}
+		}
+		for _, card := range s.Catalog {
+			if card.GlobalType == "scheduled" {
+				v.GlobalSchedule = append(v.GlobalSchedule, GlobalEventResult{Number: card.GlobalOrder, Title: card.Title, Description: card.Description})
+			}
+			if card.GlobalType == "scheduled" && card.GlobalOrder > v.GlobalProgress && (v.NextScheduledOrder == 0 || card.GlobalOrder < v.NextScheduledOrder) {
+				v.NextScheduledOrder, v.NextScheduledGlobal = card.GlobalOrder, card.Title
+			}
+		}
+		sort.Slice(v.GlobalSchedule, func(i, j int) bool { return v.GlobalSchedule[i].Number < v.GlobalSchedule[j].Number })
+	}
+	if actor >= 0 && actor < len(s.GlobalPrivateResults) {
+		v.PrivateGlobalResult = s.GlobalPrivateResults[actor]
+	}
+	if actor >= 0 && actor < len(s.PendingSingleDie) {
+		v.PendingGlobalSingleDie = s.PendingSingleDie[actor]
+	}
 	for i := range v.Players {
 		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
 	}

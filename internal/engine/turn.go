@@ -6,7 +6,7 @@ import (
 )
 
 const PlayerCount = 4
-const GameplayVersion = 3
+const GameplayVersion = 4
 
 type MovementRoll struct {
 	Throws    [][2]int
@@ -115,7 +115,7 @@ func adjustmentID(die, value int) string {
 
 func (s State) adjustmentActions(actor int) []Action {
 	destination := func(distance int) string {
-		if s.ReverseMovement {
+		if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
 			distance = -distance
 		}
 		return s.Locations[movementDestination(s.Players[actor].Position, distance, len(s.Locations))].Name
@@ -172,7 +172,7 @@ func (s State) crossesGate(actor int) bool {
 			continue
 		}
 		distance := (i - s.Players[actor].Position + n) % n
-		if s.ReverseMovement {
+		if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
 			distance = (s.Players[actor].Position - i + n) % n
 		}
 		if distance == 0 {
@@ -185,7 +185,7 @@ func (s State) crossesGate(actor int) bool {
 
 func (s *State) finishMovement(actor int) error {
 	distance := s.Roll.Distance
-	if s.ReverseMovement {
+	if s.ReverseMovement != s.hasGlobalEffect("reverse-movement") {
 		distance = -distance
 	}
 	s.ReverseMovement = false

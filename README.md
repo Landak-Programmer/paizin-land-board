@@ -1,6 +1,6 @@
 # Paizin Land · Board Edition
 
-A private two-player school board game for Chrome. See [Game rules](GAME_RULES.md) for provisional gameplay decisions, [Architecture](ARCHITECTURE.md) for ownership and [Content guide](CONTENT_GUIDE.md) for authoring. See the [UI guide](UI_GUIDE.md) for visual direction and acceptance criteria. Read [AGENTS.md](AGENTS.md) before making changes.
+A private four-player school board game for Chrome. See [Game rules](GAME_RULES.md) for provisional gameplay decisions, [Architecture](ARCHITECTURE.md) for ownership and [Content guide](CONTENT_GUIDE.md) for authoring. See the [UI guide](UI_GUIDE.md) for visual direction and acceptance criteria. Read [AGENTS.md](AGENTS.md) before making changes.
 
 ## Pinned tools
 
@@ -56,11 +56,13 @@ Install the shipped board into an empty SQLite location catalog with `docker com
 
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Repeating the command preserves existing labels.
 
+Provision the school calendar with `docker compose exec game /paizin provision-global-cards`, along with the Basic Action and Heroine catalogs. New games require a complete calendar. Existing catalog records are preserved, so remove or update incompatible old Global records only after reviewing them and obtaining authorization.
+
 Before using an existing database with this release, finish active rooms on the version that started them. Review previously provisioned sample cards (`mural`, `study`, `assembly`, `festival`, `relay`, `graduation`) and any sample locations in SQLite. Replace or remove the sample rows when preparing the catalog for new games. The application leaves existing catalog records intact.
 
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
-For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play 25 rounds. Reload and resume with the same token and room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
+For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, enter the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play until Habis Sekolah. Reload and resume with the same token and room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
 
 Revoke with `docker compose exec game /paizin revoke Ada`. Issue a replacement with `docker compose exec game /paizin rotate Ada`. There is no public signup or guest access.
 

@@ -2,6 +2,7 @@ package engine
 
 type Rules struct {
 	Rounds, StartingReputation int
+	RequireGlobalCalendar      bool
 	Board                      []Space
 	Cards                      map[string]Event
 	PlayerChoices              []PlayerChoice
@@ -15,6 +16,8 @@ type Space struct {
 type Event struct {
 	Title, Category, Heroine, Target string
 	GlobalOrder, DrawWeight          int
+	GlobalType                       string
+	MinGlobalOrder, MaxGlobalOrder   int
 	RomanticCard                     string
 	ActionMode                       string
 	Description                      string
@@ -35,10 +38,11 @@ type Requirement struct {
 }
 
 type Effect struct {
-	Type   string
-	Item   string
-	Amount int
-	Cap    int
+	Type            string
+	Item            string
+	Amount          int
+	Cap             int
+	ExpiresAtGlobal int
 }
 
 type PlayerChoice struct {

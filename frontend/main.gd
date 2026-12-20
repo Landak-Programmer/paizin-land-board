@@ -19,6 +19,11 @@ var status := Label.new()
 var screen := VBoxContainer.new()
 var credential: LineEdit
 var invite: LineEdit
+var show_calendar := false
+var show_global_history := false
+var last_global_announcement := 0
+var pending_global_announcements: Array[Dictionary] = []
+var global_dialog: AcceptDialog
 
 
 func _ready() -> void:
@@ -68,7 +73,8 @@ func _style(color: Color) -> StyleBoxFlat:
 func _button(caption: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size.y = 50
+	button.custom_minimum_size.y = 66
+	button.add_theme_font_size_override("font_size", 20)
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.add_theme_stylebox_override("normal", _style(GOLD))
 	button.add_theme_stylebox_override("hover", _style(CREAM))
@@ -76,6 +82,44 @@ func _button(caption: String, callback: Callable) -> void:
 	button.add_theme_color_override("font_hover_color", DARK)
 	button.pressed.connect(callback)
 	screen.add_child(button)
+
+
+func _toggle_calendar(game: Dictionary) -> void:
+	show_calendar = not show_calendar
+	version = -1
+	_render(game)
+
+
+func _toggle_global_history(game: Dictionary) -> void:
+	show_global_history = not show_global_history
+	version = -1
+	_render(game)
+
+
+func _show_next_global_announcement() -> void:
+	if is_instance_valid(global_dialog) or pending_global_announcements.is_empty():
+		return
+	var event: Dictionary = pending_global_announcements.pop_front()
+	global_dialog = AcceptDialog.new()
+	global_dialog.title = "GLOBAL %d  •  %s" % [event.Number, event.Title]
+	global_dialog.dialog_text = str(event.get("Description", ""))
+	for detail in event.get("Details", []):
+		if detail != event.Title:
+			global_dialog.dialog_text += "\n" + str(detail)
+	if event.get("PrivateDetail", "") != "":
+		global_dialog.dialog_text += "\n" + str(event.PrivateDetail)
+	add_child(global_dialog)
+	global_dialog.confirmed.connect(_finish_global_announcement)
+	global_dialog.canceled.connect(_finish_global_announcement)
+	global_dialog.popup_centered(Vector2i(460, 240))
+
+
+func _finish_global_announcement() -> void:
+	if is_instance_valid(global_dialog):
+		global_dialog.hide()
+		global_dialog.queue_free()
+		global_dialog = null
+	call_deferred("_show_next_global_announcement")
 
 
 func _clear() -> void:
@@ -89,6 +133,11 @@ func _lobby() -> void:
 	room = ""
 	token = ""
 	version = -1
+	last_global_announcement = 0
+	pending_global_announcements.clear()
+	if is_instance_valid(global_dialog):
+		global_dialog.queue_free()
+		global_dialog = null
 	socket.close()
 	socket = WebSocketPeer.new()
 	authorized = false
@@ -156,6 +205,7 @@ func _connect_room() -> void:
 	version = -1
 	authorized = false
 	socket = WebSocketPeer.new()
+	socket.inbound_buffer_size = 1048576
 	retry_at = Time.get_ticks_msec() + 2500
 	socket.connect_to_url("wss://" + origin.trim_prefix("https://") + "/api/watch")
 
@@ -209,6 +259,8 @@ func _render(game: Dictionary) -> void:
 		_button("Leave room", _lobby)
 		return
 	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
+	if int(game.get("GlobalTotal", 0)) > 0:
+		title = "Round %d    •    %s’s turn" % [game.Round, game.Players[int(game.Active)].Name]
 	if game.Phase == "setup":
 		title = "Choose your ability, house and class"
 	if game.Phase == "reconcile":
@@ -219,6 +271,64 @@ func _render(game: Dictionary) -> void:
 			winners.append(game.Players[int(seat)].Name)
 		title = "Winner   •   " + " & ".join(winners)
 	_label(screen, title, 21, GOLD)
+	if game.Phase == "finished":
+		_label(screen, "Final standings  •  %d rounds played" % int(game.Round), 18, GOLD)
+		var standings: Array = range(game.Players.size())
+		standings.sort_custom(func(a, b):
+			if int(game.TotalReputation[a]) == int(game.TotalReputation[b]):
+				return a < b
+			return int(game.TotalReputation[a]) > int(game.TotalReputation[b]))
+		for seat in standings:
+			var player: Dictionary = game.Players[seat]
+			_label(screen, "%s  •  %d total\n%d usable  ·  %d claimable  ·  %d non-usable" % [player.Name, game.TotalReputation[seat], player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)], 18)
+	if int(game.get("GlobalTotal", 0)) > 0:
+		_label(screen, "School calendar  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 17, MINT)
+		if game.get("PrivateGlobalResult", "") != "":
+			_label(screen, game.PrivateGlobalResult, 15, MINT)
+		if game.get("PendingGlobalSingleDie", false):
+			_label(screen, "Your next ordinary roll uses one die.", 15, MINT)
+		var global_events: Array = game.get("GlobalEvents", [])
+		if not global_events.is_empty():
+			var latest: Dictionary = global_events[-1]
+			if last_global_announcement == 0 and global_events.size() > 1:
+				last_global_announcement = int(global_events[-2].Number)
+			for global_event in global_events:
+				if int(global_event.Number) > last_global_announcement:
+					last_global_announcement = int(global_event.Number)
+					pending_global_announcements.append(global_event)
+			_show_next_global_announcement()
+			_label(screen, "GLOBAL %d  •  %s" % [latest.Number, latest.Title], 18, GOLD)
+			_label(screen, str(latest.get("Description", "")), 15, MINT)
+			for detail in latest.get("Details", []):
+				if detail != latest.Title:
+					_label(screen, str(detail), 15)
+		if int(game.get("NextScheduledOrder", 0)) > 0:
+			_label(screen, "Next  •  %s  ·  event %d" % [game.NextScheduledGlobal, game.NextScheduledOrder], 15)
+		_button("Hide school calendar" if show_calendar else "Show school calendar", _toggle_calendar.bind(game))
+		if show_calendar:
+			for milestone in game.get("GlobalSchedule", []):
+				_label(screen, "%d  •  %s" % [milestone.Number, milestone.Title], 15, GOLD)
+				_label(screen, str(milestone.Description), 14)
+		_button("Hide Global history" if show_global_history else "Show Global history", _toggle_global_history.bind(game))
+		if show_global_history:
+			for event in global_events:
+				_label(screen, "%d  •  %s" % [event.Number, event.Title], 15, GOLD)
+				if event.get("PrivateDetail", "") != "":
+					_label(screen, str(event.PrivateDetail), 14, MINT)
+				for detail in event.get("Details", []):
+					if detail != event.Title:
+						_label(screen, str(detail), 14)
+		for effect in game.get("ActiveGlobalEffects", []):
+			var effect_label := str(effect.Type).replace("-", " ").capitalize()
+			if effect.Type == "visit-payment-multiplier":
+				effect_label = "Visit payments ×%d" % int(effect.Amount)
+			elif effect.Type == "conquest-discount":
+				effect_label = "Conquest discount %d%%" % int(effect.Amount)
+			elif effect.Type == "payment-suspension":
+				effect_label = "No visit payments at %s" % str(effect.Item).replace("-", " ").capitalize()
+			elif effect.Type == "attack-power":
+				effect_label = "+%d attacking power" % int(effect.Amount)
+			_label(screen, "%s  ·  until event %d" % [effect_label, effect.ExpiresAtGlobal], 15, MINT)
 	if game.get("Prompt", "") != "":
 		_label(screen, game.Prompt, 19, GOLD)
 		if game.get("PromptDescription", "") != "":

@@ -47,6 +47,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "provision-global-cards" {
+		if err := db.ProvisionActionCards(store.DefaultGlobalCards()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-card-types" {
 		if err := db.ProvisionActionCards(nil); err != nil {
 			log.Fatal(err)
@@ -61,7 +67,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 {
-			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-locations|provision-location-kinds|provision-card-types|provision-heroine-cards|provision-action-cards|provision-player-choices]")
+			log.Fatal("usage: paizin [create|rotate|revoke NAME | provision-locations|provision-location-kinds|provision-card-types|provision-heroine-cards|provision-action-cards|provision-global-cards|provision-player-choices]")
 		}
 		token, err := db.Account(os.Args[1], os.Args[2])
 		if err != nil {
@@ -87,6 +93,6 @@ func main() {
 		log.Fatal(err)
 	}
 	defer ln.Close()
-	srv := &http.Server{Handler: server.Handler(db, engine.Rules{Rounds: 25, StartingReputation: 5}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	srv := &http.Server{Handler: server.Handler(db, engine.Rules{Rounds: 25, StartingReputation: 5, RequireGlobalCalendar: true}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(srv.Serve(ln))
 }
