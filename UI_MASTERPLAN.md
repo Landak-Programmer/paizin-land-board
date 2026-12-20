@@ -6,7 +6,20 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 | Last verified stage | Resume | First action | Evidence |
 |---|---|---|---|
-| None recorded | First unchecked stage | Reconcile the live implementation with the log, then select the first uncovered batch | [Evidence log](#evidence-log) |
+| 01 composition accepted from screenshot only | **02 · Portraits** | Start with the player portrait at actual HUD size, then Yaz. Carry the same identity cues into 03. | [Visual review](#visual-review-before-portraits) |
+
+### Visual review before portraits
+
+**Proceed to 02.** The Malaysian school setting reads clearly. Keep the restrained cream and teal palette, open field for rolls and effects, and visible turn and action cues. The main weakness is that the parts look drawn from different viewpoints at different levels of detail.
+
+| Follow-up | What the screenshot shows | What to check when that work comes up |
+|---|---|---|
+| 02–03 · Identity | The seat badges and numbered pawns rely on color and text. The generic typography leaves little character identity. | Test the portrait in the smallest seat badge. Carry one distinctive hair or uniform detail into the piece so it remains recognizable without its number. |
+| 06 · Board geometry | The pitch reads almost straight down while the school faces forward. The route appears to break just above Gate on the left. | Check that join at phone size. Align tile sides, building angles and contact shadows to one camera. Keep the center clear. |
+| 08 · Dice | The dice look pasted onto the Roll control. Their edges and lighting differ from the button. | Use one consistent die model or face set. Check pip placement, perspective, shadow and legibility at button and roll sizes. |
+| 32–35 · Locations | Many tiles are blank. The bus, kiosk and books vary in scale and angle against a soft, textured field. | Compare adjacent props together on the actual tiles. Match footprint, edge sharpness and shadow direction. Keep the field markings quiet and crisp. |
+
+The user confirmed that the field and dice were generated. Judge replacements by how well they fit the scene. Reuse shared geometry for repeated forms and keep markings editable. These follow-ups belong to their respective stages and do not block portraits.
 
 ## Execution workflow for every stage
 
@@ -487,3 +500,4 @@ Planning history only. The original mapping covered 36 stages. The earlier gener
 
 | Stage, batch and status | Created or reused IDs and source paths | Reference, baseline and live evidence | Reproduction, checks and observed result | Next action or blocker |
 |---|---|---|---|---|
+| 01 · Composition review only | No asset changes | User-supplied opening-turn screenshot, four pieces at Gate | Visual review only. No live build or other viewport verified here. The stage checkbox remains open for live evidence. | Continue with 02 per user direction. |
