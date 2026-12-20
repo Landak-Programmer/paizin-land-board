@@ -188,8 +188,24 @@ func (s *service) join(id string, u store.User) error {
 		return err
 	}
 	rules := s.rules
+	supportedAbilities := map[string]bool{}
+	for _, choice := range store.DefaultPlayerChoices() {
+		if choice.Category == "ability" {
+			supportedAbilities[choice.ID] = true
+		}
+	}
+	abilityCount := 0
 	for _, choice := range choices {
+		if choice.Category == "ability" {
+			if !supportedAbilities[choice.ID] {
+				continue
+			}
+			abilityCount++
+		}
 		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
+	}
+	if abilityCount == 0 {
+		return store.ErrEmptyPlayerChoices
 	}
 	rules.Board = make([]engine.Space, len(locations))
 	for i, location := range locations {

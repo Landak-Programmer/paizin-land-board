@@ -484,6 +484,11 @@ func (s *State) settleFight(pending PendingFight, roll, lossCost int) {
 		s.Players[owner].Reputation += preview.WinCost
 		s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less), paid %d reputation to %s and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.WinCost, s.Players[owner].Name))
 	} else {
+		if s.Players[actor].Ability == "comeback-kid" && s.Players[actor].ComebackCount < 5 {
+			s.Players[actor].ComebackCount++
+			s.Players[actor].Strength++
+			s.Players[actor].Intelligent++
+		}
 		s.Players[actor].Reputation -= lossCost
 		s.Players[owner].Reputation += lossCost
 		s.Log = append(s.Log, fmt.Sprintf("%s lost the fight at %s (roll %d, needed %d or less) and paid %d reputation to %s", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, lossCost, s.Players[owner].Name))

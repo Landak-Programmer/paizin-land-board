@@ -6,14 +6,15 @@ import (
 )
 
 const PlayerCount = 4
-const GameplayVersion = 5
+const GameplayVersion = 6
 
 type MovementRoll struct {
-	Throws    [][2]int
-	Final     [2]int
-	Distance  int
-	Jailed    bool
-	SingleDie bool
+	Candidates [][2]int
+	Throws     [][2]int
+	Final      [2]int
+	Distance   int
+	Jailed     bool
+	SingleDie  bool
 }
 
 func (s *State) firstThrow(single bool) {
@@ -27,6 +28,16 @@ func (s *State) firstThrow(single bool) {
 func (s *State) rollMovement(actor int, single bool) error {
 	s.Log = nil
 	s.firstThrow(single)
+	if s.Players[actor].Ability == "high-roller" {
+		first := s.Roll.Final
+		s.firstThrow(single)
+		second := s.Roll.Final
+		if first[0]+first[1] >= second[0]+second[1] {
+			s.Roll.Final = first
+			s.Roll.Throws[0] = first
+		}
+		s.Roll.Candidates = [][2]int{first, second}
+	}
 	if !s.UsedActionCard && actor < len(s.Inventory) && s.Inventory[actor]["action-second-chance"] > 0 {
 		s.Phase = "first-throw"
 		return nil

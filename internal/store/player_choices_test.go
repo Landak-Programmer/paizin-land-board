@@ -47,8 +47,8 @@ func TestDefaultPlayerChoicesMatchHeroines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(choices) != 9 {
-		t.Fatalf("got %d choices, want 9", len(choices))
+	if len(choices) != 19 {
+		t.Fatalf("got %d choices, want 19", len(choices))
 	}
 	byID := map[string]string{}
 	for _, choice := range choices {

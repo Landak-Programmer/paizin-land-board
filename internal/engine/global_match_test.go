@@ -15,7 +15,7 @@ import (
 )
 
 func TestGlobalMatches(t *testing.T) {
-	rules := engine.Rules{Rounds: 25, StartingReputation: 5, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
+	rules := engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
 	for _, choice := range store.DefaultPlayerChoices() {
 		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
 	}
@@ -37,6 +37,23 @@ func TestGlobalMatches(t *testing.T) {
 		}
 	}
 	strategy := os.Getenv("HEROINE_STRATEGY")
+	abilitySimulation := os.Getenv("ABILITY_SIMULATIONS") != ""
+	if abilitySimulation {
+		n, err := strconv.Atoi(os.Getenv("ABILITY_SIMULATIONS"))
+		if err != nil || n < 1 {
+			t.Fatal("ABILITY_SIMULATIONS must be a positive number")
+		}
+		games = n
+	}
+	abilityIDs := []string{"the-scholar", "the-athlete", "high-roller", "one-and-only", "social-butterfly", "rich-kid", "king-of-the-hill", "school-bully", "comeback-kid", "teachers-pet"}
+	type abilityStats struct {
+		games, score, properties, hearts3, hearts5, losses int
+		wins                                               float64
+	}
+	stats := map[string]*abilityStats{}
+	for _, id := range abilityIDs {
+		stats[id] = &abilityStats{}
+	}
 	heroines := []string{"yaz", "alyaa", "roze", "honey"}
 	var confessionWins int
 	var milestones [3]int
@@ -44,13 +61,31 @@ func TestGlobalMatches(t *testing.T) {
 	var turns, actionDraws, heroineDraws, strength, intelligence, owned, hearts3, hearts4, hearts5 int
 	var wins [4]int
 	var scores [4]int
-	for seed := 0; seed < games; seed++ {
+	seedOffset := 0
+	if raw := os.Getenv("ABILITY_SEED_OFFSET"); raw != "" {
+		var err error
+		seedOffset, err = strconv.Atoi(raw)
+		if err != nil || seedOffset < 0 {
+			t.Fatal("ABILITY_SEED_OFFSET must be nonnegative")
+		}
+	}
+	for seed := seedOffset; seed < seedOffset+games; seed++ {
 		state, err := engine.New(rules, []string{"A", "B", "C", "D"}, uint32(seed))
 		if err != nil {
 			t.Fatal(err)
 		}
+		abilityRandom := rand.New(rand.NewSource(int64(seed) + 918273))
 		for actor := 0; actor < 4; actor++ {
-			for _, cmd := range []string{"select:ability:ability", fmt.Sprintf("select:house:%s", []string{"pahlawan", "panglima", "pendekar", "pewira"}[(actor+seed)%4]), fmt.Sprintf("select:class:%s", []string{"budi", "usaha", "jaya", "maju"}[(actor+seed)%4])} {
+			ability := "ability"
+			if abilitySimulation {
+				ability = abilityIDs[abilityRandom.Intn(len(abilityIDs))]
+			}
+			commands := []string{"select:ability:" + ability}
+			if ability == "one-and-only" {
+				commands = append(commands, "select:heroine:"+heroines[abilityRandom.Intn(len(heroines))])
+			}
+			commands = append(commands, fmt.Sprintf("select:house:%s", []string{"pahlawan", "panglima", "pendekar", "pewira"}[(actor+seed)%4]), fmt.Sprintf("select:class:%s", []string{"budi", "usaha", "jaya", "maju"}[(actor+seed)%4]))
+			for _, cmd := range commands {
 				state, err = engine.Execute(state, actor, state.Version, cmd)
 				if err != nil {
 					t.Fatalf("setup %d %s: %v", actor, cmd, err)
@@ -140,7 +175,7 @@ func TestGlobalMatches(t *testing.T) {
 			if err != nil {
 				t.Fatalf("seed %d phase %s action %s: %v", seed, phase, action, err)
 			}
-			if strategy == "" && step%20 == 0 {
+			if strategy == "" && !abilitySimulation && step%20 == 0 {
 				data, err := json.Marshal(state)
 				if err != nil {
 					t.Fatal(err)
@@ -168,6 +203,31 @@ func TestGlobalMatches(t *testing.T) {
 		finalView := state.View(0)
 		for seat, score := range finalView.TotalReputation {
 			scores[seat] += score
+			if abilitySimulation {
+				p := state.Players[seat]
+				v := stats[p.Ability]
+				v.games++
+				v.score += score
+				v.losses += p.ComebackCount
+				for _, h := range p.Hearts {
+					if h >= 3 {
+						v.hearts3++
+					}
+					if h >= 5 {
+						v.hearts5++
+					}
+				}
+				for _, winner := range state.Winners {
+					if winner == seat {
+						v.wins += 1 / float64(len(state.Winners))
+					}
+				}
+				for _, owner := range state.Owners {
+					if owner == seat {
+						v.properties++
+					}
+				}
+			}
 		}
 		for _, owner := range state.Owners {
 			if owner >= 0 {
@@ -199,6 +259,20 @@ func TestGlobalMatches(t *testing.T) {
 			milestones[k-3]++
 		}
 	}
+	if abilitySimulation {
+		for _, id := range abilityIDs {
+			v := stats[id]
+			if v.games > 0 {
+				t.Logf("ability %s appearances %d win %.2f%% mean score %.1f properties %.2f H3 %.2f H5 %.2f comeback %.2f", id, v.games, 100*v.wins/float64(v.games), float64(v.score)/float64(v.games), float64(v.properties)/float64(v.games), float64(v.hearts3)/float64(v.games), float64(v.hearts5)/float64(v.games), float64(v.losses)/float64(v.games))
+			}
+		}
+	}
 	t.Logf("strategy %q games with H5 winner %d, games reaching H3–5 %v, relationships H3–5 by Yaz/Alyaa/Roze/Honey %v", strategy, confessionWins, milestones, conversions)
 	t.Logf("%d games, mean %.1f turns, %.1f Action draws, %.1f Heroine draws, %.1f properties, Strength %.1f, Intelligence %.1f, hearts 3/4/5 %d/%d/%d, winners by seat %v, aggregate scores by seat %v", games, float64(turns)/float64(games), float64(actionDraws)/float64(games), float64(heroineDraws)/float64(games), float64(owned)/float64(games), float64(strength)/float64(games*4), float64(intelligence)/float64(games*4), hearts3, hearts4, hearts5, wins, scores)
+}
+
+// Exercise the shipped abilities in complete games during the ordinary test suite.
+func TestAbilityMatches(t *testing.T) {
+	t.Setenv("ABILITY_SIMULATIONS", "20")
+	TestGlobalMatches(t)
 }

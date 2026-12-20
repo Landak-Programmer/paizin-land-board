@@ -39,6 +39,8 @@ grep 'GODOT_THREADS_ENABLED = false' web/index.html
 
 Engine tests require only Go. Integration tests use temporary SQLite files and local TLS sockets. Godot exports the release directly to web/. Re-export after frontend changes. Generated files are ignored. In restricted build environments, populate the Go module cache with a trusted Go proxy or verified cache before building. Keep checksum validation enabled.
 
+To compare the shipped abilities in full calendar games, run `ABILITY_SIMULATIONS=50000 go test ./internal/engine -run '^TestGlobalMatches$' -count=1 -timeout=60m -v`. The simulation assigns abilities and preferred heroines randomly and reports tied wins fractionally, average scores, properties, friendship and Comeback Kid activations. It uses automated decisions, so use the results to guide human playtesting rather than as a final balance verdict. Set `ABILITY_SEED_OFFSET` to run a separate seed range.
+
 To measure organic relationship progression with the shipped deck, run `HEROINE_STRATEGY=focused GLOBAL_SIMULATIONS=1500 go test ./internal/engine -run '^TestGlobalMatches$' -count=1 -v`. Repeat with `HEROINE_STRATEGY=casual`. Both strategies activate legal romantic actions immediately. Focused players prefer stat gains and collect missing date items once the required stat reaches 15. Casual players choose rewards at random. The test reports games reaching each milestone separately from relationship totals.
 
 Run the four-player balance simulation with `PAIZIN_BALANCE=1 go test ./internal/engine -run TestFourPlayerBalance -timeout 20m -v`. It runs 50,000 matches for each of five scenarios using seeded dice, fixed unlock schedules and a consistent purchase and fight policy. The simulation isolates the dice, property economy and buffs. Live card effects and organic heroine progression are outside this benchmark.
@@ -54,7 +56,7 @@ docker compose exec game /paizin create Cam
 docker compose exec game /paizin create Dee
 ```
 
-Install the shipped board into an empty SQLite location catalog with `docker compose exec game /paizin provision-locations`. Add the shipped houses and classes with `docker compose exec game /paizin provision-player-choices`, and populate the ability choices before starting games. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for these catalogs.
+Install the shipped board into an empty SQLite location catalog with `docker compose exec game /paizin provision-locations`. Add the shipped houses and classes with `docker compose exec game /paizin provision-player-choices`, including the shipped abilities. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for these catalogs.
 
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Repeating the command preserves existing labels.
 

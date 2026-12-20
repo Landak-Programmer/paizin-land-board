@@ -200,12 +200,12 @@ func (s *State) resolveGlobalBoard(effects []Effect) error {
 				s.Log = append(s.Log, "Winning class: "+s.globalGroupName("class", s.Players[winners[0]].Class))
 			}
 			for i := range s.Players {
-				if err := s.apply(i, []Effect{{Type: "global-exam-final"}, {Type: "global-romantic-card", Item: DateInvitation}, {Type: "global-romantic-card", Item: Confession}}); err != nil {
+				if err := s.applyGlobal(i, []Effect{{Type: "global-exam-final"}, {Type: "global-romantic-card", Item: DateInvitation}, {Type: "global-romantic-card", Item: Confession}}); err != nil {
 					return err
 				}
 			}
 			for _, i := range winners {
-				if err := s.apply(i, []Effect{{Type: "reputation", Amount: 150}, {Type: "inventory", Item: "action-kad-kebal", Amount: 1}}); err != nil {
+				if err := s.applyGlobal(i, []Effect{{Type: "reputation", Amount: 150}, {Type: "inventory", Item: "action-kad-kebal", Amount: 1}}); err != nil {
 					return err
 				}
 			}

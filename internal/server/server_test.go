@@ -38,7 +38,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if err := db.ProvisionLocations(locations); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ProvisionPlayerChoices([]store.PlayerChoice{{Category: "ability", ID: "a", Name: "A"}, {Category: "house", ID: "h", Name: "H"}, {Category: "class", ID: "c", Name: "C"}}); err != nil {
+	if err := db.ProvisionPlayerChoices([]store.PlayerChoice{{Category: "ability", ID: "the-scholar", Name: "The Scholar"}, {Category: "house", ID: "h", Name: "H"}, {Category: "class", ID: "c", Name: "C"}}); err != nil {
 		t.Fatal(err)
 	}
 	firstPhase := "location"
@@ -177,7 +177,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		}
 	}
 	for i, token := range []string{a, a, a, b, b, b, c, c, c, d, d, d} {
-		choice := []string{"select:ability:a", "select:house:h", "select:class:c"}[i%3]
+		choice := []string{"select:ability:the-scholar", "select:house:h", "select:class:c"}[i%3]
 		expect(token, cmd, fmt.Sprintf(`{"Version":%d,"Command":%q}`, i, choice), 200)
 		readAt(i + 1)
 	}

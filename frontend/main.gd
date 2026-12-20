@@ -341,11 +341,31 @@ func _render(game: Dictionary) -> void:
 		for card in inspected:
 			_label(screen, "%s × %d" % [card, inspected[card]], 16)
 	if game.Actions:
+		var ability_descriptions := {
+			"the-scholar": "Start with 5 Strength and 15 Intelligence.",
+			"the-athlete": "Start with 15 Strength and 5 Intelligence.",
+			"high-roller": "Roll twice on your first movement throw and keep the higher total.",
+			"one-and-only": "Choose one heroine. Triple her encounter weight. Heart 2 needs 12 stat, date needs 2 items, Heart 5 needs 17 stat and awards 900. Others may date her first.",
+			"social-butterfly": "First Meet reaches Heart 2. Relationships stop at Heart 3.",
+			"rich-kid": "Start with 350 usable reputation.",
+			"king-of-the-hill": "+8 defending power in property fights.",
+			"school-bully": "+8 attacking power in property fights.",
+			"comeback-kid": "Gain 1 Strength and Intelligence after an attacking property loss, up to five times.",
+			"teachers-pet": "+50% usable reputation from positive Global rewards."
+		}
 		for action in game.Actions:
+			var action_id: String = action.ID
+			if action_id.begins_with("select:ability:"):
+				var ability_id := action_id.trim_prefix("select:ability:")
+				if ability_descriptions.has(ability_id):
+					_label(screen, ability_descriptions[ability_id], 15, MINT)
 			_button(action.Label, _command.bind(action.ID, version))
 	elif game.Phase != "finished":
 		_label(screen, "Waiting for everyone to finish choosing…" if game.Phase == "setup" else "Waiting for the active player…")
 	var roll: Dictionary = game.get("Roll", {})
+	var candidates: Array = roll.get("Candidates", [])
+	if candidates.size() == 2:
+		_label(screen, "High Roller  •  %s  /  %s" % [str(candidates[0]), str(candidates[1])], 16, MINT)
 	var throws = roll.get("Throws")
 	if throws:
 		var results := PackedStringArray()
@@ -385,6 +405,10 @@ func _render(game: Dictionary) -> void:
 					break
 		if not selections.is_empty():
 			_label(screen, "   •   ".join(selections), 16, MINT)
+		if p.get("PreferredHeroine", "") != "":
+			_label(screen, "Preferred heroine: " + str(p.PreferredHeroine), 15, MINT)
+		if p.get("Ability", "") == "comeback-kid":
+			_label(screen, "Comeback Kid: %d/5" % int(p.get("ComebackCount", 0)), 15, MINT)
 	_label(screen, "Inventory", 18, GOLD)
 	if int(game.get("Actor", -1)) == int(game.get("Active", -2)):
 		_label(screen, "Action card used this turn" if game.get("ActionCardUsed", false) else "One Action card available this turn", 15, MINT)
@@ -406,7 +430,7 @@ func _render(game: Dictionary) -> void:
 	var heroines: Array = game.get("Heroines", [])
 	if not heroines.is_empty():
 		_label(screen, "Heroines", 18, GOLD)
-		_label(screen, "Meet cards advance friendship through Heart 3. If you cannot advance, choose a reward. Hearts 1–4 each add 100 points to your final score. Heart 5 adds 600.", 15, MINT)
+		_label(screen, "Meet cards advance friendship through Heart 3. If you cannot advance, choose a reward. Hearts 1–4 each add 100 points to your final score. Heart 5 adds 600, or 900 for One and Only’s preferred heroine.", 15, MINT)
 		for heroine in heroines:
 			var config: Dictionary = heroine.Config
 			var lines := PackedStringArray([str(config.Name)])

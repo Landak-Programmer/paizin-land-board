@@ -158,6 +158,9 @@ func (s State) heroineWeight(actor int, c Event) int {
 		}
 		weight += h.HouseModifiers[p.House] + h.ClassModifiers[p.Class] + h.LocationModifiers[s.Locations[p.Position].Kind]
 	}
+	if s.Players[actor].Ability == "one-and-only" && s.Players[actor].PreferredHeroine == c.Heroine {
+		weight *= 3
+	}
 	return weight
 }
 
@@ -259,6 +262,24 @@ func (s State) committed(actor int) bool {
 }
 func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 	p := s.Players[actor]
+	if stage >= 4 && (p.Ability == "social-butterfly" || (p.Ability == "one-and-only" && p.PreferredHeroine != id)) {
+		return "Ability prevents this romance"
+	}
+	if p.Ability == "one-and-only" && p.PreferredHeroine == id {
+		if h.Strength > 0 {
+			h.Strength = max(0, h.Strength-3)
+		}
+		if h.Intelligence > 0 {
+			h.Intelligence = max(0, h.Intelligence-3)
+		}
+		if h.Heart5Strength > 0 {
+			h.Heart5Strength = max(0, h.Heart5Strength-3)
+		}
+		if h.Heart5Intelligence > 0 {
+			h.Heart5Intelligence = max(0, h.Heart5Intelligence-3)
+		}
+		h.Heart4ItemCount = max(0, h.Heart4ItemCount-1)
+	}
 	if p.Hearts[id] != stage-1 {
 		return fmt.Sprintf("Requires Heart %d", stage-1)
 	}
@@ -314,6 +335,10 @@ func (s *State) rewardHeart(actor, stage int, name string) {
 	award := 100
 	if stage == 5 {
 		award = 600
+		p := s.Players[actor]
+		if p.Ability == "one-and-only" && s.configs()[p.PreferredHeroine].Name == name {
+			award = 900
+		}
 	}
 	s.Players[actor].NonUsableReputation += award
 	s.Log = append(s.Log, fmt.Sprintf("%s reached Heart %d with %s and gained %d non-usable reputation", s.Players[actor].Name, stage, name, award))
@@ -324,6 +349,9 @@ func (s State) hasItem(actor int, item string) bool {
 
 // Deck draws check the selected heroine. Global awards can use any eligible friendship.
 func (s State) romanceEligibleFor(actor int, id, item string) bool {
+	if s.Players[actor].Ability == "social-butterfly" || (s.Players[actor].Ability == "one-and-only" && s.Players[actor].PreferredHeroine != id) {
+		return false
+	}
 	if s.hasItem(actor, item) {
 		return false
 	}
@@ -396,6 +424,9 @@ func (s *State) activateRomance(actor int, command string) error {
 		return ErrInvalid
 	}
 	delete(s.Inventory[actor], parts[1])
+	if s.Players[actor].Ability == "one-and-only" && s.Players[actor].PreferredHeroine == parts[2] {
+		h.Heart4ItemCount = max(0, h.Heart4ItemCount-1)
+	}
 	if stage == 4 && h.Heart4ItemCount > 0 {
 		s.Inventory[actor][h.Heart4Item] -= h.Heart4ItemCount
 		if s.Inventory[actor][h.Heart4Item] == 0 {
@@ -446,6 +477,21 @@ func (s State) heroineViews(actor int) []HeroineView {
 		}
 		if v.ConfessionReason == "" && !s.hasItem(actor, Confession) {
 			v.ConfessionReason = "Requires Confession"
+		}
+		if s.Players[actor].Ability == "one-and-only" && s.Players[actor].PreferredHeroine == id {
+			if v.Config.Strength > 0 {
+				v.Config.Strength = max(0, v.Config.Strength-3)
+			}
+			if v.Config.Intelligence > 0 {
+				v.Config.Intelligence = max(0, v.Config.Intelligence-3)
+			}
+			if v.Config.Heart5Strength > 0 {
+				v.Config.Heart5Strength = max(0, v.Config.Heart5Strength-3)
+			}
+			if v.Config.Heart5Intelligence > 0 {
+				v.Config.Heart5Intelligence = max(0, v.Config.Heart5Intelligence-3)
+			}
+			v.Config.Heart4ItemCount = max(0, v.Config.Heart4ItemCount-1)
 		}
 		result = append(result, v)
 	}

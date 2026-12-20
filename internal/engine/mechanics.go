@@ -262,3 +262,23 @@ func (s *State) apply(i int, effects []Effect) error {
 func movementDestination(position, distance, boardSize int) int {
 	return ((position+distance)%boardSize + boardSize) % boardSize
 }
+
+// applyGlobal awards the ability bonus only for direct usable reputation effects.
+func (s *State) applyGlobal(i int, effects []Effect) error {
+	for _, e := range effects {
+		before := s.Players[i].Reputation
+		if err := s.apply(i, []Effect{e}); err != nil {
+			return err
+		}
+		switch e.Type {
+		case "reputation", "global-book-reward", "global-property-reward", "global-exam-mid", "global-exam-final", "global-raffle":
+			gained := s.Players[i].Reputation - before
+			if gained > 0 && s.Players[i].Ability == "teachers-pet" {
+				bonus := gained / 2
+				s.Players[i].Reputation += bonus
+				s.Log = append(s.Log, fmt.Sprintf("%s gained %d reputation from Teacher's Pet", s.Players[i].Name, bonus))
+			}
+		}
+	}
+	return nil
+}

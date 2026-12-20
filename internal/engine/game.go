@@ -14,6 +14,8 @@ import (
 type Player struct {
 	Name                  string
 	Ability, House, Class string
+	PreferredHeroine      string
+	ComebackCount         int
 	Position, Reputation  int
 	NonUsableReputation   int
 	Strength, Intelligent int
@@ -265,6 +267,12 @@ func (s State) actions(actor int) []Action {
 		category := ""
 		if p.Ability == "" {
 			category = "ability"
+		} else if p.Ability == "one-and-only" && p.PreferredHeroine == "" {
+			var actions []Action
+			for _, id := range slices.Sorted(maps.Keys(s.configs())) {
+				actions = append(actions, Action{"select:heroine:" + id, "Choose heroine: " + s.configs()[id].Name})
+			}
+			return actions
 		} else if p.House == "" {
 			category = "house"
 		} else if p.Class == "" {
@@ -441,6 +449,12 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	}
 	power := func(p Player) int { return p.Strength*str + p.Intelligent*intel }
 	a, d := power(s.Players[actor]), power(s.Players[owner])
+	if s.Players[actor].Ability == "school-bully" {
+		a += 8
+	}
+	if s.Players[owner].Ability == "king-of-the-hill" {
+		d += 8
+	}
 	for _, effect := range s.GlobalEffects {
 		if effect.Type == "attack-power" {
 			a += effect.Amount
@@ -525,6 +539,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	}
 	s := current
 	s.Roll.Throws = slices.Clone(current.Roll.Throws)
+	s.Roll.Candidates = slices.Clone(current.Roll.Candidates)
 	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.GlobalHistory = slices.Clone(current.GlobalHistory)
 	s.GlobalEvents = slices.Clone(current.GlobalEvents)
@@ -568,6 +583,16 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		switch parts[1] {
 		case "ability":
 			s.Players[actor].Ability = parts[2]
+			switch parts[2] {
+			case "the-scholar":
+				s.Players[actor].Strength, s.Players[actor].Intelligent = 5, 15
+			case "the-athlete":
+				s.Players[actor].Strength, s.Players[actor].Intelligent = 15, 5
+			case "rich-kid":
+				s.Players[actor].Reputation += 300
+			}
+		case "heroine":
+			s.Players[actor].PreferredHeroine = parts[2]
 		case "house":
 			s.Players[actor].House = parts[2]
 		case "class":
@@ -576,7 +601,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		if s.Phase == "setup" {
 			complete := true
 			for _, player := range s.Players {
-				if player.Ability == "" || player.House == "" || player.Class == "" {
+				if player.Ability == "" || (player.Ability == "one-and-only" && player.PreferredHeroine == "") || player.House == "" || player.Class == "" {
 					complete = false
 				}
 			}
@@ -767,7 +792,8 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	case "choose":
 		for _, c := range s.Catalog[s.Pending.Card].Choices {
 			if "choose:"+c.ID == command {
-				if err := s.resolve(Event{Title: c.Label, Effects: c.Effects}, s.Pending.Targets); err != nil {
+				card := s.Catalog[s.Pending.Card]
+				if err := s.resolve(Event{Title: c.Label, Category: card.Category, GlobalType: card.GlobalType, Effects: c.Effects}, s.Pending.Targets); err != nil {
 					return State{}, err
 				}
 				s.Pending = nil
@@ -1018,6 +1044,17 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	}
 	if card.HeroineMode == "meet" {
 		s.Log = append(s.Log, card.Title)
+		p := &s.Players[s.Active]
+		if p.Ability == "social-butterfly" && p.Hearts[card.Heroine] < 2 {
+			if p.Hearts == nil {
+				p.Hearts = map[string]int{}
+			}
+			for p.Hearts[card.Heroine] < 2 {
+				p.Hearts[card.Heroine]++
+				s.rewardHeart(s.Active, p.Hearts[card.Heroine], card.HeroineConfig.Name)
+			}
+			return nil
+		}
 		if s.encounter(s.Active, card) {
 			return nil
 		}
@@ -1081,7 +1118,13 @@ func (s *State) resolve(e Event, targets []int) error {
 	s.Log = append(s.Log, e.Title)
 	for _, i := range targets {
 		if s.Players[i].eligible(e.Requires) {
-			if err := s.apply(i, e.Effects); err != nil {
+			var err error
+			if e.Category == "global" && e.GlobalType != "" {
+				err = s.applyGlobal(i, e.Effects)
+			} else {
+				err = s.apply(i, e.Effects)
+			}
+			if err != nil {
 				return err
 			}
 			if e.HeroineMode == "item" || (e.Category == "global" && e.GlobalType != "") {
