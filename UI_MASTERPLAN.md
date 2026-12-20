@@ -4,36 +4,81 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 ## Current handoff
 
-| Last verified | Active work | Next action | Accepted sources and evidence | Open issues |
-|---|---|---|---|---|
-| 00 · Visual benchmark | 01 · Campus and HUD remains open | Open the target, inspect the current scene and build the Gate sample below | [Campus target](docs/ui/campus-target.png) | No verified live match to the target yet |
+| Last verified stage | Resume | First action | Evidence |
+|---|---|---|---|
+| None recorded | First unchecked stage | Reconcile the live implementation with the log, then select the first uncovered batch | [Evidence log](#evidence-log) |
 
-## How each agent continues
+## Execution workflow for every stage
 
-1. Read [AGENTS.md](AGENTS.md), [UI_GUIDE.md](UI_GUIDE.md) and the handoff above. Inspect [frontend/main.gd](frontend/main.gd), the actual seat view, the previous step’s result and the current stage. For a targeted request, work on that scope directly. For “continue the UI”, resume the first unfinished batch.
-2. Each numbered step inherits the previous step's verified result. Earlier numbers in the instructions identify additional sources to reuse. Check existing work against the exit test before creating anything. Repair a missing dependency only as far as needed for this task. Preserve working screens while replacing individual parts.
-3. Take one coherent interaction or one small art batch at a time. For art, cap a batch at one character, three locations or five cards or icons. Split a long interaction into the normal result, then alternatives, then recovery. Continue within the requested scope without waiting for approval of individual images.
-4. Produce the smallest useful change in the real Godot scene. Prefer existing portraits, frames, icons, editable shapes, animation and particles. Generate artwork on demand when reuse cannot express the subject. A reference can be satisfied by a working component, a pose in an animation or a tested state. Avoid generating screenshots of controls to use as the UI.
-5. Run the exit check and relevant [README checks](README.md) required by AGENTS. Review at 540 × 760 and a tall phone size, then check desktop and the affected seats. Record what actually ran. If a check fails or cannot run, keep the stage open and record the exact remaining check.
-6. Replace the current handoff before ending a progression task. Append one line under **Evidence log** with step, covered IDs or live keys, created or reused paths, result and next uncovered batch. Mark a step complete only after all its batches pass. Preserve prior evidence. Never include credentials or private player data.
-7. The implementing agent owns visual review and corrections. Continue without requesting design sign-off. Review the combined work at 05, 11, 23, 31 and 36. Fix visual regressions at their source before carrying them forward. Stay within the requested scope and existing stack.
+**Scope first.** A request to plan, document or audit a workflow ends with the requested documentation or report. Do not generate artwork, implement a stage or advance the handoff for that request. For a targeted change, apply the relevant checks without expanding into unrelated stages. For “continue the UI”, run the following loop. The agent makes routine design decisions, compares results and fixes defects without waiting for user sign-off.
 
-### Example handoff
+### 1. Resolve the work
 
-After the first batch of 32, record “31 verified · 32 active · L002–L004 checked · next L005–L007 · reuse the Gate camera and previous shadow settings”. Include actual source and test paths in the log. The next agent starts with Taman Gallantry.
+- Read the handoff, the [evidence log](#evidence-log), the first unfinished step and its **Pass** and **Coverage** lines. Inspect the previous verified output and any earlier step named in the instructions. Open the actual source files and references. A checked box alone cannot establish what to reuse.
+- If the handoff is stale, reconcile it with the current checkout and recorded evidence. Verify existing work before rebuilding it. Resume a partial batch at its first uncovered ID. If a prerequisite is missing, restore only what this batch needs and record the dependency. Keep working features intact.
+- Resolve IDs using [Reading the steps](#reading-the-steps), [Named art batches](#named-art-batches) and [Reference lookup](#reference-lookup). Use the first applicable named batch or one coherent interaction. Split art work into at most one character, three locations or five cards or icons per batch. Separate ordinary outcomes, alternatives and recovery where needed.
+- Write a short working brief before implementation. Identify the stage, exact IDs, inherited files, seat and state, intended change, what must stay consistent and observable pass conditions. Include how to reach the state with legitimate game actions. No Excel download or extra user prompt is needed.
+
+### 2. Establish a visual target before building
+
+Capture the current state for comparison. For a new state, use the closest existing view and record the difference. Inspect the actual pixels of the closest verified reference for this type of work. The [campus concept](docs/ui/campus-target.png) establishes the overall art direction. Use its material and lighting cues only where relevant. Live game data governs layout, identities, text, choices and values.
+
+Choose the applicable rows below. Combine rows for mixed interactions. Record the reference path and two or three visible features the implementation must preserve.
+
+| Work | Reference to inspect or create | What must be visible in the result |
+|---|---|---|
+| Board, buildings and scenery | Neighboring tile and shared camera view | Matching perspective, bevel depth, directional shadows and a clear route at play scale |
+| Portraits, pieces and poses | Identity source and actual portrait or piece crop | Consistent face, uniform and silhouette, readable expression, grounded feet for pieces |
+| Cards, items and icons | Frame family and one related illustration at final size | Distinct subject, clean crop, coherent materials, space for live text and no emoji substitutes |
+| HUD, menus and decisions | Closest verified screen and its controls | Actor, context and next action read in order. Pressed, disabled and pending states stay distinct |
+| Movement, impacts and transitions | Existing motion capture or a short key-pose sequence | Clear origin, contact, consequence and settled result. The outcome survives shortened motion |
+| Multi-seat outcomes, recovery and results | Prior interaction plus affected seat views | Correct recipient, public versus private information, lasting outcome and reachable next action |
+
+If no suitable reference exists, establish **one representative target for the missing visual decision** before scaling up. Reuse an existing source, compose a design study or generate one focused reference as needed. Use the brief below. Inspect it, correct inconsistencies and save the reusable source under a stable repository path. A state variant that reuses a verified component only needs the existing reference and a defined change. Never treat a rough baseline as the quality target.
+
+> Create one [asset, view or short pose sequence] for [state and subject]. Match [attached source] in [specific features]. Change only [visible difference]. Compose for [viewport or crop] with [focal point and safe area]. Preserve [identity, lighting, scale or hierarchy]. Leave [live fields] editable. Exclude unrelated controls, slide furniture, fake data and generic placeholders. The result must show [observable visual checks].
+
+Replace every bracketed field from the working brief. Keep new references separate from runtime assets. Preserve sources, rights and creation settings. If a tool is unavailable, use an existing compatible technique or continue independent work. Document a real blocker if the target still cannot be established.
+
+### 3. Prove one sample, then expand
+
+1. Integrate the smallest representative unit into the running game with real state and existing controls. Keep the surrounding experience usable. Use the same camera, framing and seat as the baseline where possible.
+2. Inspect the live capture beside the target at phone size, then inspect the relevant detail at full size. Name each visible mismatch, change the source responsible and recapture. Check for flat stand-ins, generic controls, inconsistent scale, muddy contrast, clipped content and effects hiding a decision.
+3. Expand only after that sample passes the applicable visual checks and the relevant part of the stage’s **Pass** line. Reuse the verified asset or component for related states. Inspect the expanded batch in context, including the hardest crop or longest label. A failed sample stays in the current batch until corrected.
+4. Continue through the requested scope. Batch boundaries are checkpoints for the agent. Do not pause for routine design approval or generate every possible reference up front.
+
+### 4. Verify the integrated result
+
+- Follow [UI_GUIDE.md](UI_GUIDE.md) and the checks in [AGENTS.md](AGENTS.md) and [README.md](README.md). For frontend changes run the pinned Godot import, headless startup and Web export, then exercise the exported game in a supported browser.
+- Inspect 540 × 760, 360 × 640 and desktop. Check the active seat and any affected observer or recipient. Verify the normal path, relevant alternatives and recovery. For motion, inspect the transition and a settled still. Recheck the prior interaction that leads into this one.
+- Compare against the reference **and** the step’s functional exit condition. Record what changed visibly and what the player can now do. A concept image, passing build, code review or textual claim cannot substitute for seeing the live result.
+- If a check fails, fix and rerun it. If verification is genuinely blocked, keep the step open, preserve progress and name the exact unrun check and recovery action. Never record an unobserved pass.
+
+### 5. Leave a reproducible handoff
+
+Append a row to the evidence log per completed or interrupted batch. Use paths another agent can open, with the source revision and reproduction steps where useful. Keep durable, sanitized reference and comparison evidence with the project. Exclude tokens, private account details, hidden hands and machine-only temporary paths. Reuse existing captures rather than duplicating identical files.
+
+| Status | When to use | Handoff action |
+|---|---|---|
+| In progress | Some IDs or checks remain | Keep the step unchecked and identify the next state or ID |
+| Blocked | A concrete dependency prevents completion | Record the failed attempt, remaining check and exact recovery action |
+| Verified batch | This batch passed visual and functional checks | Record created and reused IDs, then resume the next uncovered batch |
+| Verified stage | Every required ID is accounted for and the complete exit test passed | Check the step, update the current handoff and point to the next step’s first batch |
+
+A reused ID needs a source path and a verified state. A paired X entry needs both a peak and the sequence. Record a deferral only for an explicitly optional, unsupported concept. Never count missing required work as reused or deferred. At each transition, carry forward the verified sources and decisions, then check that the next agent can start from the handoff alone.
 
 ## Shared production rules
 
 - **Source of truth.** Read [GAME_RULES.md](GAME_RULES.md), [CONTENT_GUIDE.md](CONTENT_GUIDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Consult the current room and `internal/store/default_*.go` for names, order and content. The Go engine determines actions, costs, outcomes and visibility. The client presents confirmed state. Record catalog changes by stable content key when numbering drifts.
-- **Depth.** Target a miniature Malaysian campus with raised bevels, visible side faces, planted pieces, layered silhouettes and contact shadows. Start with an orthographic 45° azimuth, 35° elevation and upper-left light as a proposal. Preserve the accepted camera. Blender can render offline sprites. Godot remains native 2D with Compatibility rendering.
-- **Style.** Start with original anime portraits, compact chibi pieces, navy, ivory, brass and restrained teal. Reuse the accepted palette, uniform, face, proportions and pivots. Leave room for live names and values. Use original illustrated symbols and legible silhouettes.
-- **Generation brief.** For each needed image, specify one subject and state, attach the closest accepted source and actual crop, name the details to preserve and describe the change. Request one isolated asset with clear margins or one full-bleed portrait scene. Exclude decks, annotation panels, fake labels, emoji and unrelated controls. Review the result at actual display size before reuse. Save editable sources, settings, origin, rights and any attribution alongside the work.
+- **Depth.** Target a miniature Malaysian campus with raised bevels, visible side faces, planted pieces, layered silhouettes and contact shadows. Start with an orthographic 45° azimuth, 35° elevation and upper-left light as a proposal. Preserve the verified camera. Blender can render offline sprites. Godot remains native 2D with Compatibility rendering.
+- **Style.** Start with original anime portraits, compact chibi pieces, navy, ivory, brass and restrained teal. Reuse the verified palette, uniform, face, proportions and pivots. Leave room for live names and values. Use original illustrated symbols and legible silhouettes.
+- **Generation brief.** For each needed image, specify one subject and state, attach the closest verified source and actual crop, name the details to preserve and describe the change. Request one isolated asset with clear margins or one full-bleed portrait scene. Exclude decks, annotation panels, fake labels, emoji and unrelated controls. Review the result at actual display size before reuse. Save editable sources, settings, origin, rights and any attribution alongside the work.
 - **Suggested crops.** Square miniature or icon, 2:3 full figure or card, 4:3 illustration window, 9:16 phone composition adapted to the real viewport. Keep text and interactive regions separate. Check alpha edges, readable tap targets and focus. Never make a secret hand visible to another seat.
 - **Motion.** Use the same subjects and camera through anticipation, travel, contact, impact, recovery and settled result. Inspect a peak frame and the whole sequence. Draw a six-beat storyboard only when timing or staging remains unclear. Short motion must leave the same readable outcome and usable next control.
 
 ## Reading the steps
 
-Every step has a checkbox, work instruction, exit check and coverage IDs. IDs identify reference intent, not a generation count. Ranges are inclusive. The current step and the accepted sources replace the old Excel batch order and attachment instructions.
+Every step has a checkbox, work instruction, exit check and coverage IDs. IDs identify reference intent, not a generation count. Ranges are inclusive. The current step and the verified sources replace the old Excel batch order and attachment instructions.
 
 | Prefix | Coverage | Prefix | Coverage |
 |---|---|---|---|
@@ -44,29 +89,11 @@ Every step has a checkbox, work instruction, exit check and coverage IDs. IDs id
 | G | 56 Global cards | F | 71 visual effects |
 | X | Paired motion and storyboard, e.g. X009 covers M009 and B009 | M and B | 33 peaks and 33 sequences |
 
-## 00 · Visual benchmark
-
-![Portrait campus concept with enamel route, illustrated seats, Gate and dice](docs/ui/campus-target.png)
-
-Open the [full-size image](docs/ui/campus-target.png) before styling anything. This original OpenAI image generation concept (1024 × 1536, generated for this project) establishes the finish for the board, portraits, chibis and controls. Keep it outside the runtime. Derive the card face from the navy and brass deck at lower right when stage 04 needs it.
-
-**Carry forward** the warm sun and cool undercuts, visible ivory tops over deep navy tile walls, varied palms and rooflines, arcade shadows, character silhouettes, gold-framed portrait crops and single dominant lacquered Roll command. Keep quieter space behind the route and labels. Match the quality of the illustration even where the layout needs to change.
-
-**Correct the concept in play.** Use room geometry, all 40 shipped positions, four correctly located corners and the actual direction of travel. Ground pieces on their space even after they separate. Keep dice clear of feet. Use real names, current values, next Global milestone and only legal actions. Preserve sane margins at shorter aspect ratios. Never trace the sample icon order or bake this picture, dice results, labels or controls into a screen.
-
-### Visual test for every stage
-
-1. Before broad production, inspect the target and an actual baseline at the same display size. Choose the smallest representative interaction and identify the two most visible gaps. Reuse earlier finished work where available.
-2. Build that sample in the running game. Compare the result against the target at phone scale and inspect a full-size crop for lighting, edge quality and contact. Correct weak art or layout before multiplying it across the catalog. Preserve the existing functional path during iteration.
-3. Capture the corrected result with the same state and framing. Log the before and after evidence paths, the specific visual change, any remaining gap and the next batch. Review the rendered view directly. Passing tests, a generated concept or a written description alone cannot close a visual step. Keep an unresolved step open and address fixable gaps within the same task.
-
 ## Visual direction
 
 - [ ] **01 · Campus and HUD**
-  - **First sample** — Render Gate and three adjoining tiles in the live scene. Show a tiled roof, recessed arch, pillars and lanterns. Use highlights along bevels, visible side walls and soft ground shadows. Check the join between the raised path and the Gate landing before repeating the tile.
-  - **Compose the whole view** — Extend the route using that asset. Layer the courtyard, clock tower, covered walkways, foreground planting and distant landscape. Use distinct tree shapes and a consistent light direction. Keep the route visually stronger than the garden.
-  - **Show the opening turn** — Bring forward the minimum portrait, chibi and dice art needed here. Reuse it for 02, 03 and 08. Anchor four identifiable pieces at Gate with shadows. Match each to a compact portrait. Put two glossy ivory dice with recessed pips above one sculpted crimson and brass Roll button. Keep secondary choices reachable without displacing the board.
-  - **Pass** — Inspect 540 × 760 and 360 × 640 captures. In each, identify the actor, piece, Gate, spendable balance and Roll without scrolling. Check the pressed state and confirm the live roll still works. Flat placeholder geometry, detached numbers, a blank surround or default form controls fail this check. Save source paths, tile footprint, palette and both comparisons. Later stages expand pose sets, landmarks and interactions.
+  - Inspect the current board and capture the same seat at both target sizes. Compose Gate, a raised tile, the route and a compact four-seat HUD with one primary command.
+  - **Pass** — The active tile, next action and spendable balance read together. Record the camera, palette, tile footprint, control states and baseline capture.
   - **Coverage** — D001–D002, D004–D005, L001, L051, U001–U014
 
 - [ ] **02 · Portraits**
@@ -436,7 +463,7 @@ Within each row, read left to right in ID order. For X, check both the peak pose
 
 ## Evidence log
 
-| Step and batch | Covered or reused | Source paths and checks | Next work or blocker |
-|---|---|---|---|
-| Planning | Workbook mapped to 36 steps | No UI implementation verified by this entry | 01 baseline |
-| 00 | Visual direction | [Campus concept](docs/ui/campus-target.png) inspected for materials, composition and gameplay discrepancies | 01 · Gate sample and live comparison |
+Planning history only. The original mapping covered 36 stages. The [campus concept](docs/ui/campus-target.png) was inspected for materials, composition and gameplay discrepancies. Neither planning activity verified a live stage.
+
+| Stage, batch and status | Created or reused IDs and source paths | Reference, baseline and live evidence | Reproduction, checks and observed result | Next action or blocker |
+|---|---|---|---|---|
