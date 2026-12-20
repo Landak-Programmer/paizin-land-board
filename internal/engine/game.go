@@ -95,7 +95,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 	if len(names) != PlayerCount || len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
 		return State{}, errors.New("invalid setup")
 	}
-	if err := validateHeroineCatalog(r.Cards); err != nil {
+	if err := validateHeroineCatalog(r.Cards, r.RequireGlobalCalendar); err != nil {
 		return State{}, err
 	}
 	if err := validateGlobalCalendar(r.Cards); err != nil {
@@ -138,7 +138,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 				for _, item := range required {
 					found := false
 					for _, candidate := range r.Cards {
-						if candidate.Category == "action" && candidate.RomanticCard == item {
+						if candidate.Category == "heroine" && candidate.RomanticCard == item {
 							found = true
 							break
 						}
@@ -844,7 +844,10 @@ func (s *State) land() error {
 			globals = append(globals, id)
 			continue
 		}
-		if s.cardEligible(s.Active, card) && p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+		if card.HeroineMode != "" && card.HeroineMode != "meet" {
+			continue
+		}
+		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
 			groups[card.Category] = append(groups[card.Category], id)
 		}
 	}
@@ -875,7 +878,7 @@ func (s *State) land() error {
 	}
 	s.Phase = "end"
 	kinds := []string{"action", "global", "heroine"}
-	baseWeights := map[string]float64{"action": 64, "global": 25, "heroine": 49}
+	baseWeights := map[string]float64{"action": 64, "global": 25, "heroine": 81}
 	total := 0.0
 	for _, kind := range kinds {
 		if len(groups[kind]) > 0 {
@@ -902,22 +905,11 @@ func (s *State) land() error {
 		}
 	}
 	ids := groups[chosen]
-	sort.Strings(ids)
 	id := ids[0]
 	if chosen == "heroine" {
-		totalWeight := 0
-		for _, candidate := range ids {
-			totalWeight += s.heroineWeight(s.Active, s.Catalog[candidate])
-		}
-		roll := s.draw(totalWeight)
-		for _, candidate := range ids {
-			roll -= s.heroineWeight(s.Active, s.Catalog[candidate])
-			if roll < 0 {
-				id = candidate
-				break
-			}
-		}
+		id = s.drawHeroine(ids)
 	} else if chosen == "action" || (chosen == "global" && calendar) {
+		sort.Strings(ids)
 		totalWeight := 0
 		for _, candidate := range ids {
 			totalWeight += max(1, s.Catalog[candidate].DrawWeight)
@@ -1013,8 +1005,14 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 		}
 		return nil
 	}
-	if card.Category == "heroine" && card.HeroineConfig != nil {
-		s.encounter(s.Active, card)
+	if card.HeroineMode == "meet" {
+		s.Log = append(s.Log, card.Title)
+		if s.encounter(s.Active, card) {
+			return nil
+		}
+	}
+	if card.HeroineMode != "" && card.HeroineMode != "meet" {
+		card.Title = s.configs()[card.Heroine].Name + " • " + card.Title
 	}
 	targets := []int{s.Active}
 	if card.Target == "all" {
@@ -1052,7 +1050,9 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	}
 	s.Pending = &Decision{id, targets}
 	s.Phase = "choose"
-	s.Log = append(s.Log, card.Title)
+	if card.HeroineMode != "meet" {
+		s.Log = append(s.Log, card.Title)
+	}
 	return nil
 }
 
@@ -1073,7 +1073,7 @@ func (s *State) resolve(e Event, targets []int) error {
 			if err := s.apply(i, e.Effects); err != nil {
 				return err
 			}
-			if e.Category == "global" && e.GlobalType != "" {
+			if e.HeroineMode == "item" || (e.Category == "global" && e.GlobalType != "") {
 				for _, effect := range e.Effects {
 					if effect.Type != "inventory" || effect.Amount <= 0 {
 						continue
@@ -1276,7 +1276,16 @@ func (s State) View(actor int) View {
 	}
 	if s.Pending != nil {
 		v.Prompt = s.Catalog[s.Pending.Card].Title
-		v.PromptDescription = s.Catalog[s.Pending.Card].Description
+		pending := s.Catalog[s.Pending.Card]
+		v.PromptDescription = pending.Description
+		if pending.HeroineMode == "meet" {
+			stage := s.Players[s.Active].Hearts[pending.Heroine] + 1
+			reason := "Friendship already at Heart 3 or higher"
+			if stage <= 3 {
+				reason = s.reason(s.Active, pending.Heroine, *pending.HeroineConfig, stage)
+			}
+			v.PromptDescription = reason + ". Choose a reward."
+		}
 	}
 	if s.PendingReveal != "" && actor == s.Active {
 		v.Prompt = s.Catalog[s.PendingReveal].Title

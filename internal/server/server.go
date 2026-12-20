@@ -144,7 +144,7 @@ func (s *service) join(id string, u store.User) error {
 			return fmt.Errorf("unknown card type %s", row.Type)
 		}
 		globalTarget := card.Target == "all" || (card.GlobalType != "" && (card.Target == "board" || card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class" || card.Target == "lowest-score"))
-		if card.Category != row.Type || card.Title == "" || (row.Type == "global" && !globalTarget) || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
+		if card.Category != row.Type || card.Title == "" || (row.Type == "global" && !globalTarget) || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "" && card.HeroineMode != "romantic") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
 			if row.Type == "global" && card.GlobalType != "" {
 				return fmt.Errorf("%w: invalid card %s", engine.ErrGlobalCatalog, row.ID)
 			}

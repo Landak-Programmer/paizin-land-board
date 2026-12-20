@@ -1,10 +1,10 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 )
@@ -23,14 +23,51 @@ type HeroineView struct {
 	MiniActive, MajorActive bool
 }
 
-// validateHeroineCatalog keeps incomplete content out of the progression path
-// while allowing legacy heroine cards without progression configuration.
-func validateHeroineCatalog(cards map[string]Event) error {
-	configs := map[string]HeroineConfig{}
+// Only Meet cards carry the heroine's configuration and selection weight.
+func validateHeroineCatalog(cards map[string]Event, shipped bool) error {
+	roles := map[string]map[string]bool{}
+	romance := map[string]bool{}
 	var maxHeroineWeight, maxActionWeight uint64
-	for _, c := range cards {
-		if c.RomanticCard != "" && (c.Category != "action" || (c.RomanticCard != DateInvitation && c.RomanticCard != Confession) || len(c.Effects) != 0 || len(c.Choices) != 0) {
-			return errors.New("invalid romantic card")
+	for id, c := range cards {
+		if c.HeroineMode != "" && (id == "" || c.Title == "" || c.Category != "heroine" || c.Target != "self" || c.ActionMode != "" || c.Requires.Reputation != 0) {
+			return fmt.Errorf("invalid heroine card %s", id)
+		}
+		if c.RomanticCard != "" || c.HeroineMode == "romantic" {
+			if c.HeroineMode != "romantic" || id != c.RomanticCard || (c.RomanticCard != DateInvitation && c.RomanticCard != Confession) || romance[c.RomanticCard] || c.Heroine != "" || c.HeroineConfig != nil || len(c.Effects)+len(c.Choices) != 0 {
+				return fmt.Errorf("invalid or duplicate romantic card %s", id)
+			}
+			romance[c.RomanticCard] = true
+		} else if c.HeroineMode != "" {
+			if c.Heroine == "" || (c.HeroineMode == "meet") != (c.HeroineConfig != nil) {
+				return fmt.Errorf("invalid heroine configuration on %s", id)
+			}
+			switch c.HeroineMode {
+			case "meet", "ordinary", "special":
+				if len(c.Choices) != 2 || len(c.Effects) != 0 || (c.Choices[0].Requires.Reputation > 0 && c.Choices[1].Requires.Reputation > 0) {
+					return fmt.Errorf("invalid encounter choices on %s", id)
+				}
+			case "item":
+				if len(c.Effects) == 0 || len(c.Choices) != 0 {
+					return fmt.Errorf("invalid item encounter %s", id)
+				}
+			default:
+				return fmt.Errorf("unknown heroine mode on %s", id)
+			}
+			if !validHeroineItems(c.Effects) {
+				return fmt.Errorf("invalid item reward on %s", id)
+			}
+			for _, option := range c.Choices {
+				if len(option.Effects) == 0 || !validHeroineItems(option.Effects) {
+					return fmt.Errorf("invalid encounter reward on %s", id)
+				}
+			}
+			if roles[c.Heroine] == nil {
+				roles[c.Heroine] = map[string]bool{}
+			}
+			if roles[c.Heroine][c.HeroineMode] {
+				return fmt.Errorf("duplicate %s for %s", c.HeroineMode, c.Heroine)
+			}
+			roles[c.Heroine][c.HeroineMode] = true
 		}
 		if c.DrawWeight < 0 || uint64(c.DrawWeight) > 1<<32 {
 			return errors.New("invalid card weight")
@@ -41,7 +78,7 @@ func validateHeroineCatalog(cards map[string]Event) error {
 		}
 		if c.HeroineConfig != nil {
 			h := *c.HeroineConfig
-			if c.Category != "heroine" || c.Heroine == "" || strings.Contains(c.Heroine, ":") || h.Name == "" || h.Strength < 0 || h.Intelligence < 0 || h.Heart4ItemCount < 0 || h.Heart5Strength < 0 || h.Heart5Intelligence < 0 || (h.Heart4ItemCount > 0 && h.Heart4Item == "") {
+			if c.HeroineMode != "meet" || c.Heroine == "" || strings.Contains(c.Heroine, ":") || h.Name == "" || h.Strength < 0 || h.Intelligence < 0 || h.Heart4ItemCount < 0 || h.Heart5Strength < 0 || h.Heart5Intelligence < 0 || (h.Heart4ItemCount > 0 && h.Heart4Item == "") {
 				return errors.New("invalid heroine configuration")
 			}
 			for _, modifiers := range []map[string]int{h.HouseModifiers, h.ClassModifiers, h.LocationModifiers} {
@@ -54,19 +91,52 @@ func validateHeroineCatalog(cards map[string]Event) error {
 				}
 				weight += uint64(largest)
 			}
-			if previous, ok := configs[c.Heroine]; ok && !reflect.DeepEqual(previous, h) {
-				return errors.New("conflicting heroine configuration")
-			}
-			configs[c.Heroine] = h
+			weight += 10 // Compatible Heart 2 location.
 		}
-		if c.Category == "heroine" {
+		if c.Category == "heroine" && (c.HeroineMode == "" || c.HeroineMode == "meet") {
 			maxHeroineWeight += weight
 		}
 		if maxHeroineWeight > 1<<32 || maxActionWeight > 1<<32 {
 			return errors.New("total card weight exceeds random draw range")
 		}
 	}
+	if shipped {
+		for _, id := range []string{"yaz", "alyaa", "roze", "honey"} {
+			if roles[id] == nil {
+				return fmt.Errorf("missing heroine encounters for %s", id)
+			}
+		}
+	}
+	if len(roles)+len(romance) > 0 {
+		if len(romance) != 2 || len(roles) == 0 {
+			return errors.New("incomplete heroine or romantic deck")
+		}
+		for heroine, modes := range roles {
+			if len(modes) != 4 {
+				return fmt.Errorf("incomplete encounters for %s", heroine)
+			}
+		}
+		for _, c := range cards {
+			if c.Category == "heroine" && c.HeroineMode == "" {
+				return errors.New("missing heroine mode")
+			}
+		}
+	}
 	return nil
+}
+
+func validHeroineItems(effects []Effect) bool {
+	granted := false
+	for _, e := range effects {
+		if e.Type != "inventory" {
+			continue
+		}
+		if granted || e.Amount != 1 || e.Item == "" || e.Item == DateInvitation || e.Item == Confession {
+			return false
+		}
+		granted = true
+	}
+	return true
 }
 
 func (s State) configs() map[string]HeroineConfig {
@@ -83,10 +153,94 @@ func (s State) heroineWeight(actor int, c Event) int {
 	if c.HeroineConfig != nil {
 		p := s.Players[actor]
 		h := c.HeroineConfig
+		if p.Hearts[c.Heroine] == 2 && s.reason(actor, c.Heroine, *h, 3) == "" {
+			weight += 10
+		}
 		weight += h.HouseModifiers[p.House] + h.ClassModifiers[p.Class] + h.LocationModifiers[s.Locations[p.Position].Kind]
 	}
 	return weight
 }
+
+// Sort by heroine, independent of encounter IDs and catalog iteration order.
+func (s *State) drawHeroine(ids []string) string {
+	slices.SortFunc(ids, func(a, b string) int {
+		return cmp.Or(cmp.Compare(s.Catalog[a].Heroine, s.Catalog[b].Heroine), cmp.Compare(a, b))
+	})
+	total := 0
+	for _, id := range ids {
+		total += s.heroineWeight(s.Active, s.Catalog[id])
+	}
+	roll := s.draw(total)
+	for _, id := range ids {
+		c := s.Catalog[id]
+		roll -= s.heroineWeight(s.Active, c)
+		if roll >= 0 {
+			continue
+		}
+		if c.HeroineMode == "" {
+			return id
+		}
+		return s.drawEncounter(id, c)
+	}
+	panic("empty heroine draw")
+}
+
+func (s *State) drawEncounter(meet string, c Event) string {
+	a := s.Active
+	heart := s.Players[a].Hearts[c.Heroine]
+	if heart == 2 && s.reason(a, c.Heroine, *c.HeroineConfig, 3) == "" {
+		return meet
+	}
+	// Fixed order keeps the seeded roll independent of map iteration.
+	ids := [5]string{meet}
+	for id, card := range s.Catalog {
+		if card.HeroineMode == "romantic" {
+			if s.romanceEligibleFor(a, c.Heroine, card.RomanticCard) {
+				ids[4] = id
+			}
+			continue
+		}
+		if card.Heroine != c.Heroine {
+			continue
+		}
+		switch card.HeroineMode {
+		case "ordinary":
+			ids[1] = id
+		case "item":
+			ids[2] = id
+		case "special":
+			ids[3] = id
+		}
+	}
+	weights := encounterWeights(heart, ids[4] != "")
+	total := 0
+	for _, w := range weights {
+		total += w
+	}
+	roll := s.draw(total)
+	for i, w := range weights {
+		roll -= w
+		if roll < 0 {
+			return ids[i]
+		}
+	}
+	panic("empty encounter draw")
+}
+
+func encounterWeights(heart int, romantic bool) [5]int {
+	switch heart {
+	case 3, 4:
+		if romantic {
+			return [5]int{10, 6, 6, 6, 42}
+		}
+		return [5]int{10, 6, 6, 6, 0}
+	case 5:
+		return [5]int{25, 25, 25, 25, 0}
+	default:
+		return [5]int{70, 10, 10, 10, 0}
+	}
+}
+
 func (s State) partner(id string) int {
 	for i, p := range s.Players {
 		if p.Hearts[id] >= 4 {
@@ -143,22 +297,23 @@ func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 	}
 	return ""
 }
-func (s *State) encounter(actor int, c Event) {
+func (s *State) encounter(actor int, c Event) bool {
 	stage := s.Players[actor].Hearts[c.Heroine] + 1
 	if stage > 3 || s.reason(actor, c.Heroine, *c.HeroineConfig, stage) != "" {
-		return
+		return false
 	}
 	if s.Players[actor].Hearts == nil {
 		s.Players[actor].Hearts = map[string]int{}
 	}
 	s.Players[actor].Hearts[c.Heroine] = stage
 	s.rewardHeart(actor, stage, c.HeroineConfig.Name)
+	return true
 }
 
 func (s *State) rewardHeart(actor, stage int, name string) {
 	award := 100
 	if stage == 5 {
-		award = 1100
+		award = 600
 	}
 	s.Players[actor].NonUsableReputation += award
 	s.Log = append(s.Log, fmt.Sprintf("%s reached Heart %d with %s and gained %d non-usable reputation", s.Players[actor].Name, stage, name, award))
@@ -166,22 +321,28 @@ func (s *State) rewardHeart(actor, stage int, name string) {
 func (s State) hasItem(actor int, item string) bool {
 	return actor < len(s.Inventory) && s.Inventory[actor][item] > 0
 }
+
+// Deck draws check the selected heroine. Global awards can use any eligible friendship.
+func (s State) romanceEligibleFor(actor int, id, item string) bool {
+	if s.hasItem(actor, item) {
+		return false
+	}
+	heart := s.Players[actor].Hearts[id]
+	switch item {
+	case DateInvitation:
+		return heart == 3 && s.partner(id) < 0 && !s.committed(actor)
+	case Confession:
+		return heart == 4 && s.partner(id) == actor
+	}
+	return false
+}
+
 func (s State) cardEligible(actor int, c Event) bool {
 	if c.RomanticCard == "" {
 		return true
 	}
-	if s.hasItem(actor, c.RomanticCard) {
-		return false
-	}
-	configs := s.configs()
-	for id, heart := range s.Players[actor].Hearts {
-		if _, ok := configs[id]; !ok {
-			continue
-		}
-		if c.RomanticCard == DateInvitation && heart == 3 && s.partner(id) < 0 && !s.committed(actor) {
-			return true
-		}
-		if c.RomanticCard == Confession && heart == 4 && s.partner(id) == actor {
+	for id := range s.configs() {
+		if s.romanceEligibleFor(actor, id, c.RomanticCard) {
 			return true
 		}
 	}
@@ -198,7 +359,7 @@ func (s *State) addRomanticCard(actor int, c Event) error {
 		s.Inventory[actor] = map[string]int{}
 	}
 	s.Inventory[actor][c.RomanticCard] = 1
-	s.Log = append(s.Log, c.Title)
+	s.Log = append(s.Log, s.Players[actor].Name+" received a romantic card")
 	return nil
 }
 func (s State) romanticActions(actor int) []Action {

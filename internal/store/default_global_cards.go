@@ -33,7 +33,7 @@ func DefaultGlobalCards() []Card {
 		"global-perhimpunan-pertama":           "Everyone receives a random usable Action card.",
 		"global-larian-jalan-raya":             "A random house gains 150 reputation and 1 Strength per member.",
 		"global-hari-sukan-tahunan":            "The house with the highest average Strength gains 200 reputation and an Energy Drink per member.",
-		"global-peperiksaan-pertengahan-tahun": "Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive two Buku Nota.",
+		"global-peperiksaan-pertengahan-tahun": "Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive one Buku Nota.",
 		"global-cuti-pertengahan-tahun":        "Everyone moves to Gate and gains 200 reputation.",
 		"global-hari-kantin":                   "Property visit payments double until the final examination.",
 		"global-peperiksaan-akhir-tahun":       "Intelligence 20 or higher gains 250 reputation, 15–19 gains 100. The best class gains 150 and Kad Kebal. Eligible players receive missing romantic cards and may use romantic actions anywhere until school ends.",
@@ -42,7 +42,7 @@ func DefaultGlobalCards() []Card {
 	}
 	randomDescriptions := []string{
 		"Each player randomly gains 2 Strength or 2 Intelligence.", "Everyone receives two Pensil and one Buku Nota.", "Everyone gains 1 Strength and 50 reputation.", "Everyone moves to a random academic location.", "Everyone receives Nama Baik.", "A random class receives Kabel Kuat and Sijil Penyertaan per member.",
-		"Everyone gains 2 Strength.", "A random house receives Energy Drink and Senior Backup per member.", "Each player uses one die on their next ordinary roll.", "A random house receives three Bola per member.", "Attackers gain 5 power until Hari Sukan Tahunan.", "A random house receives Kasut Sukan and Double Ticket per member.",
+		"Everyone gains 2 Strength and one Bola.", "A random house receives Energy Drink and Senior Backup per member.", "Each player uses one die on their next ordinary roll.", "Everyone receives one Bola.", "Attackers gain 5 power until Hari Sukan Tahunan.", "A random house receives Kasut Sukan and Double Ticket per member.",
 		"Everyone gains 2 Intelligence.", "A random class gains 1 Intelligence and Nota Bocor per member.", "Gain 1 Intelligence per classmate, up to 2.", "Everyone receives Langkah Terancang.", "Everyone moves to Library and gains 1 Intelligence.", "A random class receives two random usable Action cards per member.",
 		"Everyone loses one random usable Action card if they have one.", "Gain 40 reputation per Buku Nota, up to 120. Keep the books.", "Everyone passes one random usable Action card clockwise.", "Everyone gains 1 Strength and 1 Intelligence.", "Everyone receives Surat Doktor.", "Advance one random eligible friendship by one heart, up to Heart 3.",
 		"Players randomly exchange board positions.", "Owned locations are protected from takeover until Hari Kantin.", "Everyone moves to Bilik Disiplin.", "Eligible players receive a Date Invitation if they do not hold one.", "Everyone receives Second Chance.", "A random class receives a random passive Action card per member.",
@@ -80,10 +80,10 @@ func DefaultGlobalCards() []Card {
 	r(4, "Sesat Cari Kelas", "all", 2, 3, move("academic"))
 	r(5, "Pemeriksaan Uniform", "all", 2, 3, item("action-nama-baik", 1))
 	r(6, "Pertandingan Kelas Terbersih", "random-class", 2, 3, item("action-kabel-kuat", 1), item("action-sijil-penyertaan", 1))
-	r(7, "Latihan Rumah Sukan", "all", 5, 6, e("strength", 2))
+	r(7, "Latihan Rumah Sukan", "all", 5, 6, e("strength", 2), item("bola", 1))
 	r(8, "Pertandingan Tarik Tali", "random-house", 5, 6, item("action-energy-drink", 1), item("action-senior-backup", 1))
 	r(9, "Kecederaan Semasa Latihan", "board", 5, 6, e("global-one-die", 0))
-	r(10, "Kejohanan Bola Keranjang", "random-house", 5, 6, item("bola", 3))
+	r(10, "Kejohanan Bola Keranjang", "all", 5, 6, item("bola", 1))
 	r(11, "Semangat Kesukanan", "board", 5, 6, board("attack-power", 5, 7))
 	r(12, "Perbarisan Rumah Sukan", "random-house", 5, 6, item("action-kasut-sukan", 1), item("action-double-ticket", 1))
 	r(13, "Kelas Tambahan", "all", 8, 9, e("intelligence", 2))

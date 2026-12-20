@@ -185,10 +185,10 @@ func (s *State) apply(i int, effects []Effect) error {
 				p.Reputation += 100
 				log("gained 100 reputation")
 			default:
-				if err := s.apply(i, []Effect{{Type: "inventory", Item: "buku-nota", Amount: 2}}); err != nil {
+				if err := s.apply(i, []Effect{{Type: "inventory", Item: "buku-nota", Amount: 1}}); err != nil {
 					return err
 				}
-				log("received two Buku Nota")
+				log("received one Buku Nota")
 			}
 		case "global-exam-final":
 			if p.Intelligent >= 20 {

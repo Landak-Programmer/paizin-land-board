@@ -61,9 +61,14 @@ func TestDefaultPlayerChoicesMatchHeroines(t *testing.T) {
 		if card.Type != "heroine" {
 			continue
 		}
-		var definition struct{ HeroineConfig struct{ House, Class string } }
+		var definition struct {
+			HeroineConfig *struct{ House, Class string }
+		}
 		if err := json.Unmarshal([]byte(card.Definition), &definition); err != nil {
 			t.Fatal(err)
+		}
+		if definition.HeroineConfig == nil {
+			continue
 		}
 		for category, name := range map[string]string{"house": definition.HeroineConfig.House, "class": definition.HeroineConfig.Class} {
 			if byID[category+":"+strings.ToLower(name)] == "" {

@@ -19,6 +19,7 @@ type Event struct {
 	GlobalType                       string
 	MinGlobalOrder, MaxGlobalOrder   int
 	RomanticCard                     string
+	HeroineMode                      string
 	ActionMode                       string
 	Description                      string
 	HeroineConfig                    *HeroineConfig

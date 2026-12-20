@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,11 @@ func TestGlobalMatches(t *testing.T) {
 			games = n
 		}
 	}
+	strategy := os.Getenv("HEROINE_STRATEGY")
+	heroines := []string{"yaz", "alyaa", "roze", "honey"}
+	var confessionWins int
+	var milestones [3]int
+	var conversions [4][3]int
 	var turns, actionDraws, heroineDraws, strength, intelligence, owned, hearts3, hearts4, hearts5 int
 	var wins [4]int
 	var scores [4]int
@@ -44,7 +50,7 @@ func TestGlobalMatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		for actor := 0; actor < 4; actor++ {
-			for _, cmd := range []string{"select:ability:ability", fmt.Sprintf("select:house:%s", []string{"pahlawan", "panglima", "pendekar", "pewira"}[actor]), fmt.Sprintf("select:class:%s", []string{"budi", "usaha", "jaya", "maju"}[actor])} {
+			for _, cmd := range []string{"select:ability:ability", fmt.Sprintf("select:house:%s", []string{"pahlawan", "panglima", "pendekar", "pewira"}[(actor+seed)%4]), fmt.Sprintf("select:class:%s", []string{"budi", "usaha", "jaya", "maju"}[(actor+seed)%4])} {
 				state, err = engine.Execute(state, actor, state.Version, cmd)
 				if err != nil {
 					t.Fatalf("setup %d %s: %v", actor, cmd, err)
@@ -67,7 +73,7 @@ func TestGlobalMatches(t *testing.T) {
 				lastTurn, changes = turn, 0
 			}
 			for _, action := range state.View(actor).Actions {
-				if state.Phase != "roll" || !strings.HasPrefix(action.ID, "select:") || (seed%6 == 5 && changes == 0) {
+				if state.Phase != "roll" || !strings.HasPrefix(action.ID, "select:") || (strategy == "" && seed%6 == 5 && changes == 0) {
 					actions = append(actions, action)
 				}
 			}
@@ -88,6 +94,29 @@ func TestGlobalMatches(t *testing.T) {
 			case 5:
 				if changes == 0 {
 					preferred = []string{"select:"}
+				}
+			}
+			if strategy != "" {
+				preferred = []string{"romance:"}
+				if strategy == "focused" && state.Phase == "choose" {
+					card := state.Catalog[state.Pending.Card]
+					switch card.HeroineMode {
+					case "meet":
+						p := state.Players[actor]
+						h := card.HeroineConfig
+						stat := p.Strength
+						if h.Intelligence > 0 {
+							stat = p.Intelligent
+						}
+						preferred = []string{"choose:practice"}
+						if stat >= 15 && state.Inventory[actor][h.Heart4Item] < 3 {
+							preferred = []string{"choose:item"}
+						}
+					case "ordinary":
+						preferred = []string{"choose:practice"}
+					case "special":
+						preferred = []string{"choose:challenge", "choose:study", "choose:records", "choose:lunch"}
+					}
 				}
 			}
 			for _, prefix := range preferred {
@@ -111,7 +140,7 @@ func TestGlobalMatches(t *testing.T) {
 			if err != nil {
 				t.Fatalf("seed %d phase %s action %s: %v", seed, phase, action, err)
 			}
-			if step%20 == 0 {
+			if strategy == "" && step%20 == 0 {
 				data, err := json.Marshal(state)
 				if err != nil {
 					t.Fatal(err)
@@ -130,6 +159,12 @@ func TestGlobalMatches(t *testing.T) {
 		for _, winner := range state.Winners {
 			wins[winner]++
 		}
+		for _, winner := range state.Winners {
+			if slices.ContainsFunc(heroines, func(id string) bool { return state.Players[winner].Hearts[id] == 5 }) {
+				confessionWins++
+				break
+			}
+		}
 		finalView := state.View(0)
 		for seat, score := range finalView.TotalReputation {
 			scores[seat] += score
@@ -139,10 +174,16 @@ func TestGlobalMatches(t *testing.T) {
 				owned++
 			}
 		}
+		best := 0
 		for _, player := range state.Players {
 			strength += player.Strength
 			intelligence += player.Intelligent
-			for _, heart := range player.Hearts {
+			for j, id := range heroines {
+				heart := player.Hearts[id]
+				best = max(best, heart)
+				for k := 3; k <= heart; k++ {
+					conversions[j][k-3]++
+				}
 				if heart >= 3 {
 					hearts3++
 				}
@@ -154,6 +195,10 @@ func TestGlobalMatches(t *testing.T) {
 				}
 			}
 		}
+		for k := 3; k <= best; k++ {
+			milestones[k-3]++
+		}
 	}
+	t.Logf("strategy %q games with H5 winner %d, games reaching H3–5 %v, relationships H3–5 by Yaz/Alyaa/Roze/Honey %v", strategy, confessionWins, milestones, conversions)
 	t.Logf("%d games, mean %.1f turns, %.1f Action draws, %.1f Heroine draws, %.1f properties, Strength %.1f, Intelligence %.1f, hearts 3/4/5 %d/%d/%d, winners by seat %v, aggregate scores by seat %v", games, float64(turns)/float64(games), float64(actionDraws)/float64(games), float64(heroineDraws)/float64(games), float64(owned)/float64(games), float64(strength)/float64(games*4), float64(intelligence)/float64(games*4), hearts3, hearts4, hearts5, wins, scores)
 }

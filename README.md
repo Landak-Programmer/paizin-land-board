@@ -39,6 +39,8 @@ grep 'GODOT_THREADS_ENABLED = false' web/index.html
 
 Engine tests require only Go. Integration tests use temporary SQLite files and local TLS sockets. Godot exports the release directly to web/. Re-export after frontend changes. Generated files are ignored. In restricted build environments, populate the Go module cache with a trusted Go proxy or verified cache before building. Keep checksum validation enabled.
 
+To measure organic relationship progression with the shipped deck, run `HEROINE_STRATEGY=focused GLOBAL_SIMULATIONS=1500 go test ./internal/engine -run '^TestGlobalMatches$' -count=1 -v`. Repeat with `HEROINE_STRATEGY=casual`. Both strategies activate legal romantic actions immediately. Focused players prefer stat gains and collect missing date items once the required stat reaches 15. Casual players choose rewards at random. The test reports games reaching each milestone separately from relationship totals.
+
 Run the four-player balance simulation with `PAIZIN_BALANCE=1 go test ./internal/engine -run TestFourPlayerBalance -timeout 20m -v`. It runs 50,000 matches for each of five scenarios using seeded dice, fixed unlock schedules and a consistent purchase and fight policy. The simulation isolates the dice, property economy and buffs. Live card effects and organic heroine progression are outside this benchmark.
 
 ## Local play
@@ -57,6 +59,10 @@ Install the shipped board into an empty SQLite location catalog with `docker com
 Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Repeating the command preserves existing labels.
 
 Provision the school calendar with `docker compose exec game /paizin provision-global-cards`, along with the Basic Action and Heroine catalogs. New games require a complete calendar. Existing catalog records are preserved, so remove or update incompatible old Global records only after reviewing them and obtaining authorization.
+
+For fresh installations, provision the Basic and Heroine sets with `paizin provision-action-cards` and `paizin provision-heroine-cards` alongside the Global calendar. Verify the catalog contains 50 Basic, 18 Heroine and 56 Global definitions.
+
+Gameplay version 5 rejects earlier room snapshots. Finish active rooms on the old release before upgrading. Back up the database and compare operator edits with the shipped defaults. Repeating provisioning only inserts missing IDs. With explicit database approval, reconcile the four existing Meet definitions, move `date-invitation` and `confession` to type and category `heroine` with the new definitions, and update `global-r07`, `global-r10` and `global-peperiksaan-pertengahan-tahun`. Provision the 12 missing encounters and verify a new four-player room before reopening play. No startup data migration changes stored records.
 
 Before using an existing database with this release, finish active rooms on the version that started them. Review previously provisioned sample cards (`mural`, `study`, `assembly`, `festival`, `relay`, `graduation`) and any sample locations in SQLite. Replace or remove the sample rows when preparing the catalog for new games. The application leaves existing catalog records intact.
 

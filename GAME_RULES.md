@@ -3,7 +3,7 @@
 ## Turn rules
 
 - Four players start on the first catalog location with 5 reputation, 10 Strength and 10 Intelligent. The host goes first.
-- In **roll**, throw two six-sided dice and accumulate their total. Natural doubles grant another throw before moving. Move clockwise by the accumulated distance and draw from the eligible session catalog once at the final location. Intermediate spaces have no card or property interaction. Eligible types have weight 64 for Action, 49 for Heroine and 25 for Global, each divided by one plus its game-wide draw count. The Global calendar uses scheduled events at fixed Global draw numbers and random events selected without replacement within their assigned intervals. Heroine cards use their configured relative weights. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
+- In **roll**, throw two six-sided dice and accumulate their total. Natural doubles grant another throw before moving. Move clockwise by the accumulated distance and draw from the eligible session catalog once at the final location. Intermediate spaces have no card or property interaction. Eligible types have weight 64 for Action, 81 for Heroine and 25 for Global, each divided by one plus its game-wide draw count. The Global calendar uses scheduled events at fixed Global draw numbers and random events selected without replacement within their assigned intervals. A Heroine draw selects a heroine first, then one encounter. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
 - Three consecutive natural doubles cancel accumulated movement and send the player directly to Bilik Disiplin. Skip movement and Gate rewards, the card, property interaction and romantic actions. Previously earned Honey rewards and end-of-turn Roze income still apply. The player rolls normally from Bilik Disiplin on their next turn. If a custom board omits Bilik Disiplin, stay in place.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction. A Global relocation skips the interaction even if the active player returns to the same position.
 - In **end**, the active player acknowledges the consequences. The last seat ends the round. Habis Sekolah ends the game immediately when Global event 25 is drawn, even if the round is incomplete. Highest combined usable, claimable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
@@ -27,7 +27,7 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 | 1 | Perhimpunan Pertama | Everyone receives a random usable Action card. |
 | 4 | Larian Jalan Raya | A random house gains 150 reputation and 1 Strength per member. |
 | 7 | Hari Sukan Tahunan | The house with the highest average Strength gains 200 reputation and an Energy Drink per member. |
-| 10 | Peperiksaan Pertengahan Tahun | Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive two Buku Nota. |
+| 10 | Peperiksaan Pertengahan Tahun | Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive one Buku Nota. |
 | 13 | Cuti Pertengahan Tahun | Everyone moves to Gate and gains 200 reputation. |
 | 16 | Hari Kantin | Property visit payments double until the final examination. |
 | 21 | Peperiksaan Akhir Tahun | Intelligence 20 or higher gains 250 reputation, 15–19 gains 100. The best class gains 150 and Kad Kebal. Eligible players receive missing romantic cards and may use romantic actions anywhere until school ends. |
@@ -44,10 +44,10 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 | Sesat Cari Kelas | 2–3 | Everyone moves to a random academic location. |
 | Pemeriksaan Uniform | 2–3 | Everyone receives Nama Baik. |
 | Pertandingan Kelas Terbersih | 2–3 | A random class receives Kabel Kuat and Sijil Penyertaan per member. |
-| Latihan Rumah Sukan | 5–6 | Everyone gains 2 Strength. |
+| Latihan Rumah Sukan | 5–6 | Everyone gains 2 Strength and one Bola. |
 | Pertandingan Tarik Tali | 5–6 | A random house receives Energy Drink and Senior Backup per member. |
 | Kecederaan Semasa Latihan | 5–6 | Each player uses one die on their next ordinary roll. |
-| Kejohanan Bola Keranjang | 5–6 | A random house receives three Bola per member. |
+| Kejohanan Bola Keranjang | 5–6 | Everyone receives one Bola. |
 | Semangat Kesukanan | 5–6 | Attackers gain 5 power until Hari Sukan Tahunan. |
 | Perbarisan Rumah Sukan | 5–6 | A random house receives Kasut Sukan and Double Ticket per member. |
 | Kelas Tambahan | 8–9 | Everyone gains 2 Intelligence. |
@@ -99,7 +99,7 @@ When the same player owns Blok A, B, C, and D, visit payments and fight-loss pay
 
 ## Shared resolution conventions
 
-1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select recipients in seat order, filtering by card requirements. Global competitions use the group rules above. Freeze decision targets until the choice. A heroine ID supplies context only.
+1. Evaluate card requirements on the actor at draw time. A decision needs a legal option. Option requirements apply to the chooser. Select recipients in seat order, filtering by card requirements. Global competitions use the group rules above. Freeze decision targets until the choice.
 2. Resolve each target's effects in list order before the next target. Later effects see earlier changes.
 3. Usable reputation is spent first for losses and payments. A location’s claimable reputation counts toward its owner’s final score and transfers with ownership. Surrendering the location releases that reputation; other reputation is not claimable. Non-usable reputation cannot be spent or claimed. If all claimable locations are exhausted, the usable balance may be negative and reduces the final score. Requirements still gate optional actions.
 4. Landing events and their choices are the card triggers. The scheduled heroine effects below are resolved inside the turn.
@@ -133,7 +133,27 @@ Before the first roll, each player selects an ability, a house, and a class from
 
 ## Heroine progression framework
 
-Configured heroine encounters advance friendship through Heart 3, with configured stats at Heart 2 and location kinds or IDs at Heart 3. House, class and location modifiers affect encounter weight only. Configured Date Invitation and Confession action cards enter the draw pool only when eligible. They are held in the existing private inventory and may be activated at a configured location kind or ID in the location or end phase. A successful date permanently commits both participants; a confession advances that same relationship. Failed actions do not consume cards. Other friendships remain available. Romantic state is part of the game snapshot; inventory clears on game end.
+Each heroine has a base selection weight of 2, plus 1 for matching class and 1 for matching house. At exactly Heart 2, add 10 if the player's current location qualifies for Heart 3. If that heroine is selected here, always resolve Meet. Otherwise select one encounter using the relative weights below. Only the original category draw increments the draw count.
+
+| Current relationship | Meet | Ordinary | Item | Special | Romantic |
+|---|---:|---:|---:|---:|---:|
+| Hearts 0–2 | 70 | 10 | 10 | 10 | 0 |
+| Hearts 3–4, eligible | 10 | 6 | 6 | 6 | 42 |
+| Hearts 3–4, unavailable | 10 | 6 | 6 | 6 | 0 |
+| Heart 5 | 25 | 25 | 25 | 25 | 0 |
+
+Only Meet advances friendship in this deck. It grants one heart automatically through Heart 3 when requirements are met. Otherwise choose +2 to the heroine's required stat or one matching item. Do not recheck advancement after the choice. Global friendship events still grant one eligible advancement without a consolation choice.
+
+Ordinary encounters offer +2 to the relevant permanent stat or 50 usable reputation. Item encounters give one matching item and 20 usable reputation. Other choices follow normal payment and movement rules. Each Heroine card grants at most one item.
+
+| Heroine | Ordinary | Item | Special and choices |
+|---|---|---|---|
+| Yaz | Teka-Teki Yaz | Kotak Pensil | Jalan Rahsia — move forward 3 or gain 1 Intelligence |
+| Alyaa | Latihan Bersama | Latihan Bola Keranjang | Cabaran Alyaa — pay 50 usable reputation for 3 Strength or gain 1 Strength free |
+| Roze | Study Group | Nota Peribadi | Projek Keusahawanan — gain 80 reputation or 1 Intelligence and 1 Buku Nota |
+| Honey | Jogging Petang | Belanja Makan | Jom Jalan-Jalan — move forward 4 or gain 1 Strength and 1 Nasi Goreng |
+
+Date Invitation enters the selected heroine's pool at Heart 3 if both participants are uncommitted. Confession enters at Heart 4 with the player's partner. Exclude a romantic card already held. A draw stores one generic card privately. Activation is manual during location or end and leaves the Basic Action allowance intact. A date with any eligible heroine permanently commits both participants. Only that partner can confess. Failed activations consume nothing. Other friendships remain available. Inventory clears on game end.
 
 Heart 3 friendship buffs stack, and Heart 5 adds one exclusive romantic buff. Yaz and Alyaa upgrade their mini buffs at Heart 5. Effects apply from the next eligible action.
 
@@ -144,7 +164,7 @@ Heart 3 friendship buffs stack, and Heart 5 adds one exclusive romantic buff. Ya
 | Roze | Pay 80% on unowned locations, or 70% on academic locations, rounded up. Record the actual purchase payment as the claimable value. | Earn 3 usable reputation per owned property at turn end, doubled for academic properties and capped at 30. |
 | Honey | Earn 25 usable reputation per natural double that grants another throw. | Numbers differing by one on a natural throw grant another throw once per turn and reset the doubles streak. |
 
-Each newly reached heart with each heroine awards the player 100 non-usable reputation, except Heart 5, which awards 1,100. Non-usable reputation counts toward the final score but cannot be spent.
+Each newly reached heart with each heroine awards the player 100 non-usable reputation, except Heart 5, which awards 600. A completed romance awards 1,000 in total before Farewell. Non-usable reputation counts toward the final score but cannot be spent.
 
 ### Heroine requirements
 

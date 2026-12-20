@@ -141,3 +141,15 @@ func TestGlobalTransfersAreSimultaneousAndPrivate(t *testing.T) {
 		t.Fatal("private history was not limited to recipient")
 	}
 }
+
+func TestMidtermBookReward(t *testing.T) {
+	s := State{Players: []Player{{Intelligent: 14}, {Intelligent: 15}, {Intelligent: 18}}}
+	for i := range s.Players {
+		if err := s.apply(i, []Effect{{Type: "global-exam-mid"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.Inventory[0]["buku-nota"] != 1 || s.Players[1].Reputation != 100 || s.Players[2].Reputation != 200 || s.Inventory[2]["action-nota-bocor"] != 1 {
+		t.Fatal(s.Inventory, s.Players)
+	}
+}

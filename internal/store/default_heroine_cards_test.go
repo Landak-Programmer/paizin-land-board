@@ -20,7 +20,11 @@ func TestDefaultHeroineCards(t *testing.T) {
 		"honey": {"Maju", "Pewira", "nasi-goreng", 15, 0, 20, 0},
 	}
 	locations := map[string][]string{"yaz": {"sports", "bilik-kaunseling"}, "alyaa": {"academic", "dobi"}, "roze": {"sports", "dataran-perhimpunan"}, "honey": {"academic", "bilik-band"}}
-	for _, card := range DefaultHeroineCards() {
+	cards := DefaultHeroineCards()
+	if len(cards) != 18 {
+		t.Fatal(len(cards))
+	}
+	for _, card := range cards {
 		var event engine.Event
 		if err := json.Unmarshal([]byte(card.Definition), &event); err != nil {
 			t.Fatal(err)
@@ -29,6 +33,9 @@ func TestDefaultHeroineCards(t *testing.T) {
 			t.Fatalf("%s category mismatch", card.ID)
 		}
 		if card.Type != "heroine" {
+			t.Fatal(card.ID)
+		}
+		if event.HeroineMode != "meet" {
 			continue
 		}
 		w, ok := want[event.Heroine]

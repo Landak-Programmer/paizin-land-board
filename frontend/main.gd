@@ -406,6 +406,7 @@ func _render(game: Dictionary) -> void:
 	var heroines: Array = game.get("Heroines", [])
 	if not heroines.is_empty():
 		_label(screen, "Heroines", 18, GOLD)
+		_label(screen, "Meet cards advance friendship through Heart 3. If you cannot advance, choose a reward. Hearts 1–4 each add 100 points to your final score. Heart 5 adds 600.", 15, MINT)
 		for heroine in heroines:
 			var config: Dictionary = heroine.Config
 			var lines := PackedStringArray([str(config.Name)])
@@ -413,7 +414,9 @@ func _render(game: Dictionary) -> void:
 				lines.append("%s: Heart %d" % [game.Players[i].Name, heroine.Hearts[i]])
 			var partner := int(heroine.Partner)
 			lines.append("Romance: " + (game.Players[partner].Name if partner >= 0 else "unclaimed"))
-			lines.append("Heart 2: Strength %d, Intelligence %d" % [config.Strength, config.Intelligence])
+			lines.append("Heart 2 requires %d Strength" % config.Strength if config.Strength else "Heart 2 requires %d Intelligence" % config.Intelligence)
+			lines.append("Heart 4 requires %d × %s" % [config.Heart4ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()])
+			lines.append("Heart 5 requires %d Strength" % config.Heart5Strength if config.Heart5Strength else "Heart 5 requires %d Intelligence" % config.Heart5Intelligence)
 			for stage in [3, 4, 5]:
 				lines.append("Heart %d locations: %s" % [stage, ", ".join(PackedStringArray(config.get("Heart%dLocations" % stage, [])))])
 			lines.append("House affinities: " + str(config.get("HouseModifiers", {})))
@@ -421,7 +424,7 @@ func _render(game: Dictionary) -> void:
 			lines.append("Mini: %s%s" % [config.get("MiniBuff", ""), " (unlocked)" if heroine.MiniActive else ""])
 			lines.append("Major: %s%s" % [config.get("MajorBuff", ""), " (unlocked)" if heroine.MajorActive else ""])
 			if int(heroine.Hearts[int(game.Actor)]) < 3:
-				lines.append("Friendship: " + (heroine.NextReason if heroine.NextReason else "available on encounter"))
+				lines.append("Friendship: " + (heroine.NextReason if heroine.NextReason else "available on the next Meet card"))
 			if heroine.DateReason:
 				lines.append("Date: " + heroine.DateReason)
 			if heroine.ConfessionReason:
