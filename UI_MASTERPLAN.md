@@ -6,7 +6,7 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 | Last verified | Active work | Next action | Accepted sources and evidence | Open issues |
 |---|---|---|---|---|
-| No stages verified yet | 01 · Campus and HUD | Inspect the live Godot board and capture its baseline | No masters recorded yet | Check existing assets before drawing |
+| 00 · Visual benchmark | 01 · Campus and HUD remains open | Open the target, inspect the current scene and build the Gate sample below | [Campus target](docs/ui/campus-target.png) | No verified live match to the target yet |
 
 ## How each agent continues
 
@@ -16,7 +16,7 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 4. Produce the smallest useful change in the real Godot scene. Prefer existing portraits, frames, icons, editable shapes, animation and particles. Generate artwork on demand when reuse cannot express the subject. A reference can be satisfied by a working component, a pose in an animation or a tested state. Avoid generating screenshots of controls to use as the UI.
 5. Run the exit check and relevant [README checks](README.md) required by AGENTS. Review at 540 × 760 and a tall phone size, then check desktop and the affected seats. Record what actually ran. If a check fails or cannot run, keep the stage open and record the exact remaining check.
 6. Replace the current handoff before ending a progression task. Append one line under **Evidence log** with step, covered IDs or live keys, created or reused paths, result and next uncovered batch. Mark a step complete only after all its batches pass. Preserve prior evidence. Never include credentials or private player data.
-7. Present the first five masters together for visual review. Carry forward accepted design decisions and group further review around the playable turn (11), major gameplay flows (23 and 31) and whole board (36). Record proposed choices as proposed until accepted. This plan does not authorize installation, publishing, new gameplay or a stack change.
+7. The implementing agent owns visual review and corrections. Continue without requesting design sign-off. Review the combined work at 05, 11, 23, 31 and 36. Fix visual regressions at their source before carrying them forward. Stay within the requested scope and existing stack.
 
 ### Example handoff
 
@@ -44,11 +44,29 @@ Every step has a checkbox, work instruction, exit check and coverage IDs. IDs id
 | G | 56 Global cards | F | 71 visual effects |
 | X | Paired motion and storyboard, e.g. X009 covers M009 and B009 | M and B | 33 peaks and 33 sequences |
 
+## 00 · Visual benchmark
+
+![Portrait campus concept with enamel route, illustrated seats, Gate and dice](docs/ui/campus-target.png)
+
+Open the [full-size image](docs/ui/campus-target.png) before styling anything. This original OpenAI image generation concept (1024 × 1536, generated for this project) establishes the finish for the board, portraits, chibis and controls. Keep it outside the runtime. Derive the card face from the navy and brass deck at lower right when stage 04 needs it.
+
+**Carry forward** the warm sun and cool undercuts, visible ivory tops over deep navy tile walls, varied palms and rooflines, arcade shadows, character silhouettes, gold-framed portrait crops and single dominant lacquered Roll command. Keep quieter space behind the route and labels. Match the quality of the illustration even where the layout needs to change.
+
+**Correct the concept in play.** Use room geometry, all 40 shipped positions, four correctly located corners and the actual direction of travel. Ground pieces on their space even after they separate. Keep dice clear of feet. Use real names, current values, next Global milestone and only legal actions. Preserve sane margins at shorter aspect ratios. Never trace the sample icon order or bake this picture, dice results, labels or controls into a screen.
+
+### Visual test for every stage
+
+1. Before broad production, inspect the target and an actual baseline at the same display size. Choose the smallest representative interaction and identify the two most visible gaps. Reuse earlier finished work where available.
+2. Build that sample in the running game. Compare the result against the target at phone scale and inspect a full-size crop for lighting, edge quality and contact. Correct weak art or layout before multiplying it across the catalog. Preserve the existing functional path during iteration.
+3. Capture the corrected result with the same state and framing. Log the before and after evidence paths, the specific visual change, any remaining gap and the next batch. Review the rendered view directly. Passing tests, a generated concept or a written description alone cannot close a visual step. Keep an unresolved step open and address fixable gaps within the same task.
+
 ## Visual direction
 
 - [ ] **01 · Campus and HUD**
-  - Inspect the current board and capture the same seat at both target sizes. Compose Gate, a raised tile, the route and a compact four-seat HUD with one primary command.
-  - **Pass** — The active tile, next action and spendable balance read together. Record the camera, palette, tile footprint, control states and baseline capture.
+  - **First sample** — Render Gate and three adjoining tiles in the live scene. Show a tiled roof, recessed arch, pillars and lanterns. Use highlights along bevels, visible side walls and soft ground shadows. Check the join between the raised path and the Gate landing before repeating the tile.
+  - **Compose the whole view** — Extend the route using that asset. Layer the courtyard, clock tower, covered walkways, foreground planting and distant landscape. Use distinct tree shapes and a consistent light direction. Keep the route visually stronger than the garden.
+  - **Show the opening turn** — Bring forward the minimum portrait, chibi and dice art needed here. Reuse it for 02, 03 and 08. Anchor four identifiable pieces at Gate with shadows. Match each to a compact portrait. Put two glossy ivory dice with recessed pips above one sculpted crimson and brass Roll button. Keep secondary choices reachable without displacing the board.
+  - **Pass** — Inspect 540 × 760 and 360 × 640 captures. In each, identify the actor, piece, Gate, spendable balance and Roll without scrolling. Check the pressed state and confirm the live roll still works. Flat placeholder geometry, detached numbers, a blank surround or default form controls fail this check. Save source paths, tile footprint, palette and both comparisons. Later stages expand pose sets, landmarks and interactions.
   - **Coverage** — D001–D002, D004–D005, L001, L051, U001–U014
 
 - [ ] **02 · Portraits**
@@ -74,7 +92,7 @@ Every step has a checkbox, work instruction, exit check and coverage IDs. IDs id
 ## First playable turn
 
 - [ ] **06 · Board geometry**
-  - Use 05’s approved visual direction and 01’s footprint. Place DM, Grand Stand and Bilik Disiplin relative to Gate. Fit ground, paths, scenery and focus controls around the existing route.
+  - Use 05’s verified visual direction and 01’s footprint. Place DM, Grand Stand and Bilik Disiplin relative to Gate. Fit ground, paths, scenery and focus controls around the existing route.
   - **Pass** — Trace the shipped 40 spaces clockwise. Keep the room order and current names. Check overlap at both sizes.
   - **Coverage** — L011, L021, L031, L041–L045, S021, I067
 
@@ -112,7 +130,7 @@ Every step has a checkbox, work instruction, exit check and coverage IDs. IDs id
 
 - [ ] **13 · Heroine identities**
   - Use 12’s scale and motion conventions. Complete Yaz, Alyaa, Roze and Honey one at a time. Test portrait, expressions, chibi, greeting, item, friendship, date and confession poses.
-  - **Pass** — The four stay distinct across expressions and sizes. Carry the same approved faces into every later encounter.
+  - **Pass** — The four stay distinct across expressions and sizes. Carry the same established faces into every later encounter.
   - **Coverage** — C004–C010, C011–C040
 
 - [ ] **14 · Entry and rooms**
@@ -421,3 +439,4 @@ Within each row, read left to right in ID order. For X, check both the peak pose
 | Step and batch | Covered or reused | Source paths and checks | Next work or blocker |
 |---|---|---|---|
 | Planning | Workbook mapped to 36 steps | No UI implementation verified by this entry | 01 baseline |
+| 00 | Visual direction | [Campus concept](docs/ui/campus-target.png) inspected for materials, composition and gameplay discrepancies | 01 · Gate sample and live comparison |

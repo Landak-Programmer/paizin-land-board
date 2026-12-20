@@ -1,6 +1,6 @@
 # Paizin Land UI guide for agents
 
-For staged implementation and the current agent handoff, see [UI_MASTERPLAN.md](UI_MASTERPLAN.md).
+For visual finish, inspect the [campus target](docs/ui/campus-target.png) and follow the stage 00 comparison in the master plan. For staged implementation and the current agent handoff, see [UI_MASTERPLAN.md](UI_MASTERPLAN.md).
 
 ## School calendar
 
