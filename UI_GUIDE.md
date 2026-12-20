@@ -1,5 +1,7 @@
 # Paizin Land UI guide for agents
 
+For staged implementation and the current agent handoff, see [UI_MASTERPLAN.md](UI_MASTERPLAN.md).
+
 ## School calendar
 
 Show the current Global event count and the next scheduled school event during a match. Players can inspect the scheduled calendar, past events and active temporary rules. Announce each Global event to every seat, including competition winners and public consequences. Show private card outcomes only to the affected player. Dismissing an announcement is local and does not delay other players. The final screen shows standings and all tied winners when Habis Sekolah resolves.
