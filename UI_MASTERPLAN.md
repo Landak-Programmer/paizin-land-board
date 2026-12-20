@@ -6,26 +6,13 @@ Use this plan for progressive UI development. Start with the board, prove a comp
 
 | Last verified stage | Resume | First action | Evidence |
 |---|---|---|---|
-| 01 composition accepted from screenshot only | **02 · Portraits** | Start with the player portrait at actual HUD size, then Yaz. Carry the same identity cues into 03. | [Visual review](#visual-review-before-portraits) |
-
-### Visual review before portraits
-
-**Proceed to 02.** The Malaysian school setting reads clearly. Keep the restrained cream and teal palette, open field for rolls and effects, and visible turn and action cues. The main weakness is that the parts look drawn from different viewpoints at different levels of detail.
-
-| Follow-up | What the screenshot shows | What to check when that work comes up |
-|---|---|---|
-| 02–03 · Identity | The seat badges and numbered pawns rely on color and text. The generic typography leaves little character identity. | Test the portrait in the smallest seat badge. Carry one distinctive hair or uniform detail into the piece so it remains recognizable without its number. |
-| 06 · Board geometry | The pitch reads almost straight down while the school faces forward. The route appears to break just above Gate on the left. | Check that join at phone size. Align tile sides, building angles and contact shadows to one camera. Keep the center clear. |
-| 08 · Dice | The dice look pasted onto the Roll control. Their edges and lighting differ from the button. | Use one consistent die model or face set. Check pip placement, perspective, shadow and legibility at button and roll sizes. |
-| 32–35 · Locations | Many tiles are blank. The bus, kiosk and books vary in scale and angle against a soft, textured field. | Compare adjacent props together on the actual tiles. Match footprint, edge sharpness and shadow direction. Keep the field markings quiet and crisp. |
-
-The user confirmed that the field and dice were generated. Judge replacements by how well they fit the scene. Reuse shared geometry for repeated forms and keep markings editable. These follow-ups belong to their respective stages and do not block portraits.
+| None recorded | First unchecked stage | Reconcile the live implementation with the log, then select the first uncovered batch | [Evidence log](#evidence-log) |
 
 ## Execution workflow for every stage
 
 **Every batch inherits the [Malaysian school art direction](UI_GUIDE.md#malaysian-school-art-direction) and [full-screen match layout](UI_GUIDE.md#compose-the-match-around-the-board).** Apply these rules to the brief, reference selection, production and review. They override conflicting styling in older prompts, workbook labels, screenshots and prior work. Keep non-match screens visually consistent without adding a game board to menus.
 
-**Scope first.** A request to plan, document or audit a workflow ends with the requested documentation or report. Do not generate artwork, implement a stage or advance the handoff for that request. For a targeted change, apply the relevant checks without expanding into unrelated stages. For “continue the UI”, run the following loop. The agent makes routine design decisions, compares results and fixes defects without waiting for user sign-off.
+**Scope first.** Keep workflow feedback in the shared rules. A screenshot critique or a statement of intended next work does not change stage instructions, completion status, evidence or the handoff. A request to plan, document or audit a workflow ends with the requested documentation or report. Do not generate artwork, implement a stage or advance the handoff for that request. For a targeted change, apply the relevant checks without expanding into unrelated stages. For “continue the UI”, run the following loop. The agent makes routine design decisions, compares results and fixes defects without waiting for user sign-off.
 
 ### 1. Resolve the work
 
@@ -101,6 +88,10 @@ Append a row to the evidence log per completed or interrupted batch. Use paths a
 A reused ID needs a source path and a verified state. A paired X entry needs both a peak and the sequence. Record a deferral only for an explicitly optional, unsupported concept. Never count missing required work as reused or deferred. At each transition, carry forward the verified sources and decisions, then check that the next agent can start from the handoff alone.
 
 ## Shared production rules
+
+**Review assets together.** Individually attractive images can look unrelated in play. Compare a small set of neighboring assets at their real display sizes before expanding production. Match perspective, relative scale, contact shadows, edge sharpness and detail density. Check that the action and pieces remain easier to read than the scenery.
+
+**Choose the method by what must stay consistent.** Use shared geometry or a common render setup for repeating shapes, editable layers for markings and live Godot controls for text and interaction. For illustrated subjects, carry forward a common identity reference and lighting direction. Correct recurring mismatches in the shared source before producing more variants.
 
 - **Source of truth.** Read [GAME_RULES.md](GAME_RULES.md), [CONTENT_GUIDE.md](CONTENT_GUIDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Consult the current room and `internal/store/default_*.go` for names, order and content. The Go engine determines actions, costs, outcomes and visibility. The client presents confirmed state. Record catalog changes by stable content key when numbering drifts.
 - **Depth.** Target a miniature Malaysian campus with raised bevels, visible side faces, planted pieces, layered silhouettes and contact shadows. Start with an orthographic 45° azimuth, 35° elevation and upper-left light as a proposal. Preserve the verified camera. Blender can render offline sprites. Godot remains native 2D with Compatibility rendering.
@@ -500,4 +491,3 @@ Planning history only. The original mapping covered 36 stages. The earlier gener
 
 | Stage, batch and status | Created or reused IDs and source paths | Reference, baseline and live evidence | Reproduction, checks and observed result | Next action or blocker |
 |---|---|---|---|---|
-| 01 · Composition review only | No asset changes | User-supplied opening-turn screenshot, four pieces at Gate | Visual review only. No live build or other viewport verified here. The stage checkbox remains open for live evidence. | Continue with 02 per user direction. |
