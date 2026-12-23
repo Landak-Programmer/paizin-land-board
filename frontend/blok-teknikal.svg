@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 28 28">
+<defs>
+<radialGradient id="s"><stop stop-color="#713e29" stop-opacity=".78"/><stop offset="1" stop-color="#713e29" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="15" cy="22" rx="13" ry="5" fill="url(#s)"/>
+<defs>
+<path id="gear" fill-rule="evenodd" d="M11 2H16L17 5L19 6L22 5L25 9L22 12V14L25 17L22 21L19 20L17 21L16 24H11L10 21L8 20L5 21L2 17L5 14V12L2 9L5 5L8 6L10 5ZM9 13A4.5 4.5 0 1 0 18 13A4.5 4.5 0 1 0 9 13Z"/>
+<linearGradient id="steel" x2=".75" y2="1"><stop stop-color="#d3ece6"/><stop offset="1" stop-color="#508a90"/></linearGradient>
+</defs>
+<g xmlns:xlink="http://www.w3.org/1999/xlink" stroke="#294456" stroke-width="1" stroke-linejoin="round">
+<use xlink:href="#gear" x="1" y="2" fill="#385263"/>
+<use xlink:href="#gear" fill="url(#steel)"/>
+<circle cx="13.5" cy="13" r="5.5" fill="none" stroke="#344f5d" stroke-width="2"/>
+</g>
+</svg>

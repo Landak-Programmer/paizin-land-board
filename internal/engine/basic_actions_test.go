@@ -2,6 +2,36 @@ package engine
 
 import "testing"
 
+func TestPendingRevealCategoryPrivacy(t *testing.T) {
+	s := State{Players: []Player{{Name: "A"}, {Name: "B"}}, Active: 0, Phase: "card-reveal", PendingReveal: "action-test", Catalog: map[string]Event{"action-test": {Category: "action", Title: "Test"}}}
+	if got := s.View(0); got.PromptCategory != "action" || got.PromptCardID != "action-test" {
+		t.Fatalf("active category = %q, key = %q", got.PromptCategory, got.PromptCardID)
+	}
+	if got := s.View(1); got.PromptCategory != "" || got.PromptCardID != "" {
+		t.Fatalf("observer saw category %q, key %q", got.PromptCategory, got.PromptCardID)
+	}
+	s.Catalog["reveal-test"] = Event{Category: "heroine", Title: "Reveal", Heroine: "yaz"}
+	s.PendingReveal = "reveal-test"
+	if got := s.View(0).PromptHeroine; got != "yaz" {
+		t.Fatalf("active reveal heroine = %q", got)
+	}
+	if got := s.View(1).PromptHeroine; got != "" {
+		t.Fatalf("observer saw reveal heroine %q", got)
+	}
+	s.PendingReveal = ""
+	s.Catalog["heroine-test"] = Event{Category: "heroine", Title: "Meet", Heroine: "alyaa"}
+	s.Pending = &Decision{Card: "heroine-test"}
+	if got := s.View(0).PromptHeroine; got != "alyaa" {
+		t.Fatalf("pending heroine = %q", got)
+	}
+	if got := s.View(1).PromptHeroine; got != "alyaa" {
+		t.Fatalf("observer pending heroine = %q", got)
+	}
+	if got := s.View(0).PromptCategory; got != "heroine" {
+		t.Fatalf("pending choice category = %q", got)
+	}
+}
+
 func TestBasicConsumablesAndFightPreview(t *testing.T) {
 	s := State{
 		Players:   []Player{{Name: "attacker", Reputation: 100, Strength: 10, Intelligent: 10}, {Name: "owner", Strength: 10, Intelligent: 10}},
@@ -40,6 +70,13 @@ func TestPercentReputationAndStats(t *testing.T) {
 
 func TestBasicDiscountAndTurnAllowance(t *testing.T) {
 	s := State{Players: []Player{{Name: "A", Reputation: 80, Strength: 10, Intelligent: 10}, {Name: "B"}}, Locations: []Space{{ID: "yard", Name: "Yard", Kind: "neutral", Price: 100}}, Owners: []int{-1}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-kabel-kuat": 2}}, Phase: "location", DrawCounts: map[string]int{}}
+	offer := s.View(0)
+	if offer.ConquestReason == "" || offer.ConquestCosts["conquer"] != 100 || offer.ConquestCosts["basic:kabel-kuat"] != 75 {
+		t.Fatal("expected unaffordable regular price alongside the available card discount")
+	}
+	if observer := s.View(1); observer.ConquestReason != "" || len(observer.ConquestCosts) != 0 {
+		t.Fatal("private offer visible to observer")
+	}
 	next, err := Execute(s, 0, 0, "basic:kabel-kuat")
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +107,9 @@ func TestBasicViewPrivacyAndProtection(t *testing.T) {
 	if v.PublicPassives[1]["Geng Dorm"] != 3 || v.UsableCardCounts[0] != 2 || v.InventoryNames["action-senior-backup"] != "Senior Backup" {
 		t.Fatalf("bad view: %+v", v)
 	}
+	if v.InventoryModes["action-senior-backup"] != "usable" || len(v.InventoryModes) != 1 {
+		t.Fatal("expected only the owner's card modes")
+	}
 	if _, ok := v.InventoryNames["action-geng-dorm"]; ok {
 		t.Fatal("leaked opponent inventory names")
 	}
@@ -80,11 +120,33 @@ func TestBasicViewPrivacyAndProtection(t *testing.T) {
 	}
 }
 
+func TestReservationViewIsPrivate(t *testing.T) {
+	s := State{Players: []Player{{Name: "A"}, {Name: "B"}}, Phase: "roll", Locations: []Space{{ID: "gate"}}, Owners: []int{-1}, Inventory: []map[string]int{{"action-peluang-kedua": 1}, {}}, Catalog: map[string]Event{
+		"action-peluang-kedua": {Title: "Peluang Kedua", ActionMode: "usable"},
+	}}
+	next, err := Execute(s, 0, 0, "basic:peluang-kedua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, other := next.View(0), next.View(1)
+	if owner.ReservedAction != "Peluang Kedua" || !owner.ActionCardUsed || other.ReservedAction != "" || other.ActionCardUsed || other.UsableCardCounts[0] != 1 {
+		t.Fatal("reservation must be visible only to its owner and keep the held copy")
+	}
+}
+
 func TestHostileCardBlockedConsumesBoth(t *testing.T) {
 	s := State{Players: []Player{{Name: "A"}, {Name: "B", Position: 1}}, Locations: []Space{{ID: "first"}, {ID: "second"}}, Owners: []int{-1, -1}, Inventory: []map[string]int{{"action-tukar-dorm": 2}, {"action-nama-baik": 2}}, Catalog: map[string]Event{"action-tukar-dorm": {Title: "Tukar Dorm"}}, Phase: "roll", DrawCounts: map[string]int{}}
 	next, err := Execute(s, 0, 0, "basic:tukar-dorm:1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	result := next.View(0).TargetResult
+	if result == nil || result.Blocker != "Nama Baik" || result.Source != 0 || result.Target != 1 || result.Effect != "" {
+		t.Fatal("missing interception")
+	}
+	result.Blocker = ""
+	if next.View(1).TargetResult.Blocker != "Nama Baik" {
+		t.Fatal("target result shared with a viewer")
 	}
 	if next.Players[0].Position != 0 || next.Players[1].Position != 1 || next.Inventory[0]["action-tukar-dorm"] != 1 || next.Inventory[1]["action-nama-baik"] != 1 || !next.UsedActionCard {
 		t.Fatalf("unexpected blocked outcome: %+v", next)
@@ -108,9 +170,15 @@ func TestFightLossCanBeReducedOnlyOnce(t *testing.T) {
 	if pending.PendingFight == nil || pending.Players[0].Reputation != 100 || pending.Players[1].Reputation != 0 {
 		t.Fatal("loss settled before decision")
 	}
+	if pending.View(0).PendingFight == nil || pending.View(0).ReducedLoss != 10 || pending.View(1).PendingFight != nil || pending.View(1).FightResult != nil {
+		t.Fatal("pending choices must stay private and unsettled")
+	}
 	next, err := Execute(pending, 0, pending.Version, "fight:reduce-loss")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cue := next.View(1).FightResult; cue == nil || cue.Payment != 10 || cue.ReducedFrom != 20 || cue.Roll != pending.PendingFight.Roll {
+		t.Fatalf("unexpected reduced loss: %+v", cue)
 	}
 	if next.Players[0].Reputation != 90 || next.Players[1].Reputation != 10 || next.Inventory[0]["action-bendera-putih"] != 1 || next.PendingFight != nil {
 		t.Fatalf("bad settlement %+v", next)
@@ -180,7 +248,7 @@ func TestWalkieTalkieViewIsPrivateAndSnapshot(t *testing.T) {
 	if next.Phase != "inspection" || next.View(0).InspectedCards["Senior Backup"] != 2 {
 		t.Fatal("inspection missing")
 	}
-	if next.View(1).InspectedCards != nil || next.View(1).InspectedPlayer != "" {
+	if next.View(1).InspectedCards != nil || next.View(1).InspectedPlayer != "" || next.View(1).TargetResult != nil {
 		t.Fatal("inspection leaked")
 	}
 	next.Inventory[1]["action-senior-backup"] = 3

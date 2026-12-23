@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100">
+<ellipse cx="150" cy="85" rx="104" ry="8" fill="#ae998a" opacity=".45"/>
+<path d="M51 38 Q54 18 75 17 H202 Q216 18 222 29 L238 52 V73 Q238 79 229 79 H55 Q45 79 45 70 V47 Q45 41 51 38Z" fill="#d99526" stroke="#754c2b" stroke-width="3"/>
+<path d="M53 38 Q56 22 75 22 H201 Q212 22 218 33 L225 45 H52Z" fill="#f4ca67"/>
+<path d="M65 27 H95 V45 H62 Z M100 27 H129 V45 H100 Z M134 27 H163 V45 H134 Z M169 27 H199 Q207 27 211 34 L218 45 H169 Z" fill="#779c99" stroke="#735b44" stroke-width="2"/>
+<path d="M52 51 H231 V67 H49" fill="#efb843"/>
+<path d="M52 57 H231" stroke="#85512e" stroke-width="3"/>
+<path d="M204 47 V74 M220 47 V74" stroke="#8b602e" stroke-width="2"/>
+<rect x="121" y="51" width="55" height="12" rx="2" fill="#fff0c4"/>
+<text x="148.5" y="60" font-family="sans-serif" font-size="8" font-weight="bold" text-anchor="middle" fill="#63462f">BAS SEKOLAH</text>
+<circle cx="81" cy="76" r="12" fill="#3e3934"/><circle cx="81" cy="76" r="6" fill="#c5b7a1"/>
+<circle cx="201" cy="76" r="12" fill="#3e3934"/><circle cx="201" cy="76" r="6" fill="#c5b7a1"/>
+<path d="M54 46 H228" stroke="#fff0b4" stroke-width="2" opacity=".7"/>
+</svg>

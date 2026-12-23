@@ -11,7 +11,22 @@ const (
 	HoneyMajor = "Dice differing by one grant an extra throw once per turn."
 )
 
-func (s State) conquestCost(actor, pos int) int {
+func (s State) alyaaBonus(actor, pos int) int {
+	hearts := s.Players[actor].Hearts["alyaa"]
+	if hearts < 3 {
+		return 0
+	}
+	bonus := 5
+	if hearts >= 5 {
+		bonus = 15
+	}
+	if s.Locations[pos].Kind == "sports" {
+		bonus += 3
+	}
+	return bonus
+}
+
+func (s State) rozePrice(actor, pos int) int {
 	space := s.Locations[pos]
 	cost := space.Price
 	if s.Players[actor].Hearts["roze"] >= 3 {
@@ -21,6 +36,11 @@ func (s State) conquestCost(actor, pos int) int {
 		}
 		cost = percentCost(cost, rate)
 	}
+	return cost
+}
+
+func (s State) conquestCost(actor, pos int) int {
+	cost := s.rozePrice(actor, pos)
 	for _, effect := range s.GlobalEffects {
 		if effect.Type == "conquest-discount" {
 			cost = percentCost(cost, 100-effect.Amount)

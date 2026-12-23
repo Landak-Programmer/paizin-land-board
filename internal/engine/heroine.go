@@ -434,7 +434,10 @@ func (s *State) activateRomance(actor int, command string) error {
 		}
 	}
 	s.Players[actor].Hearts[parts[2]] = stage
+	before := s.Players[actor].NonUsableReputation
 	s.rewardHeart(actor, stage, h.Name)
+	s.EncounterResult = &EncounterResult{Player: actor, Position: s.Players[actor].Position, Heroine: parts[2],
+		Mode: "romantic", Amount: s.Players[actor].NonUsableReputation - before}
 	return nil
 }
 func (s State) heroineViews(actor int) []HeroineView {

@@ -14,6 +14,36 @@ import (
 	"paizin.land/board/internal/store"
 )
 
+func TestRandomGlobalIntervals(t *testing.T) {
+	// Shipped IDs and their draw windows follow the random event table in GAME_RULES.md.
+	expected := make(map[string][2]int)
+	for _, span := range []struct{ firstID, lastID, start, end int }{
+		{1, 6, 2, 3}, {7, 12, 5, 6}, {13, 18, 8, 9}, {19, 24, 11, 12},
+		{25, 30, 14, 15}, {31, 41, 17, 20}, {42, 47, 22, 23},
+	} {
+		for id := span.firstID; id <= span.lastID; id++ {
+			expected[fmt.Sprintf("global-r%02d", id)] = [2]int{span.start, span.end}
+		}
+	}
+	for _, row := range store.DefaultGlobalCards() {
+		var card engine.Event
+		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
+			t.Fatal(err)
+		}
+		if card.GlobalType != "random" {
+			continue
+		}
+		want, ok := expected[row.ID]
+		if !ok || [2]int{card.MinGlobalOrder, card.MaxGlobalOrder} != want {
+			t.Fatalf("%s: unexpected interval %d–%d, expected %v", row.ID, card.MinGlobalOrder, card.MaxGlobalOrder, want)
+		}
+		delete(expected, row.ID)
+	}
+	if len(expected) > 0 {
+		t.Fatalf("missing random events: %v", expected)
+	}
+}
+
 func TestGlobalMatches(t *testing.T) {
 	rules := engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
 	for _, choice := range store.DefaultPlayerChoices() {
@@ -187,6 +217,21 @@ func TestGlobalMatches(t *testing.T) {
 		}
 		if len(state.GlobalHistory) != 25 || state.GlobalHistory[24] != "global-habis-sekolah" || len(state.Winners) == 0 {
 			t.Fatalf("seed %d did not finish via calendar", seed)
+		}
+		randomIDs := map[string]bool{}
+		for i, id := range state.GlobalHistory {
+			event := rules.Cards[id]
+			draw := i + 1
+			if event.GlobalType == "scheduled" && event.GlobalOrder == draw {
+				continue
+			}
+			if event.GlobalType != "random" || randomIDs[id] || draw < event.MinGlobalOrder || draw > event.MaxGlobalOrder {
+				t.Fatalf("seed %d: invalid Global draw %d (%s)", seed, draw, id)
+			}
+			randomIDs[id] = true
+		}
+		if len(randomIDs) != 16 {
+			t.Fatalf("seed %d: got %d random draws, want 16 random and 9 scheduled", seed, len(randomIDs))
 		}
 		turns += (state.Round-1)*4 + state.Active + 1
 		actionDraws += state.DrawCounts["action"]

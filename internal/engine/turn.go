@@ -9,12 +9,15 @@ const PlayerCount = 4
 const GameplayVersion = 6
 
 type MovementRoll struct {
-	Candidates [][2]int
-	Throws     [][2]int
-	Final      [2]int
-	Distance   int
-	Jailed     bool
-	SingleDie  bool
+	Candidates      [][2]int
+	Throws          [][2]int
+	Final           [2]int
+	Distance        int
+	Jailed          bool
+	SingleDie       bool
+	SuratDoktor     string `json:",omitempty"`
+	HoneyReputation int    `json:",omitempty"`
+	HoneyExtraThrow int    `json:",omitempty"` // One-based index of the extra throw, zero if absent.
 }
 
 func (s *State) firstThrow(single bool) {
@@ -63,6 +66,7 @@ func (s *State) continueRoll(actor int) error {
 			streak++
 			if streak == 3 {
 				if s.consumePassive(actor, "action-surat-doktor") {
+					s.Roll.SuratDoktor = s.Catalog["action-surat-doktor"].Title
 					s.Roll.Distance += a + b
 					s.Log = append(s.Log, "Surat Doktor prevented disciplinary punishment")
 					break
@@ -83,6 +87,7 @@ func (s *State) continueRoll(actor int) error {
 			}
 			if honey >= 3 {
 				p.Reputation += 25
+				s.Roll.HoneyReputation += 25
 				s.Log = append(s.Log, "Full Stomach awarded 25 usable reputation")
 			}
 			s.Log = append(s.Log, "Doubles grant another throw")
@@ -93,6 +98,7 @@ func (s *State) continueRoll(actor int) error {
 		extra := a == b
 		if !extra && bonusAvailable && (a-b == 1 || b-a == 1) {
 			bonusAvailable = false
+			s.Roll.HoneyExtraThrow = len(s.Roll.Throws) + 1
 			s.Log = append(s.Log, "Unstoppable Energy grants another throw")
 			extra = true
 		}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="168" viewBox="0 0 48 42">
+<defs>
+ <linearGradient id="wall"><stop stop-color="#19213a"/><stop offset=".44" stop-color="#494458"/><stop offset=".5" stop-color="#141527"/><stop offset="1" stop-color="#251c23"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#834209"/><stop offset=".14" stop-color="#fff59c"/><stop offset=".44" stop-color="#ce7117"/><stop offset=".49" stop-color="#fffabe"/><stop offset=".6" stop-color="#8f4202"/><stop offset=".92" stop-color="#ffbd36"/><stop offset="1" stop-color="#692b14"/></linearGradient>
+ <linearGradient id="face" x2=".55" y2="1"><stop stop-color="white"/><stop offset=".54" stop-color="#fff3db"/><stop offset="1" stop-color="#ecc08e"/></linearGradient>
+ <path id="cap" d="M3 14L21 2Q24 0 27 2L45 14Q48 16 45 18L27 30Q24 32 21 30L3 18Q0 16 3 14Z"/>
+</defs>
+<path d="M1 16V26L24 41L47 26V16Z" fill="url(#wall)" stroke="#231322"/>
+<use href="#cap" y="3" fill="url(#edge)" stroke="#69391b"/>
+<use href="#cap" fill="url(#face)" stroke="#9b531c"/>
+<use href="#cap" transform="translate(2.4 1.6) scale(.9)" fill="none" stroke="white"/>
+</svg>

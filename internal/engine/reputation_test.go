@@ -10,11 +10,12 @@ import (
 
 func TestReconciliationChoicesAndDebt(t *testing.T) {
 	r := gameRules()
-	r.Board[0].Price = 20
+	r.Board[0].Price = 40
 	r.Board[1].Price = 8
 	r.Board[2].Price = 100
 	s := start(t, r)
 	s.Owners[0], s.Owners[1], s.Owners[2] = 0, 0, 1
+	s.ClaimValues = []int{20, 8, 100}
 	s.Players[0].Position = 2
 	s.Players[0].NonUsableReputation = 100
 	s.Phase = "location"
@@ -22,6 +23,9 @@ func TestReconciliationChoicesAndDebt(t *testing.T) {
 	s = act(t, s, "pay")
 	if s.Phase != "reconcile" || s.Players[0].Reputation != 0 || s.View(0).ReconciliationDebt != 5 || s.Players[1].Reputation != 15 || s.Players[0].NonUsableReputation != 100 || !reflect.DeepEqual(s.View(0).ClaimableReputation, []int{28, 100, 0, 0}) {
 		t.Fatal(s)
+	}
+	if offers := s.View(0).SurrenderOffers; len(offers) != 2 || offers["surrender:0"].Claim != 20 || len(s.View(1).SurrenderOffers) != 0 {
+		t.Fatal("expected actual claims only for the debtor")
 	}
 	if len(s.View(1).Actions) != 0 || old.Players[0].Reputation != 5 {
 		t.Fatal("wrong decision maker or source mutated")
@@ -35,6 +39,9 @@ func TestReconciliationChoicesAndDebt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = act(t, restored, "surrender:0")
+	if result := s.View(1).DebtResult; result == nil || result.Kind != "surrender" || result.Amount != 20 || result.Player != 0 || result.Position != 0 {
+		t.Fatal("missing public surrender receipt", result)
+	}
 	if s.Phase != "end" || s.Players[0].Reputation != 15 || s.Owners[0] != -1 || s.Owners[1] != 0 || s.Players[0].NonUsableReputation != 100 {
 		t.Fatal(s)
 	}

@@ -15,7 +15,7 @@ This guide describes the finished experience. It grants no permission to start i
 - Follow [AGENTS.md](AGENTS.md), the pins in [README.md](README.md) and the ownership boundaries in [ARCHITECTURE.md](ARCHITECTURE.md). Inspect the current frontend and the actual view sent to each seat. Check [GAME_RULES.md](GAME_RULES.md) and [CONTENT_GUIDE.md](CONTENT_GUIDE.md) before depicting mechanics or content.
 - Use [Game of Dice](https://play.google.com/store/apps/details?id=com.joycity.god) as a reference for the depth of its board, the prominence of character art and the excitement of a roll. Give Paizin Land original artwork, silhouettes, symbols, typography and compositions. Keep the school's own place names and identity.
 - Apply the [Malaysian school art direction](#malaysian-school-art-direction) to every new or reused visual. Use original artwork for the game. Keep the existing Godot 2D runtime and support both wide and narrow screens.
-- **No placeholders.** Every delivered surface must use finished artwork, real labels and working interactions. Exclude sample players, invented numbers, generic silhouettes awaiting replacement, emoji standing in for art, dead buttons and mock screenshots embedded as UI. If essential art or data is missing, preserve the working surface and identify the specific gap. Never present an unfinished surface as complete.
+- **No placeholders.** Every delivered surface must use finished artwork, real labels and working interactions. Exclude sample players, invented numbers, generic silhouettes awaiting replacement, emoji standing in for art, dead buttons and mock screenshots embedded as UI. If essential art or data is missing, preserve the working surface and identify the specific gap. The verified game uses live names and generic symbols. Follow the [heroine artwork plan](UI_MASTERPLAN.md#heroine-artwork-by-screen) when redesigning these screens. Keep the player HUD on seat marks. Never present an unfinished surface as complete.
 
 ## Malaysian school art direction
 
@@ -23,7 +23,7 @@ The game should look like a small, tangible Malaysian school board game. The tra
 
 - **Setting.** Draw from everyday details such as cream classroom blocks with open corridors, shaded walkways, louvred windows, red pitched roofs, a canteen awning, a court or a rain tree. Pick a few that help identify the location. Keep large areas of grass or tabletop calm. Avoid photographic scenery, elaborate estates, ornate gates and dense flowers competing with the route.
 - **Depth.** Give each space a rounded matte top, visible side wall, narrow seam and soft contact shadow. Use one elevated orthographic viewpoint and one light direction across buildings, pieces, props and dice. Show location identity with a short label or simple illustrated mark. Place miniature property details on their spaces. Keep the center quiet for dice, cards and results.
-- **People.** Use expressive, age-appropriate students in recognizable school attire. Match the portrait to the chibi piece through hair, uniform and silhouette. Keep feet and shadow on the occupied tile. Offset shared occupants within the tile or an anchored expansion. Detached numbered counters fail this test.
+- **People.** Use expressive, age-appropriate students in recognizable school attire. Match each player’s chibi piece to its seat emblem through a clear silhouette and consistent seat mark. Keep feet and shadow on the occupied tile. Offset shared occupants within the tile or an anchored expansion. Detached numbered counters fail this test.
 - **Palette.** Start with chalk cream `#FFF7E5` for tile tops, muted field green `#83AD8B` for the ground, ink `#203345` for labels, and teal `#00695F` with white text for the main action. Use terracotta `#BA6049` sparingly on roofs. These are starting swatches. Check contrast on the rendered surface. Keep seat marks distinct through shape as well as color.
 - **Restraint.** No default gold, brass or metallic trim on tiles, controls, cards, panels or portraits. Avoid double borders, glossy plaques, repeated crests and persistent glow. Use whitespace, shape, local contrast and a soft shadow to group information. Limit strong emphasis to the current action or outcome. A reward may briefly animate without restyling the interface.
 
@@ -35,17 +35,17 @@ Use one continuous playfield covering the viewport, including the area behind th
 | --- | --- |
 | Ground and route | Fill the screen with quiet illustrated ground. Fit the complete loop at rest, with room for raised buildings and the active piece. Use the same perspective for the environment and route. |
 | Pieces and effects | Anchor occupants and ownership to spaces. Stage a roll over the open center. A result should settle without obscuring the next decision. |
-| Floating HUD | Position compact portrait groups at safe edges, turn and Global progress near the top, and one primary action within reach. Keep the relevant balance beside the decision. Avoid opaque bands across the viewport. |
+| Floating HUD | Position compact seat groups at safe edges, turn and Global progress near the top, and one primary action within reach. Keep the relevant balance beside the decision. Avoid opaque bands across the viewport. |
 | Contextual controls | Open class and house changes, inventory, calendar, player details and history on demand. Use anchored popovers or a compact drawer. Keep legal choices discoverable. No full-width stack of secondary actions. |
 | Temporary states | Indicate a submitted action locally without shifting the scene. Keep pending choices available after inspection. Let cards and fights take focus briefly, then restore the previous board view. |
 
-**Wide screens.** Use open corners for seat portraits, the side for a small utility cluster and the lower edge for hand or roll. **Narrow screens.** Regroup portraits into compact pairs, simplify secondary labels and move utilities into one expanding control. Preserve readable tap areas and the same full-screen world. The match itself never scrolls. Only bounded detail lists may scroll inside their overlays.
+**Wide screens.** Use open corners for seat groups, the side for a small utility cluster and the lower edge for hand or roll. **Narrow screens.** Regroup seats into compact pairs, simplify secondary labels and move utilities into one expanding control. Preserve readable tap areas and the same full-screen world. The match itself never scrolls. Only bounded detail lists may scroll inside their overlays.
 
 **Godot implementation.** Inspect the current match layout before reuse. In native 2D, use a viewport-sized playfield with separate world and screen-space Control layers. Fit and anchor them on resize. A page-level ScrollContainer or VBoxContainer must not determine match height. Restrict list containers to their local content. Leave empty overlay regions transparent to board input, and prevent taps through modal controls. Preserve existing command and privacy boundaries.
 
 | Question | What the screen should answer |
 | --- | --- |
-| Who am I and who acts now? | All four players have distinct portraits or emblems, names and matching token marks. Identify the local seat explicitly. Pair the active frame with a written turn cue and show the round and Global event progress separately. |
+| Who am I and who acts now? | All four players have distinct emblems, names and matching token marks. Identify the local seat explicitly. Pair the active frame with a written turn cue and show the round and Global event progress separately. |
 | Where am I going? | Show the active piece, nearby spaces and direction of travel. Keep the destination clear of the action panel. Give a way back to the active piece if the camera can be moved. |
 | What can I afford? | Label usable reputation beside spending choices. Give total reputation its own label. Make claimable and non-usable amounts easy to inspect without implying they are cash. |
 | What can I do? | Give the current action the strongest visual weight. Present mutually exclusive decisions with comparable prominence and visible consequences. Keep inspection controls quieter. |
@@ -61,7 +61,9 @@ Keep player stats, inventory, heroine requirements, room details and history ava
 
 **Information at two scales.** At overview size, prioritize the path, occupancy, special spaces and ownership. Pair player color with an emblem or flag shape. If pieces share a space, every occupant remains identifiable. On inspection show the full name, kind, price, owner and occupants where relevant. A short label on a tile must never be the only way to identify it.
 
-**Character continuity.** Carry the same hair shape, outfit colors and signature detail from portrait to token to event art. At small sizes simplify details and exaggerate silhouettes. Frame portraits so faces survive cropping. Keep student depictions age-appropriate and grounded in school life.
+**Heroine illustrations.** Use the authorized [Experiment 2 sets](CHARACTER_ARTWORK_PIPELINE.md#production-scope) according to the [screen map](UI_MASTERPLAN.md#heroine-artwork-by-screen). Preserve identity, uniform color, gestures and props. Keep names, rewards and decisions live and readable.
+
+**Character continuity.** Carry the same player outfit colors and signature detail from token to relevant player artwork. At small sizes simplify details and exaggerate silhouettes. In the planned revamp, use the same recognizable face in the portrait, standing status view and encounter art. Preserve the heroine’s live name and relationship cues at every size. Keep student depictions age-appropriate and grounded in school life.
 
 ## Give controls a consistent visual language
 
@@ -80,7 +82,9 @@ Keep player stats, inventory, heroine requirements, room details and history ava
 | Event or action card | Give the illustration and title a clear focal area. Explain the effect in readable text. Distinguish an automatic outcome from a choice requiring input. Keep relevant targets and costs beside their choices. |
 | Location and fight | Keep the affected location and owner visible. Show the available payment, conquest or fight options as supplied. For a fight, present both powers, relevant multipliers, win chance and both financial outcomes before commitment. |
 | Debt and surrender | Identify who owes reputation, the remaining amount and the actual claim available from each eligible location. Make the loss of ownership clear before selection. Preserve access to the decision even when the debtor is outside the normal turn order. |
-| Heroines and inventory | Show each heroine's identity, heart progress, relationship status and the relevant next requirement or reason an action is unavailable. Put detailed affinities behind inspection. Show only the current seat's supplied items and counts. Avoid promising undefined buffs or item sources. |
+| Heroine status | Use [named portraits and a standing figure](UI_MASTERPLAN.md#status-and-expression-variants) in the revamp. Show all four heart counts, partner, perks and the viewer’s next requirement. Keep detailed affinities in Inspect. Opening Inspect must preserve the pending decision. |
+| Heroine encounters | Give each [activity](UI_MASTERPLAN.md#card-illustrations) room for the face, gesture and distinguishing prop. Separate invitation from confirmed result. Keep automatic awards automatic. |
+| Inventory and romance | Show only the current seat’s supplied items and counts. Explain blocked actions. Avoid promising undefined buffs or item sources. Keep unassigned romantic cards generic and selected reviews private. Reveal relationship changes only after confirmation from the game. |
 | Opponent acting | Clearly name the person making the decision. Keep inspection available without exposing private choices or suggesting the local player can act. |
 | Connection or command error | Distinguish waiting for a player from waiting for the server. Preserve the last confirmed state, explain stale or failed actions plainly and provide the recovery supported by the client. Never silently resubmit. |
 | Match end | Show the actual winner or shared victory, final totals and an accessible breakdown. Give a clear way to return to the lobby. Keep results legible after celebration effects end. |
@@ -107,7 +111,7 @@ Prefer reproducible work a future agent can inspect and revise without a paid su
 | --- | --- | --- |
 | Frames, badges and icons | Editable SVG, optionally drawn in Inkscape | Check the imported texture at phone size. Inspect thin strokes, transparency, corners and pressed states. |
 | Buildings and props | Blender with Python for consistent orthographic renders into 2D sprites | Compare camera angle, footprint, shadow softness, contact point and scale across the entire set. |
-| Portraits and card art | Krita, or an approved local ComfyUI workflow with a suitable licensed model | Compare identities side by side. Check anatomy, uniforms, hands, stray lettering, edge halos and framing in the actual card. |
+| In-scope character pieces and card art | Krita, or an approved local ComfyUI workflow with a suitable licensed model | Compare identities side by side. Check anatomy, uniforms, hands, stray lettering, edge halos and framing in the actual card. |
 | Asset preparation | Approved ImageMagick or Pillow workflows | Check transparency, padding, sharpness and download size after Godot import and Web export. |
 
 Keep editable sources or reproducible settings traceable to delivered assets. Record source, author, license and required attribution for fonts, audio and art. For generated work, retain relevant model and workflow details, verify usage rights and review every output visually. Keep labels, costs and changing state out of illustrations.

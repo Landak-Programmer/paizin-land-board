@@ -31,6 +31,8 @@ During setup or play, **Vote to abandon** at the bottom of the game allows three
 
 ## Development and build
 
+For local or cloud UI work, use the [browser check and workflow handoff](docs/ui/WORKFLOW.md). It creates an isolated four-player room and captures the exported client without a running deployment.
+
 ```sh
 go mod download
 go mod verify

@@ -28,10 +28,12 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 		t.Fatal("fight must require 26 usable reputation")
 	}
 	s.Players[0].Reputation = 26
+	var roll int
 	for seed := uint32(1); ; seed++ {
 		s.Seed = seed
 		draft := s
-		if draft.draw(100)+1 <= 45 {
+		roll = draft.draw(100) + 1
+		if roll <= 45 {
 			break
 		}
 	}
@@ -39,10 +41,22 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 	if err != nil || result.Owners[0] != 0 || result.Players[0].Reputation != 0 || result.Players[1].Reputation != 26 || result.View(0).ClaimableReputation[0] != 26 || result.View(0).TotalReputation[0] != 126 || result.View(0).TotalReputation[1] != 26 {
 		t.Fatalf("win: %+v %v", result, err)
 	}
+	if cue := result.View(1).FightResult; cue == nil || !cue.AttackerWon || cue.Attacker != 0 || cue.Defender != 1 || cue.Position != 0 || cue.Roll != roll || cue.Chance != 45 || cue.Payment != 26 {
+		t.Fatalf("defender sees wrong result: %+v", cue)
+	}
+	protected := s
+	protected.ArmedKeys = []bool{false, true}
+	blocked, err := Execute(protected, 0, 0, "fight")
+	if err != nil || blocked.View(0).FightResult != nil {
+		t.Fatal("protected property must not signal a takeover", err)
+	}
+	if cue := blocked.View(1).BlockedFight; cue == nil || cue.AttackerWon || cue.Roll != roll || cue.Payment != 0 || blocked.Owners[0] != 1 || blocked.Players[0].Reputation != 26 || blocked.Players[1].Reputation != 0 {
+		t.Fatalf("wrong blocked result: %+v", cue)
+	}
 	result.Players[0].Reputation = -10
 	result.reconcile(nil)
 	result, err = Execute(result, 0, result.Version, "surrender:0")
-	if err != nil || result.Players[0].Reputation != 16 || result.View(0).TotalReputation[0] != 116 {
+	if err != nil || result.View(0).FightResult != nil || result.Players[0].Reputation != 16 || result.View(0).TotalReputation[0] != 116 {
 		t.Fatalf("surrender: %+v %v", result, err)
 	}
 	for seed := uint32(1); ; seed++ {
@@ -55,6 +69,13 @@ func TestFightAffordabilityAndPayment(t *testing.T) {
 	result, err = Execute(s, 0, 0, "fight")
 	if err != nil || result.Owners[0] != 1 || result.Players[0].Reputation != 15 || result.Players[1].Reputation != 11 {
 		t.Fatalf("loss: %+v %v", result, err)
+	}
+	if cue := result.View(0).FightResult; cue == nil || cue.AttackerWon {
+		t.Fatalf("attacker sees wrong result: %+v", cue)
+	}
+	paid, err := Execute(s, 0, 0, "pay")
+	if err != nil || paid.View(0).FightResult != nil {
+		t.Fatal("visit must not signal a fight", err)
 	}
 }
 
@@ -119,5 +140,27 @@ func TestCompleteBlockSetDoublesFightLoss(t *testing.T) {
 	s.Owners[3] = 0
 	if got := s.fightPreview(0, 0, 1).LossCost; got != 61 {
 		t.Fatal(got)
+	}
+}
+
+func TestFightOffers(t *testing.T) {
+	s := State{
+		Players: []Player{{Reputation: 45, Strength: 5, Intelligent: 15}, {Strength: 5, Intelligent: 15}, {}, {}},
+		Owners:  []int{1}, Locations: []Space{{Kind: "sports", Price: 150}}, Phase: "location",
+		Inventory: []map[string]int{{"action-hak-istimewa": 1, "action-energy-drink": 1, "action-nota-bocor": 1}, {"action-geng-dorm": 1}, {}, {}},
+	}
+	v := s.View(0)
+	hak := v.FightOffers["basic:hak-istimewa"]
+	if len(v.FightOffers) != 1 || v.FightEntryCosts["fight"] != 75 || v.FightEntryCosts["basic:hak-istimewa"] != 45 || hak.WinCost != 75 || hak.Chance != 29 {
+		t.Fatalf("Hak-only offer: %+v, costs %v", v.FightOffers, v.FightEntryCosts)
+	}
+	s.Players[0].Reputation = 75
+	v = s.View(0)
+	drink := v.FightOffers["basic:energy-drink"]
+	if drink.AttackerPower != 35 || drink.DefenderPower != 33 || drink.Chance != 49 || v.FightOffers["basic:nota-bocor"].Bonus != 5 {
+		t.Fatalf("sports offers: %+v", v.FightOffers)
+	}
+	if other := s.View(1); other.FightOffers != nil || other.FightEntryCosts != nil {
+		t.Fatal("observer received attack choices")
 	}
 }

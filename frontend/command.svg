@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="304" height="84">
+<defs>
+ <linearGradient id="gold"><stop stop-color="#6d3204"/><stop offset=".06" stop-color="#ffd058"/><stop offset=".12" stop-color="#fffaac"/><stop offset=".18" stop-color="#9c4903"/><stop offset=".3" stop-color="#ffcd49"/><stop offset=".48" stop-color="#fffabc"/><stop offset=".72" stop-color="#cf7414"/><stop offset=".87" stop-color="#fff5a7"/><stop offset="1" stop-color="#9d4300"/></linearGradient>
+ <linearGradient id="ruby" x2="0" y2="1"><stop stop-color="#520518"/><stop offset=".12" stop-color="#ff7481"/><stop offset=".19" stop-color="#e71c3d"/><stop offset=".48" stop-color="#ac062a"/><stop offset=".75" stop-color="#7d0518"/><stop offset=".96" stop-color="#ec342c"/><stop offset="1" stop-color="#ffae71"/></linearGradient>
+ <linearGradient id="bone" x2=".45" y2="1"><stop stop-color="white"/><stop offset=".78" stop-color="#ffedcf"/><stop offset="1" stop-color="#ce9252"/></linearGradient>
+ <g id="die">
+  <rect x="-17" y="-13" width="34" height="34" rx="8" fill="#743507" stroke="#ffe5a8"/>
+  <rect x="-17" y="-17" width="34" height="34" rx="8" fill="url(#bone)" stroke="white"/>
+  <g fill="#14203c"><circle cx="-8" cy="-8" r="3.5"/><circle cx="8" cy="8" r="3.5"/><circle r="3.5"/></g>
+ </g>
+</defs>
+<rect x="4" y="10" width="296" height="72" rx="36" fill="#592606" stroke="#170e15" stroke-width="3"/>
+<rect x="3" y="3" width="298" height="73" rx="36" fill="url(#gold)" stroke="#ffe484" stroke-width="2"/>
+<rect x="10" y="8" width="284" height="63" rx="32" fill="#632106" stroke="#fff8c4" stroke-width="2"/>
+<rect x="14" y="11" width="276" height="57" rx="29" fill="url(#ruby)" stroke="url(#gold)" stroke-width="3"/>
+<use href="#die" transform="translate(50 37) rotate(-14)"/>
+<g transform="translate(255 38)">
+<path d="M-6-6C-25-27 25-27 6-6C24-21 28 15 7 4C22 19-4 28 0 8C4 28-22 19-7 4C-28 15-24-21-6-6" stroke="#79210d" fill="url(#gold)"/>
+<circle r="5" fill="#ffc543" stroke="#8f4704" stroke-width="2"/>
+</g>
+</svg>

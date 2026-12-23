@@ -3,6 +3,8 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 )
 
@@ -122,7 +124,9 @@ func (s *State) apply(i int, effects []Effect) error {
 			if len(ids) > 0 {
 				id := ids[s.draw(len(ids))]
 				config := configs[id]
-				s.encounter(i, Event{Heroine: id, HeroineConfig: &config})
+				if s.encounter(i, Event{Heroine: id, HeroineConfig: &config}) {
+					s.reactions = append(s.reactions, GlobalReaction{Player: i, Heroine: id, Hearts: p.Hearts[id], Kind: "friendship"})
+				}
 			}
 		case "global-farewell":
 			awards := [...]int{0, 10, 25, 50, 75, 100}
@@ -130,6 +134,12 @@ func (s *State) apply(i int, effects []Effect) error {
 			for _, hearts := range p.Hearts {
 				if hearts > 0 && hearts < len(awards) {
 					total += awards[hearts]
+				}
+			}
+			for _, id := range slices.Sorted(maps.Keys(s.configs())) {
+				hearts := p.Hearts[id]
+				if hearts >= 0 && hearts < len(awards) {
+					s.reactions = append(s.reactions, GlobalReaction{Player: i, Heroine: id, Hearts: hearts, Kind: "farewell", Amount: awards[hearts]})
 				}
 			}
 			p.NonUsableReputation += total
@@ -224,6 +234,7 @@ func (s *State) apply(i int, effects []Effect) error {
 					if err := s.apply(i, []Effect{{Type: "inventory", Item: configs[id].Heart4Item, Amount: 1}}); err != nil {
 						return err
 					}
+					s.reactions = append(s.reactions, GlobalReaction{Player: i, Heroine: id, Hearts: p.Hearts[id], Kind: "item", Item: configs[id].Heart4Item})
 					log("received one %s", configs[id].Heart4Item)
 				}
 			}

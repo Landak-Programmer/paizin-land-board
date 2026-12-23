@@ -7,3 +7,8 @@
 .env
 /vendor/
 /paizin-local.crt
+
+# Local UI review captures and artwork re-exports
+/docs/ui/**/*.png
+/docs/ui/**/*.mp4
+/docs/artwork/**/reexport/

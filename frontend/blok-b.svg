@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 28 28">
+<defs>
+<radialGradient id="s"><stop stop-color="#713e29" stop-opacity=".78"/><stop offset="1" stop-color="#713e29" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="15" cy="22" rx="13" ry="5" fill="url(#s)"/>
+<g stroke="#80573f" stroke-width=".85" stroke-linejoin="round">
+<path d="M3 9L24 8V20L10 24L3 21Z" fill="#ffedbb"/>
+<path d="M3 9L10 11V24L3 21Z" fill="#c69868"/>
+<path d="M3 20L10 23L24 19V21L10 25L3 22Z" fill="#bc8260"/>
+<path d="M1 8L5 4L11 3L13 5L17 1L22 2L26 7V9L10 13L1 10Z" fill="#843c32"/>
+<path d="M1 8L5 4L11 3L16 8L10 11Z" fill="#f5975b"/>
+<path d="M10 11L17 1L22 2L26 7Z" fill="#c65941"/>
+<path d="M10 11L17 1L22 2L16 9Z" fill="#ffb477" stroke="none"/>
+</g>
+<path d="M4 12L9 14V17L4 15ZM4 16L9 18V21L4 19ZM21 11L23 10.5V13.5L21 14ZM21 15L23 14.5V18L21 18.5Z" fill="#40504f"/>
+<path d="M11 13L16 11.7C20 10.7 21 14 18.4 16C21.5 17 19.6 20.2 16 21L11 22.3ZM13.6 14.3V16L16 15.4C17.7 15 17.7 13.3 16 13.7ZM13.6 17.9V19.8L16 19.2C18 18.7 18 16.8 16 17.3Z" fill-rule="evenodd" fill="#203345"/>
+</svg>

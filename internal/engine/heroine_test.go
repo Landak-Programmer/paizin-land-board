@@ -58,6 +58,9 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	if next.partner("a") != 0 || next.hasItem(0, DateInvitation) || !next.cardEligible(0, confession) || next.Players[0].NonUsableReputation != 400 {
 		t.Fatal("date transition incorrect")
 	}
+	if result := next.View(1).EncounterResult; result == nil || result.Mode != "romantic" || result.Heroine != "a" || result.Amount != 100 {
+		t.Fatal("missing public date result")
+	}
 	next.Active = 1
 	if _, err := Execute(next, 1, next.Version, "romance:date-invitation:a"); err == nil || !next.hasItem(1, DateInvitation) {
 		t.Fatal("competing claim consumed card")
@@ -74,6 +77,9 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	final, err := Execute(next, 0, next.Version, "romance:confession:a")
 	if err != nil || final.Players[0].Hearts["a"] != 5 || final.cardEligible(0, confession) || final.Players[0].NonUsableReputation != 1000 {
 		t.Fatal("confession failed", err)
+	}
+	if result := final.View(1).EncounterResult; result == nil || result.Amount != 600 || result.Player != 0 {
+		t.Fatal("missing public confession result")
 	}
 	if !final.View(0).Heroines[0].MiniActive || !final.View(0).Heroines[0].MajorActive {
 		t.Fatal("rewards not unlocked")
@@ -169,6 +175,28 @@ func TestAdditionalRomanceRequirements(t *testing.T) {
 		t.Fatal("date allowed with only two items")
 	}
 	s.Inventory[0]["pensil"] = 3
+	checkActivation := func(state State, item string) {
+		t.Helper()
+		command := "romance:" + item + ":yaz"
+		if state.View(0).Inventory[item] != 1 || state.View(1).Inventory[item] != 0 || state.View(1).PublicPassives[0][item] != 0 {
+			t.Fatal("romantic card must be private")
+		}
+		state.Phase = "roll"
+		if _, err := Execute(state, 0, state.Version, command); err == nil {
+			t.Fatal("romance allowed before roll")
+		}
+		for _, phase := range []string{"location", "end"} {
+			state.Phase = phase
+			for _, used := range []bool{false, true} {
+				state.UsedActionCard = used
+				next, err := Execute(state, 0, state.Version, command)
+				if err != nil || next.Phase != phase || next.UsedActionCard != used || next.hasItem(0, item) {
+					t.Fatalf("%s in %s with basic action used=%t: %v", item, phase, used, err)
+				}
+			}
+		}
+	}
+	checkActivation(s, DateInvitation)
 	s, err = Execute(s, 0, s.Version, "romance:date-invitation:yaz")
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +209,7 @@ func TestAdditionalRomanceRequirements(t *testing.T) {
 		t.Fatal("confession allowed without 20 intelligence or consumed card")
 	}
 	s.Players[0].Intelligent = 20
+	checkActivation(s, Confession)
 	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +256,9 @@ func TestMeetConsolationSurvivesReconnect(t *testing.T) {
 	if err := s.resolveDrawn("meet", true); err != nil || s.Pending != nil || s.Players[0].Hearts["a"] != 1 {
 		t.Fatal("first meeting should advance automatically", err)
 	}
+	if result := s.View(1).EncounterResult; result == nil || result.Heroine != "a" || result.Amount != 100 || result.Player != 0 {
+		t.Fatal("missing public Meet award", result)
+	}
 	if err := s.resolveDrawn("meet", true); err != nil || s.Pending == nil {
 		t.Fatal("missing consolation choice", err)
 	}
@@ -238,7 +270,7 @@ func TestMeetConsolationSurvivesReconnect(t *testing.T) {
 	if err = json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.View(0).PromptDescription == "" {
+	if restored.View(0).PromptDescription == "" || restored.View(0).PromptHeroineMode != "meet" {
 		t.Fatal("missing blocked reason")
 	}
 	next, err := Execute(restored, 0, restored.Version, "choose:practice")
@@ -247,6 +279,9 @@ func TestMeetConsolationSurvivesReconnect(t *testing.T) {
 	}
 	if next.Players[0].Strength != 12 || next.Players[0].Hearts["a"] != 1 || next.Players[0].NonUsableReputation != 100 {
 		t.Fatal("consolation advanced friendship")
+	}
+	if result := next.View(0).EncounterResult; result == nil || result.Amount != 0 || result.Reward != restored.View(0).Actions[0].Label {
+		t.Fatal("wrong consolation result", result)
 	}
 	for _, id := range []string{"ordinary", "special", "item"} {
 		trial := next

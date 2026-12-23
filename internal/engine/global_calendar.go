@@ -263,6 +263,7 @@ func (s *State) resolveGlobalBoard(effects []Effect) error {
 					if err := s.apply(recipient, []Effect{{Type: "inventory", Item: id, Amount: 1}}); err != nil {
 						return err
 					}
+					s.passes = append(s.passes, CardPass{From: i, To: recipient})
 					s.GlobalPrivateResults[recipient] += " Received " + s.Catalog[id].Title
 					s.Log = append(s.Log, fmt.Sprintf("%s passed an Action card to %s", s.Players[i].Name, s.Players[recipient].Name))
 				}

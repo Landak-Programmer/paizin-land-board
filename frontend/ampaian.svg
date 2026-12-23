@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 28 28">
+<defs>
+<radialGradient id="s"><stop stop-color="#713e29" stop-opacity=".78"/><stop offset="1" stop-color="#713e29" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="15" cy="22" rx="13" ry="5" fill="url(#s)"/>
+<g stroke="#463e37" stroke-linecap="round">
+<path d="M5 22V5M23 20V3" stroke-width="2.8"/>
+<path d="M4.5 21V5M22.5 19V3" stroke="#e8ad65"/>
+<path d="M2 6L7 4M20 4L25 2" stroke-width="2"/>
+<path d="M3 6Q12 10 23 4M7 4Q15 6 25 2" fill="none" stroke-width="1.2"/>
+</g>
+<g stroke-width=".85" stroke-linejoin="round">
+<path d="M14 7L21 5L22 16L15 18Z" fill="#20899a" stroke="#254a59"/>
+<path d="M15 14L21 12" stroke="#9ce2dc" stroke-width="1.6"/>
+<path d="M7 7L10 7Q11 10 13 7L16 8L18 12L15 14L14 13L15 20L6 19L7 12L5 13L3 10Z" fill="#fff7e5" stroke="#715343"/>
+<path d="M7 13L14 14L14 17L7 16Z" fill="#cd5142"/>
+<path d="M8 5V8M14 6V9M19 4V7" stroke="#924327" stroke-width="1.7"/>
+</g>
+</svg>

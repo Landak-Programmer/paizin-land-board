@@ -1,0 +1,258 @@
+//go:build uicheck
+
+// Package uicheck exercises the exported game without a deployment or a saved database.
+package uicheck
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"paizin.land/board/internal/engine"
+	"paizin.land/board/internal/server"
+	"paizin.land/board/internal/store"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The fourth join starts a real game through the same API as the lobby.
+func fixture(t *testing.T) (*httptest.Server, []string) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "game.sqlite"))
+	check(t, err)
+	t.Cleanup(func() { db.Close() })
+	check(t, db.ProvisionLocationKinds())
+	check(t, db.ProvisionDefaultLocations())
+	check(t, db.ProvisionPlayerChoices(store.DefaultPlayerChoices()))
+	for _, cards := range [][]store.Card{store.DefaultActionCards(), store.DefaultHeroineCards(), store.DefaultGlobalCards()} {
+		check(t, db.ProvisionActionCards(cards))
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/", server.Handler(db, engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true}))
+	mux.Handle("/", http.FileServer(http.Dir("../../web")))
+	ts := httptest.NewTLSServer(mux)
+	t.Cleanup(ts.Close)
+
+	path := "/api/rooms"
+	var tokens []string
+	for _, name := range []string{"Ada", "Bea", "Cam", "Dee"} {
+		token, err := db.Account("create", name)
+		check(t, err)
+		tokens = append(tokens, token)
+		req, err := http.NewRequest("POST", ts.URL+path, nil)
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := ts.Client().Do(req)
+		check(t, err)
+		var result struct{ Room string }
+		err = json.NewDecoder(res.Body).Decode(&result)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || err != nil || result.Room == "" {
+			t.Fatalf("fixture seat %d: %s", len(tokens), res.Status)
+		}
+		path = "/api/rooms/" + result.Room + "/join"
+	}
+	return ts, tokens
+}
+
+type params = map[string]any
+
+// Use Chrome's private DevTools pipe. No shared browser, debugging port or profile.
+type browser struct {
+	t       *testing.T
+	in      *os.File
+	out     *bufio.Reader
+	id      int
+	session string
+	lobby   bool
+	view    struct {
+		Actor   int
+		Phase   string
+		Players []json.RawMessage
+	}
+}
+
+func launch(t *testing.T, ts *httptest.Server) *browser {
+	chrome := os.Getenv("CHROME")
+	if chrome == "" {
+		chrome = "chromium"
+	}
+	// Trust just the Go test server key in this disposable profile.
+	key := sha256.Sum256(ts.Certificate().RawSubjectPublicKeyInfo)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, chrome, "--headless", "--no-first-run", "--no-default-browser-check",
+		"--user-data-dir="+t.TempDir(), "--remote-debugging-pipe",
+		"--ignore-certificate-errors-spki-list="+base64.StdEncoding.EncodeToString(key[:]), "about:blank")
+	read, in, err := os.Pipe()
+	check(t, err)
+	out, write, err := os.Pipe()
+	check(t, err)
+	cmd.ExtraFiles = []*os.File{read, write}
+	err = cmd.Start()
+	read.Close()
+	write.Close()
+	t.Cleanup(func() {
+		in.Close()
+		out.Close()
+		if cmd.Process != nil {
+			cmd.Wait()
+		}
+	})
+	check(t, err)
+	b := &browser{t: t, in: in, out: bufio.NewReader(out)}
+	target := b.call("Target.createTarget", params{"url": "about:blank"})
+	session := b.call("Target.attachToTarget", params{"targetId": target["targetId"], "flatten": true})
+	b.session = session["sessionId"].(string)
+	b.call("Network.enable", params{})
+	b.call("Runtime.enable", params{})
+	b.call("Page.bringToFront", params{})
+	return b
+}
+
+func (b *browser) call(method string, args params) params {
+	b.t.Helper()
+	b.id++
+	req := params{"id": b.id, "method": method, "params": args}
+	if b.session != "" {
+		req["sessionId"] = b.session
+	}
+	data, err := json.Marshal(req)
+	check(b.t, err)
+	_, err = b.in.Write(append(data, 0))
+	check(b.t, err)
+	for {
+		line, err := b.out.ReadBytes(0)
+		check(b.t, err)
+		var msg struct {
+			ID     int
+			Method string
+			Error  *struct{ Code int }
+			Result params
+			Params struct {
+				Type     string
+				Response struct {
+					URL, PayloadData string
+					Status           int
+				}
+			}
+		}
+		check(b.t, json.Unmarshal(line[:len(line)-1], &msg))
+		// Never print protocol traffic. It includes the temporary login.
+		r := msg.Params.Response
+		switch msg.Method {
+		case "Runtime.exceptionThrown":
+			b.t.Error("uncaught exception in exported client")
+		case "Runtime.consoleAPICalled":
+			if !b.t.Failed() && msg.Params.Type == "error" && strings.Contains(string(line), "ERROR:") {
+				b.t.Errorf("Godot reported a runtime error during %q", b.view.Phase)
+			}
+		case "Network.responseReceived":
+			if strings.Contains(r.URL, "/api/") && r.Status >= 400 {
+				b.t.Fatalf("browser API request failed with HTTP %d", r.Status)
+			}
+			if strings.HasSuffix(r.URL, "/api/games") && r.Status == 200 {
+				b.lobby = true
+			}
+		case "Network.webSocketFrameReceived":
+			check(b.t, json.Unmarshal([]byte(r.PayloadData), &b.view))
+		}
+		if msg.ID == b.id {
+			if msg.Error != nil {
+				b.t.Fatalf("%s failed (%d)", method, msg.Error.Code)
+			}
+			return msg.Result
+		}
+	}
+}
+
+func (b *browser) size(w, h int) {
+	b.call("Emulation.setDeviceMetricsOverride", params{"width": w, "height": h, "mobile": false, "deviceScaleFactor": 1})
+}
+
+func (b *browser) click(x, y int) {
+	for _, kind := range []string{"mousePressed", "mouseReleased"} {
+		b.call("Input.dispatchMouseEvent", params{"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+	}
+}
+
+func (b *browser) capture(path string) {
+	img := b.call("Page.captureScreenshot", params{"format": "png"})
+	png, err := base64.StdEncoding.DecodeString(img["data"].(string))
+	check(b.t, err)
+	check(b.t, os.WriteFile(path, png, 0600))
+}
+
+func (b *browser) wait(stage string, ready func() bool) {
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(250 * time.Millisecond)
+		b.call("Page.getLayoutMetrics", params{})
+		if ready() {
+			time.Sleep(750 * time.Millisecond)
+			return
+		}
+	}
+	b.t.Fatalf("timed out waiting for %s", stage)
+}
+
+func TestExport(t *testing.T) {
+	_, err := os.Stat("../../web/index.html")
+	check(t, err)
+	ts, tokens := fixture(t)
+	dir, err := os.MkdirTemp("", "paizin-captures-")
+	check(t, err)
+	t.Log("Review captures in", dir)
+	b := launch(t, ts)
+	b.openRoom(ts.URL, tokens[0], 0, dir)
+	for _, size := range [][2]int{{360, 640}, {540, 760}, {844, 390}, {1280, 800}} {
+		w, h := size[0], size[1]
+		b.size(w, h)
+		time.Sleep(500 * time.Millisecond)
+		b.capture(filepath.Join(dir, fmt.Sprintf("setup-%dx%d.png", w, h)))
+	}
+}
+
+// Call on a fresh profile for each additional seat. The first My Games
+// row is the only room in this fixture.
+func (b *browser) openRoom(origin, token string, seat int, dir string) {
+	b.size(360, 640)
+	b.call("Page.navigate", params{"url": origin})
+	b.wait("Godot Web startup", func() bool {
+		r := b.call("Runtime.evaluate", params{"expression": "!!document.querySelector('canvas') && !document.getElementById('status')"})
+		return r["result"].(map[string]any)["value"] == true
+	})
+	b.capture(filepath.Join(dir, "login.png"))
+	// The first click may only focus the canvas.
+	b.click(150, 350)
+	time.Sleep(300 * time.Millisecond)
+	b.click(150, 350)
+	time.Sleep(400 * time.Millisecond)
+	for _, c := range token {
+		b.call("Input.dispatchKeyEvent", params{"type": "keyDown", "key": string(c), "text": string(c)})
+		b.call("Input.dispatchKeyEvent", params{"type": "keyUp", "key": string(c)})
+	}
+	time.Sleep(300 * time.Millisecond)
+	b.click(180, 434)
+	b.wait("authenticated lobby", func() bool { return b.lobby })
+	b.capture(filepath.Join(dir, "lobby.png"))
+	b.click(170, 441)
+	b.wait("room projection", func() bool { return b.view.Phase != "" })
+	if b.view.Actor != seat || len(b.view.Players) != engine.PlayerCount || b.view.Phase != "setup" {
+		b.t.Fatalf("expected a four-seat setup projection for seat %d", seat+1)
+	}
+}

@@ -50,7 +50,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 					reward += 25
 				}
 			}
-			if s.Players[0].Reputation != reward {
+			if s.Players[0].Reputation != reward || s.Roll.HoneyReputation != reward {
 				t.Fatal(s.Log)
 			}
 		} else {
@@ -64,7 +64,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 						exp += 25
 					}
 				}
-				if len(s.Roll.Throws) < 2 || s.Players[0].Reputation != exp {
+				if len(s.Roll.Throws) < 2 || s.Players[0].Reputation != exp || s.Roll.HoneyExtraThrow != 2 || s.Roll.HoneyReputation != exp-20-200*(s.Roll.Distance/len(board)) {
 					t.Fatal(s.Log)
 				}
 				extra = s
@@ -104,6 +104,9 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 	s := newGame(0)
 	s.Players[0].Hearts = map[string]int{"roze": 3, "alyaa": 3}
 	s.Players[0].Position, s.Players[0].Reputation, s.Phase = 1, 36, "location"
+	if !s.View(0).RozeDiscount || s.View(1).RozeDiscount {
+		t.Fatal("missing or misattributed purchase discount")
+	}
 	s = run(s, "conquer")
 	if s.claimValue(1) != 36 || s.Players[0].Reputation != 0 {
 		t.Fatal(s)
@@ -117,6 +120,9 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 	}
 	s.Players[0].Position, s.Players[0].Reputation, s.Phase = 3, 400, "location"
 	s.Owners[3], s.ClaimValues[3] = 1, 825
+	if s.View(0).AlyaaBonus != 18 || s.View(1).AlyaaBonus != 0 {
+		t.Fatal("missing or misattributed sports attack bonus")
+	}
 	if !slices.ContainsFunc(s.View(0).Actions, func(a Action) bool { return a.ID == "fight" }) {
 		t.Fatal("discounted fight unavailable")
 	}
@@ -161,5 +167,8 @@ func TestRozeIncomeCap(t *testing.T) {
 	next, err := Execute(s, 0, s.Version, "end")
 	if err != nil || next.Players[0].Reputation != 30 {
 		t.Fatal(next, err)
+	}
+	if result := next.View(1).PropertyIncomeResult; result == nil || result.Player != 0 || result.Amount != 30 {
+		t.Fatal("missing income receipt", result)
 	}
 }

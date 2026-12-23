@@ -103,8 +103,12 @@ func (s *State) consumePassive(actor int, id string) bool {
 	return true
 }
 
+func (s State) canUseBasic(actor int) bool {
+	return !s.UsedActionCard && (!s.Roll.Jailed || s.Phase == "roll") && actor < len(s.Inventory)
+}
+
 func (s State) basicActions(actor int) []Action {
-	if s.UsedActionCard || (s.Roll.Jailed && s.Phase != "roll") || actor >= len(s.Inventory) {
+	if !s.canUseBasic(actor) {
 		return nil
 	}
 	if s.Phase == "roll" || s.Phase == "end" {
@@ -211,32 +215,31 @@ func (s State) basicActions(actor int) []Action {
 	}
 	if owner < 0 {
 		cost := s.conquestCost(actor, pos)
-		if s.Inventory[actor]["action-kabel-kuat"] > 0 && p.Reputation >= percentCost(cost, 75) {
-			actions = append(actions, Action{"basic:kabel-kuat", fmt.Sprintf("Conquer with Kabel Kuat (%d reputation)", percentCost(cost, 75))})
+		if s.Inventory[actor]["action-kabel-kuat"] > 0 && p.Reputation >= kabelCost(cost) {
+			actions = append(actions, Action{"basic:kabel-kuat", fmt.Sprintf("Conquer with Kabel Kuat (%d reputation)", kabelCost(cost))})
 		}
-		if s.Inventory[actor]["action-sijil-penyertaan"] > 0 && p.Reputation >= max(0, cost-50) {
-			actions = append(actions, Action{"basic:sijil-penyertaan", fmt.Sprintf("Conquer with Sijil Penyertaan (%d reputation)", max(0, cost-50))})
+		if price := sijilCost(cost); s.Inventory[actor]["action-sijil-penyertaan"] > 0 && p.Reputation >= price {
+			actions = append(actions, Action{"basic:sijil-penyertaan", fmt.Sprintf("Conquer with Sijil Penyertaan (%d reputation)", price)})
 		}
 	} else if owner != actor {
 		preview := s.fightPreview(actor, pos, owner)
 		if s.Locations[pos].Kind != "special" && !s.locationProtected(pos) && p.Reputation >= preview.WinCost && s.Inventory[actor]["action-senior-backup"] > 0 {
-			chance := max(15, min(85, 45+2*(preview.AttackerPower+8-preview.DefenderPower)))
+			chance := preview.offer("basic:senior-backup").Chance
 			actions = append(actions, Action{"basic:senior-backup", fmt.Sprintf("Fight with Senior Backup (%d%% chance)", chance)})
 		}
 		if s.Locations[pos].Kind != "special" && !s.locationProtected(pos) {
-			if s.Inventory[actor]["action-hak-istimewa"] > 0 && p.Reputation >= percentCost(s.Locations[pos].Price, 30) {
+			if s.Inventory[actor]["action-hak-istimewa"] > 0 && p.Reputation >= hakEntryCost(s.Locations[pos].Price) {
 				actions = append(actions, Action{"basic:hak-istimewa", "Fight with Hak Istimewa (30% entry requirement)"})
 			}
 			if p.Reputation >= preview.WinCost {
 				for _, item := range []struct {
 					id, label string
-					bonus     int
 				}{
-					{"energy-drink", "Energy Drink", 5 * preview.StrengthMultiplier},
-					{"nota-bocor", "Nota Bocor", 5 * preview.IntelligenceMultiplier},
+					{"energy-drink", "Energy Drink"},
+					{"nota-bocor", "Nota Bocor"},
 				} {
 					if s.Inventory[actor]["action-"+item.id] > 0 {
-						chance := max(15, min(85, 45+2*(preview.AttackerPower+item.bonus-preview.DefenderPower)))
+						chance := preview.offer("basic:" + item.id).Chance
 						actions = append(actions, Action{"basic:" + item.id, fmt.Sprintf("Fight with %s (%d%% chance)", item.label, chance)})
 					}
 				}
@@ -273,6 +276,7 @@ func (s *State) useBasicAction(actor int, name string) error {
 			return ErrInvalid
 		}
 		if s.consumePassive(target, "action-nama-baik") {
+			s.TargetResult = &TargetResult{Source: actor, Target: target, Kind: name, Card: s.Catalog[id].Title, Blocker: "Nama Baik"}
 			s.Log = append(s.Log, s.Players[target].Name+" blocked Walkie Talkie with Nama Baik")
 			return nil
 		}
@@ -297,12 +301,16 @@ func (s *State) useBasicAction(actor int, name string) error {
 		if err != nil || target < 0 || target >= len(s.Players) || target == actor {
 			return ErrInvalid
 		}
+		s.TargetResult = &TargetResult{Source: actor, Target: target, Kind: name, Card: s.Catalog[id].Title}
 		if name == "sabotaj" && s.consumePassive(target, "action-nama-baik") {
+			s.TargetResult.Blocker = "Nama Baik"
 			s.Log = append(s.Log, s.Players[target].Name+" blocked Sabotaj with Nama Baik")
 			return nil
 		}
 		effect := parts[2]
+		s.TargetResult.Effect = s.Catalog[effect].Title
 		if effect == "key" {
+			s.TargetResult.Effect = s.Catalog["action-kunci-pendua"].Title
 			if name == "sabotaj" {
 				s.ArmedKeys[target] = false
 			} else {
@@ -317,6 +325,7 @@ func (s *State) useBasicAction(actor int, name string) error {
 				return ErrInvalid
 			}
 			if name == "sabotaj" {
+				s.TargetResult.Effect = "Protection · " + s.Locations[location].Name
 				s.ProtectedLocations[location] = -1
 			} else {
 				if len(parts) != 4 {
@@ -326,6 +335,7 @@ func (s *State) useBasicAction(actor int, name string) error {
 				if err != nil || own < 0 || own >= len(s.Owners) || s.Owners[own] != actor {
 					return ErrInvalid
 				}
+				s.TargetResult.Effect = s.Locations[location].Name + " to " + s.Locations[own].Name
 				s.ProtectedLocations[own] = actor
 			}
 		} else if name == "sabotaj" {
@@ -392,7 +402,9 @@ func (s *State) useBasicAction(actor int, name string) error {
 		if err != nil || target < 0 || target >= len(s.Players) || target == actor {
 			return ErrInvalid
 		}
+		s.TargetResult = &TargetResult{Source: actor, Target: target, Kind: name, Card: s.Catalog[id].Title}
 		if s.consumePassive(target, "action-nama-baik") {
+			s.TargetResult.Blocker = "Nama Baik"
 			s.Log = append(s.Log, s.Players[target].Name+" blocked "+s.Catalog[id].Title+" with Nama Baik")
 			return nil
 		}
@@ -403,13 +415,14 @@ func (s *State) useBasicAction(actor int, name string) error {
 			other := &s.Players[target]
 			chance := max(15, min(85, 45+2*(p.Strength+p.Intelligent-other.Strength-other.Intelligent)))
 			roll := s.draw(100) + 1
-			if roll <= chance {
-				p.Reputation += 50
-				other.Reputation -= 50
-			} else {
-				p.Reputation -= 50
-				other.Reputation += 50
+			result := &FightResult{Attacker: actor, Defender: target, Position: p.Position, Roll: roll, Chance: chance, AttackerWon: roll <= chance, Payment: 50}
+			s.FightResult = result
+			winner, loser := p, other
+			if !result.AttackerWon {
+				winner, loser = other, p
 			}
+			winner.Reputation += result.Payment
+			loser.Reputation -= result.Payment
 			s.Log = append(s.Log, fmt.Sprintf("%s sparred with %s (roll %d, needed %d or less)", p.Name, other.Name, roll, chance))
 		}
 		return nil
@@ -418,9 +431,9 @@ func (s *State) useBasicAction(actor int, name string) error {
 	case "kabel-kuat", "sijil-penyertaan":
 		cost := s.conquestCost(actor, pos)
 		if name == "kabel-kuat" {
-			cost = percentCost(cost, 75)
+			cost = kabelCost(cost)
 		} else {
-			cost = max(0, cost-50)
+			cost = sijilCost(cost)
 		}
 		p.Reputation -= cost
 		s.Owners[pos] = actor
@@ -429,17 +442,8 @@ func (s *State) useBasicAction(actor int, name string) error {
 		s.Log = append(s.Log, fmt.Sprintf("%s conquered %s for %d reputation using %s", p.Name, s.Locations[pos].Name, cost, s.Catalog[id].Title))
 	case "surat-kebenaran":
 		s.Log = append(s.Log, p.Name+" used Surat Kebenaran")
-	case "senior-backup":
-		s.fight(actor, 8)
-	case "hak-istimewa":
-		s.fight(actor, 0)
-	case "energy-drink", "nota-bocor":
-		preview := s.fightPreview(actor, pos, s.Owners[pos])
-		bonus := 5 * preview.StrengthMultiplier
-		if name == "nota-bocor" {
-			bonus = 5 * preview.IntelligenceMultiplier
-		}
-		s.fight(actor, bonus)
+	case "senior-backup", "hak-istimewa", "energy-drink", "nota-bocor":
+		s.fight(actor, "basic:"+name)
 	case "cuti-kecemasan":
 		s.Roll = MovementRoll{}
 		s.Log = append(s.Log, p.Name+" used Cuti Kecemasan")
@@ -450,12 +454,10 @@ func (s *State) useBasicAction(actor int, name string) error {
 	return nil
 }
 
-func (s *State) fight(actor, bonus int) {
+func (s *State) fight(actor int, id string) {
 	pos := s.Players[actor].Position
 	owner := s.Owners[pos]
-	preview := s.fightPreview(actor, pos, owner)
-	preview.AttackerPower += bonus
-	preview.Chance = max(15, min(85, 45+2*(preview.AttackerPower-preview.DefenderPower)))
+	preview := s.fightPreview(actor, pos, owner).offer(id).FightPreview
 	if s.consumePassive(owner, "action-geng-dorm") {
 		s.Log = append(s.Log, s.Players[owner].Name+" used Geng Dorm")
 	}
@@ -470,29 +472,37 @@ func (s *State) fight(actor, bonus int) {
 	s.settleFight(pending, roll, preview.LossCost)
 }
 
-func (s *State) settleFight(pending PendingFight, roll, lossCost int) {
+func (s *State) settleFight(pending PendingFight, roll, lossCost int) *FightResult {
 	actor, owner, pos, preview := pending.Attacker, pending.Owner, pending.Position, pending.Preview
+	result := &FightResult{Attacker: actor, Defender: owner, Position: pos, Roll: roll, Chance: preview.Chance}
 	if roll <= preview.Chance {
 		if owner < len(s.ArmedKeys) && s.ArmedKeys[owner] {
 			s.ArmedKeys[owner] = false
 			s.Log = append(s.Log, s.Players[owner].Name+" used Kunci Pendua to keep "+s.Locations[pos].Name)
-			return
+			s.BlockedFight = result
+			return result
 		}
 		s.Owners[pos] = actor
 		s.FreeLocations[pos] = false
-		s.Players[actor].Reputation -= preview.WinCost
-		s.Players[owner].Reputation += preview.WinCost
+		result.AttackerWon = true
+		result.Payment = preview.WinCost
+		s.Players[actor].Reputation -= result.Payment
+		s.Players[owner].Reputation += result.Payment
 		s.Log = append(s.Log, fmt.Sprintf("%s won the fight at %s (roll %d, needed %d or less), paid %d reputation to %s and took ownership", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, preview.WinCost, s.Players[owner].Name))
 	} else {
 		if s.Players[actor].Ability == "comeback-kid" && s.Players[actor].ComebackCount < 5 {
+			result.Comeback = true
 			s.Players[actor].ComebackCount++
 			s.Players[actor].Strength++
 			s.Players[actor].Intelligent++
 		}
+		result.Payment = lossCost
 		s.Players[actor].Reputation -= lossCost
 		s.Players[owner].Reputation += lossCost
 		s.Log = append(s.Log, fmt.Sprintf("%s lost the fight at %s (roll %d, needed %d or less) and paid %d reputation to %s", s.Players[actor].Name, s.Locations[pos].Name, roll, preview.Chance, lossCost, s.Players[owner].Name))
 	}
+	s.FightResult = result
+	return result
 }
 
 func (s State) locationProtected(pos int) bool {
@@ -505,3 +515,9 @@ func (s State) locationProtected(pos int) bool {
 func (s State) personalProtection(pos int) bool {
 	return pos >= 0 && pos < len(s.ProtectedLocations) && s.ProtectedLocations[pos] >= 0 && s.ProtectedLocations[pos] == s.Owners[pos]
 }
+
+func sijilCost(cost int) int { return max(0, cost-50) }
+
+func hakEntryCost(price int) int { return percentCost(price, 30) }
+
+func kabelCost(cost int) int { return percentCost(cost, 75) }

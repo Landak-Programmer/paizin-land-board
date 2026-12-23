@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="384" viewBox="0 0 60 96">
+ <defs>
+  <radialGradient id="shadow"><stop stop-color="#182c26" stop-opacity=".43"/><stop offset="1" stop-color="#182c26" stop-opacity="0"/></radialGradient>
+  <linearGradient id="shirt" x2="1" y2=".3"><stop stop-color="#a46b0b"/><stop offset=".4" stop-color="#ffe06b"/><stop offset="1" stop-color="#a56c0c"/></linearGradient>
+  <linearGradient id="skin" x2="1" y2="1"><stop stop-color="#ffe2b4"/><stop offset="1" stop-color="#cb895f"/></linearGradient>
+  <linearGradient id="cap" x2=".3" y2="1"><stop stop-color="#47555c"/><stop offset="1" stop-color="#152e3b"/></linearGradient>
+ </defs>
+ <ellipse cx="30" cy="91" rx="24" ry="5" fill="url(#shadow)"/>
+ <path d="M21 70 L20 82 Q19 85 15 86 Q13 89 16 90 L28 90 L29 76 L31 76 L32 90 L44 90 Q47 89 45 86 Q41 85 40 82 L39 70Z" fill="#213340" stroke="#172a34" stroke-width="2" stroke-linejoin="round"/>
+ <path d="M17 87 Q21 85 26 87 M34 87 Q39 85 43 87" fill="none" stroke="#71828a" stroke-width="1.5" stroke-linecap="round"/>
+ <path d="M21 49 Q16 49 14 54 L11 68 Q11 72 15 73 Q18 73 19 69 L22 60 M39 49 Q44 49 46 54 L49 68 Q49 72 45 73 Q42 73 41 69 L38 60" fill="url(#shirt)" stroke="#193b43" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M15 69 Q12 69 12 72 Q13 76 16 75 Q19 75 19 72Z M45 69 Q48 69 48 72 Q47 76 44 75 Q41 75 41 72Z" fill="url(#skin)" stroke="#193b43" stroke-width="1.5"/>
+ <path d="M22 48 Q30 45 38 48 L41 68 Q41 73 37 74 L23 74 Q19 73 19 68Z" fill="url(#shirt)" stroke="#193b43" stroke-width="2.5"/>
+ <path d="M24 48 L30 53 L36 48" fill="none" stroke="#fff7e5" stroke-width="1.5"/>
+ <path d="M33 55 L25 64 L36 64 M33 55 L33 69" fill="none" stroke="#163743" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M21 28 Q19 40 24 45 Q30 51 36 45 Q41 40 39 28Z" fill="url(#skin)" stroke="#213b42" stroke-width="2"/>
+ <path d="M24 36 L25 36 M35 36 L36 36" stroke="#203843" stroke-width="2.5" stroke-linecap="round"/>
+ <path d="M28 42 Q30 43 32 42" fill="none" stroke="#a56750" stroke-width="1.1" stroke-linecap="round"/>
+ <path d="M19 31 Q17 19 23 15 Q29 10 37 15 Q43 19 41 31 Q36 28 30 29 Q24 28 19 31Z" fill="url(#cap)" stroke="#192e38" stroke-width="2.5"/>
+ <path d="M20 28 Q30 25 40 28 L43 31 Q30 30 17 32Z" fill="#253b45" stroke="#172b35" stroke-width="1.5" stroke-linejoin="round"/>
+ <path d="M23 20 Q28 16 34 18" fill="none" stroke="#78878b" stroke-opacity=".65" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

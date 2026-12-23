@@ -269,4 +269,7 @@ func TestSparringUsesPermanentStatsOnly(t *testing.T) {
 	if err != nil || !strings.Contains(strings.Join(next.Log, " "), "needed 45 or less") || next.Inventory[1]["action-geng-dorm"] != 1 || next.Players[0].Reputation+next.Players[1].Reputation != 200 || (next.Players[0].Reputation != 50 && next.Players[0].Reputation != 150) {
 		t.Fatalf("sparring: %v %v %v", next.Log, next.Players, err)
 	}
+	if cue := next.FightResult; cue == nil || cue.Chance != 45 || cue.Payment != 50 || cue.AttackerWon != (next.Players[0].Reputation == 150) || next.Owners[0] != 1 {
+		t.Fatalf("sparring result: %+v, owners %v", cue, next.Owners)
+	}
 }

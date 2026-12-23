@@ -32,17 +32,69 @@ type Reconciliation struct {
 	ResumePhase string
 }
 
+type SurrenderOffer struct {
+	Position, Claim int
+}
+
+// DebtResult names only the public consequence of the last decision.
+type DebtResult struct {
+	Player, Position, Amount int
+	Kind                     string
+}
+
+// EncounterResult records a public relationship outcome for the settlement version.
+type EncounterResult struct {
+	Player, Position, Amount     int
+	Heroine, Mode, Title, Reward string
+}
+
+// FightResult is public for the settlement version only.
+type FightResult struct {
+	Attacker, Defender              int
+	AttackerWon                     bool
+	Position, Roll, Chance, Payment int
+	FirstRoll, ReducedFrom          int
+	Comeback                        bool
+}
+
 type PendingFight struct {
 	Attacker, Owner, Position, Roll int
 	Preview                         FightPreview
 }
+
+func (p PendingFight) reducedCost() int { return (p.Preview.LossCost + 1) / 2 }
 
 type InventoryInspection struct {
 	Viewer, Target int
 	Cards          map[string]int
 }
 
+// TargetResult contains only public effects of a resolved card. A successful
+// inspection stays in the viewer's private InventoryInspection instead.
+type TargetResult struct {
+	Source, Target              int
+	Kind, Card, Effect, Blocker string
+}
+
+type CardPass struct {
+	From, To int
+}
+
+// GlobalReaction preserves the public relationship at resolution, even after later turns.
+type GlobalReaction struct {
+	Player, Hearts int
+	Heroine, Kind  string
+	Item           string `json:",omitempty"`
+	Amount         int    `json:",omitempty"`
+}
+
+type PropertyIncomeResult struct {
+	Player, Amount int
+}
+
 type GlobalEventResult struct {
+	Reactions          []GlobalReaction `json:",omitempty"`
+	Transfers          []CardPass       `json:",omitempty"`
 	Number             int
 	Title, Description string
 	PrivateDetail      string
@@ -50,6 +102,9 @@ type GlobalEventResult struct {
 }
 
 type State struct {
+	reactions                                    []GlobalReaction
+	PropertyIncomeResult                         *PropertyIncomeResult `json:",omitempty"`
+	passes                                       []CardPass
 	Locations                                    []Space
 	PlayerChoices                                []PlayerChoice
 	LandingPosition                              int
@@ -80,6 +135,11 @@ type State struct {
 	Reconciliation                               *Reconciliation
 	Pending                                      *Decision
 	PendingFight                                 *PendingFight
+	DebtResult                                   *DebtResult      `json:",omitempty"`
+	EncounterResult                              *EncounterResult `json:",omitempty"`
+	TargetResult                                 *TargetResult    `json:",omitempty"`
+	FightResult                                  *FightResult     `json:",omitempty"`
+	BlockedFight                                 *FightResult     `json:",omitempty"`
 	PendingReveal                                string
 	ReservedAction                               string
 	BonusDraw                                    bool
@@ -263,6 +323,10 @@ func (s State) DecisionMakers() []int {
 }
 
 func (s State) actions(actor int) []Action {
+	return s.actionsWithClaims(actor, nil)
+}
+
+func (s State) actionsWithClaims(actor int, offers map[string]SurrenderOffer) []Action {
 	if actor < 0 || actor >= len(s.Players) {
 		return nil
 	}
@@ -276,7 +340,12 @@ func (s State) actions(actor int) []Action {
 		}
 		for i, owner := range s.Owners {
 			if owner == actor && s.claimValue(i) > 0 {
-				actions = append(actions, Action{fmt.Sprintf("surrender:%d", i), fmt.Sprintf("Surrender %s (+%d reputation)", s.Locations[i].Name, s.claimValue(i))})
+				id := fmt.Sprintf("surrender:%d", i)
+				claim := s.claimValue(i)
+				actions = append(actions, Action{id, fmt.Sprintf("Surrender %s (+%d reputation)", s.Locations[i].Name, claim)})
+				if offers != nil {
+					offers[id] = SurrenderOffer{Position: i, Claim: claim}
+				}
 			}
 		}
 		if len(actions) > 0 && len(actions) == 1 && actions[0].ID == "reconcile:appeal" {
@@ -365,7 +434,7 @@ func (s State) locationActions(actor int) []Action {
 		if owner < 0 {
 			actions := []Action{{"skip-location", "End turn"}}
 			cost := s.conquestCost(actor, pos)
-			if s.Players[actor].Reputation >= cost && s.canConquer(actor, pos) {
+			if s.conquestReason(actor, pos, cost) == "" {
 				actions = append([]Action{{"conquer", fmt.Sprintf("Conquer (%d reputation)", cost)}}, actions...)
 			}
 			return actions
@@ -414,13 +483,31 @@ func (s State) ownsLocation(actor int, id string) bool {
 }
 
 func (s State) canConquer(actor, pos int) bool {
+	return s.conquestRequirement(actor, pos) == ""
+}
+
+func (s State) conquestReason(actor, pos, cost int) string {
+	if reason := s.conquestRequirement(actor, pos); reason != "" {
+		return reason
+	}
+	if s.Players[actor].Reputation < cost {
+		return "Insufficient usable rep"
+	}
+	return ""
+}
+
+func (s State) conquestRequirement(actor, pos int) string {
 	switch s.Locations[pos].ID {
 	case "gate", "dm", "grand-stand", "bilik-disiplin":
-		return false
+		return "Cannot be conquered"
 	case "bilik-paizin":
-		return s.ownsLocation(actor, "rumah-paizin")
+		if !s.ownsLocation(actor, "rumah-paizin") {
+			return "Own Rumah Paizin first"
+		}
 	case "bilik-saka":
-		return s.ownsLocation(actor, "kolam-kura-kura")
+		if !s.ownsLocation(actor, "kolam-kura-kura") {
+			return "Own Kolam Kura-kura first"
+		}
 	case "blok-c":
 		count := 0
 		for _, hearts := range s.Players[actor].Hearts {
@@ -428,16 +515,40 @@ func (s State) canConquer(actor, pos int) bool {
 				count++
 			}
 		}
-		return count >= 2
-	default:
-		return true
+		if count < 2 {
+			return "Need 2 heroines at Heart 2+"
+		}
 	}
+	return ""
 }
 
 type FightPreview struct {
 	AttackerPower, DefenderPower, Chance, LossCost, WinCost int
 	StrengthMultiplier, IntelligenceMultiplier              int
 }
+
+type FightOffer struct {
+	FightPreview
+	Bonus int
+}
+
+// Apply temporary card power before computing the final, capped odds.
+func (p FightPreview) offer(id string) FightOffer {
+	bonus := 0
+	switch id {
+	case "basic:senior-backup":
+		bonus = 8
+	case "basic:energy-drink":
+		bonus = 5 * p.StrengthMultiplier
+	case "basic:nota-bocor":
+		bonus = 5 * p.IntelligenceMultiplier
+	}
+	p.AttackerPower += bonus
+	p.Chance = fightChance(p.AttackerPower, p.DefenderPower)
+	return FightOffer{p, bonus}
+}
+
+func fightChance(attack, defense int) int { return max(15, min(85, 45+2*(attack-defense))) }
 
 func fightWinCost(price int) int { return price/2 + price%2 }
 
@@ -461,6 +572,13 @@ func (s State) claimableReputation() []int {
 	return values
 }
 
+func (s State) gengDormBonus(owner int) int {
+	if owner < len(s.Inventory) && s.Inventory[owner]["action-geng-dorm"] > 0 {
+		return 8
+	}
+	return 0
+}
+
 func (s State) fightPreview(actor, pos, owner int) FightPreview {
 	str, intel := 1, 1
 	switch s.Locations[pos].Kind {
@@ -482,46 +600,54 @@ func (s State) fightPreview(actor, pos, owner int) FightPreview {
 			a += effect.Amount
 		}
 	}
-	if owner < len(s.Inventory) && s.Inventory[owner]["action-geng-dorm"] > 0 {
-		d += 8
-	}
+	d += s.gengDormBonus(owner)
 	price := s.Locations[pos].Price
 	winCost := fightWinCost(price)
-	hearts := s.Players[actor].Hearts["alyaa"]
-	if hearts >= 5 {
-		a += 15
+	a += s.alyaaBonus(actor, pos)
+	if s.Players[actor].Hearts["alyaa"] >= 5 {
 		winCost = max(percentCost(price, 35), winCost-100)
-	} else if hearts >= 3 {
-		a += 5
 	}
-	if hearts >= 3 && str == 2 {
-		a += 3
-	}
-	return FightPreview{a, d, max(15, min(85, 45+2*(a-d))), s.blockCharge(pos, percentCost(price, 20)), winCost, str, intel}
+	return FightPreview{a, d, fightChance(a, d), s.blockCharge(pos, percentCost(price, 20)), winCost, str, intel}
 }
 
 func (s State) blockCharge(pos, cost int) int {
+	if s.completedBlock(pos) {
+		return cost * 2
+	}
+	return cost
+}
+
+func (s State) completedBlock(pos int) bool {
 	if pos >= len(s.Owners) {
-		return cost
+		return false
 	}
 	switch s.Locations[pos].ID {
 	case "blok-a", "blok-b", "blok-c", "blok-d":
 		owner := s.Owners[pos]
 		if owner >= 0 && s.ownsLocation(owner, "blok-a") && s.ownsLocation(owner, "blok-b") && s.ownsLocation(owner, "blok-c") && s.ownsLocation(owner, "blok-d") {
-			return cost * 2
+			return true
 		}
 	}
-	return cost
+	return false
+}
+
+func (s State) flooded(pos int) bool {
+	for _, effect := range s.GlobalEffects {
+		if effect.Type == "payment-suspension" && effect.Item == s.Locations[pos].ID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s State) visitCost(pos int) int {
+	if s.flooded(pos) {
+		return 0
+	}
 	cost := s.blockCharge(pos, (s.Locations[pos].Price+9)/10)
 	for _, effect := range s.GlobalEffects {
 		if effect.Type == "visit-payment-multiplier" {
 			cost *= effect.Amount
-		}
-		if effect.Type == "payment-suspension" && effect.Item == s.Locations[pos].ID {
-			cost = 0
 		}
 	}
 	return cost
@@ -560,12 +686,20 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		return State{}, ErrInvalid
 	}
 	s := current
+	s.PropertyIncomeResult = nil
+	s.DebtResult = nil
+	s.EncounterResult = nil
+	s.FightResult = nil
+	s.BlockedFight = nil
+	s.TargetResult = nil
 	s.Roll.Throws = slices.Clone(current.Roll.Throws)
 	s.Roll.Candidates = slices.Clone(current.Roll.Candidates)
 	s.DrawCounts = maps.Clone(current.DrawCounts)
 	s.GlobalHistory = slices.Clone(current.GlobalHistory)
 	s.GlobalEvents = slices.Clone(current.GlobalEvents)
 	for i := range s.GlobalEvents {
+		s.GlobalEvents[i].Reactions = slices.Clone(current.GlobalEvents[i].Reactions)
+		s.GlobalEvents[i].Transfers = slices.Clone(current.GlobalEvents[i].Transfers)
 		s.GlobalEvents[i].Details = slices.Clone(current.GlobalEvents[i].Details)
 	}
 	s.GlobalEffects = slices.Clone(current.GlobalEffects)
@@ -742,7 +876,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.Players[owner].Reputation += cost
 			s.Log = append(s.Log, fmt.Sprintf("%s paid %d reputation", s.Players[actor].Name, cost))
 		case "fight":
-			s.fight(actor, 0)
+			s.fight(actor, "fight")
 		}
 	case "fight-loss":
 		if s.PendingFight == nil {
@@ -758,13 +892,13 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			}
 			s.UsedActionCard = true
 			roll := s.draw(100) + 1
-			s.settleFight(pending, roll, pending.Preview.LossCost)
+			s.settleFight(pending, roll, pending.Preview.LossCost).FirstRoll = pending.Roll
 		case "fight:reduce-loss":
 			if !s.consumePassive(actor, "action-bendera-putih") {
 				return State{}, ErrInvalid
 			}
 			s.UsedActionCard = true
-			s.settleFight(pending, pending.Roll, (pending.Preview.LossCost+1)/2)
+			s.settleFight(pending, pending.Roll, pending.reducedCost()).ReducedFrom = pending.Preview.LossCost
 		case "fight:accept-loss":
 			s.settleFight(pending, pending.Roll, pending.Preview.LossCost)
 		}
@@ -781,6 +915,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 				s.UsedActionCard = true
 			}
 			amount := min(100, s.PendingDebts[actor])
+			s.DebtResult = &DebtResult{Player: actor, Kind: "appeal", Amount: amount}
 			s.PendingDebts[actor] -= amount
 			s.Log = append(s.Log, fmt.Sprintf("%s used Surat Rayuan to reduce debt by %d", s.Players[actor].Name, amount))
 			s.Phase = s.Reconciliation.ResumePhase
@@ -788,6 +923,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			break
 		}
 		if command == "reconcile:accept" {
+			s.DebtResult = &DebtResult{Player: actor, Kind: "accept", Amount: s.PendingDebts[actor]}
 			s.Players[actor].Reputation -= s.PendingDebts[actor]
 			s.PendingDebts[actor] = 0
 			s.Phase = s.Reconciliation.ResumePhase
@@ -800,6 +936,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			s.ProtectedLocations[pos] = -1
 		}
 		value := s.claimValue(pos)
+		s.DebtResult = &DebtResult{Player: actor, Kind: "surrender", Position: pos, Amount: value}
 		s.FreeLocations[pos] = false
 		s.ClaimValues[pos] = 0
 		if value >= s.PendingDebts[actor] {
@@ -817,6 +954,9 @@ func Execute(current State, actor, version int, command string) (State, error) {
 				card := s.Catalog[s.Pending.Card]
 				if err := s.resolve(Event{Title: c.Label, Category: card.Category, GlobalType: card.GlobalType, Effects: c.Effects}, s.Pending.Targets); err != nil {
 					return State{}, err
+				}
+				if card.Heroine != "" {
+					s.EncounterResult = &EncounterResult{Player: actor, Heroine: card.Heroine, Mode: card.HeroineMode, Title: card.Title, Reward: c.Label}
 				}
 				s.Pending = nil
 				s.Phase = "end"
@@ -1031,7 +1171,12 @@ func (s *State) land() error {
 
 func (s *State) recordGlobalResult(id string, start int) {
 	card := s.Catalog[id]
-	s.GlobalEvents = append(s.GlobalEvents, GlobalEventResult{Number: s.DrawCounts["global"], Title: card.Title, Description: card.Description, Details: slices.Clone(s.Log[start:])})
+	s.GlobalEvents = append(s.GlobalEvents, GlobalEventResult{
+		Reactions: s.reactions, Transfers: s.passes, Number: s.DrawCounts["global"],
+		Title: card.Title, Description: card.Description, Details: slices.Clone(s.Log[start:]),
+	})
+	s.reactions = nil
+	s.passes = nil
 	s.GlobalPrivateHistory = append(s.GlobalPrivateHistory, slices.Clone(s.GlobalPrivateResults))
 }
 
@@ -1045,6 +1190,7 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 		return s.addRomanticCard(s.Active, card)
 	}
 	if allowReveal && card.Category == "action" && isNegativeBasicCard(id) && s.consumePassive(s.Active, "action-kad-kebal") {
+		s.TargetResult = &TargetResult{Source: s.Active, Target: s.Active, Kind: "draw", Card: card.Title, Blocker: "Kad Kebal"}
 		s.Log = append(s.Log, s.Players[s.Active].Name+" blocked "+card.Title+" with Kad Kebal")
 		return nil
 	}
@@ -1067,7 +1213,9 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	if card.HeroineMode == "meet" {
 		s.Log = append(s.Log, card.Title)
 		p := &s.Players[s.Active]
-		if p.Ability == "social-butterfly" && p.Hearts[card.Heroine] < 2 {
+		before := p.NonUsableReputation
+		advanced := p.Ability == "social-butterfly" && p.Hearts[card.Heroine] < 2
+		if advanced {
 			if p.Hearts == nil {
 				p.Hearts = map[string]int{}
 			}
@@ -1075,11 +1223,17 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 				p.Hearts[card.Heroine]++
 				s.rewardHeart(s.Active, p.Hearts[card.Heroine], card.HeroineConfig.Name)
 			}
+		} else {
+			advanced = s.encounter(s.Active, card)
+		}
+		if advanced {
+			s.EncounterResult = &EncounterResult{Player: s.Active, Position: p.Position, Heroine: card.Heroine,
+				Mode: card.HeroineMode, Title: card.Title, Amount: p.NonUsableReputation - before}
 			return nil
 		}
-		if s.encounter(s.Active, card) {
-			return nil
-		}
+	}
+	if card.HeroineMode == "item" {
+		s.EncounterResult = &EncounterResult{Player: s.Active, Heroine: card.Heroine, Mode: card.HeroineMode, Title: card.Title, Reward: card.Description}
 	}
 	if card.HeroineMode != "" && card.HeroineMode != "meet" {
 		card.Title = s.configs()[card.Heroine].Name + " • " + card.Title
@@ -1157,7 +1311,7 @@ func (s *State) resolve(e Event, targets []int) error {
 					name := effect.Item
 					if card, ok := s.Catalog[effect.Item]; ok {
 						if card.ActionMode == "usable" {
-							name = "an Action card"
+							name = "Action card"
 							if i < len(s.GlobalPrivateResults) {
 								s.GlobalPrivateResults[i] += " Received " + card.Title
 							}
@@ -1175,6 +1329,7 @@ func (s *State) resolve(e Event, targets []int) error {
 
 func (s *State) endTurn() {
 	if income := s.propertyIncome(s.Active); income > 0 {
+		s.PropertyIncomeResult = &PropertyIncomeResult{Player: s.Active, Amount: income}
 		s.Players[s.Active].Reputation += income
 		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from Property Empire", s.Players[s.Active].Name, income))
 	}
@@ -1223,7 +1378,19 @@ func (s *State) finishGame() {
 	s.Inventory = nil
 }
 
+type PropertyStatus struct {
+	Protected, Flooded, CompletedBlock bool
+}
+
 type View struct {
+	PropertyIncomeResult *PropertyIncomeResult  `json:",omitempty"`
+	AlyaaBonus           int                    `json:",omitempty"`
+	RozeDiscount         bool                   `json:",omitempty"`
+	PropertyStatus       map[int]PropertyStatus `json:",omitempty"`
+	Discounted           bool                   `json:",omitempty"`
+	ConquestReason       string                 `json:",omitempty"`
+	VisitCost            *int                   `json:",omitempty"`
+
 	Version, Actor, Round, Rounds, Active    int
 	GlobalProgress, GlobalTotal              int
 	NextScheduledGlobal                      string
@@ -1236,6 +1403,7 @@ type View struct {
 	Roll                                     MovementRoll
 	ProjectedPropertyIncome                  int
 	ReconciliationPlayer, ReconciliationDebt int
+	SurrenderOffers                          map[string]SurrenderOffer `json:",omitempty"`
 	Phase, Prompt                            string
 	Log                                      []string
 	Locations                                []Space
@@ -1246,7 +1414,13 @@ type View struct {
 	Inventory                                map[string]int
 	InventoryNames                           map[string]string
 	InventoryDescriptions                    map[string]string
+	InventoryModes                           map[string]string
+	ReservedAction                           string
+	PromptCardID                             string `json:",omitempty"`
+	PromptActionMode                         string
 	PromptDescription                        string
+	PromptCategory, PromptHeroine            string
+	PromptHeroineMode                        string
 	PublicPassives                           []map[string]int
 	UsableCardCounts                         []int
 	ProtectedLocations                       []int
@@ -1256,18 +1430,64 @@ type View struct {
 	ActionCardUsed                           bool
 	Heroines                                 []HeroineView
 	Actions                                  []Action
+	ConquestCosts                            map[string]int        `json:",omitempty"`
+	GengDormBonus                            int                   `json:",omitempty"`
+	FightOffers                              map[string]FightOffer `json:",omitempty"`
+	FightEntryCosts                          map[string]int        `json:",omitempty"`
+	PendingFight                             *PendingFight         `json:",omitempty"`
+	ReducedLoss                              int                   `json:",omitempty"`
 	FightPreview                             *FightPreview
+	DebtResult                               *DebtResult      `json:",omitempty"`
+	EncounterResult                          *EncounterResult `json:",omitempty"`
+	TargetResult                             *TargetResult    `json:",omitempty"`
+	FightResult                              *FightResult     `json:",omitempty"`
+	BlockedFight                             *FightResult     `json:",omitempty"`
 }
 
 func (s State) View(actor int) View {
 	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Roll: s.Roll, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
-		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices), Actions: s.actions(actor)}
+		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices)}
+	if s.Phase == "reconcile" && s.Reconciliation != nil && actor == s.Reconciliation.Player {
+		v.SurrenderOffers = make(map[string]SurrenderOffer)
+	}
+	v.Actions = s.actionsWithClaims(actor, v.SurrenderOffers)
+	if s.PropertyIncomeResult != nil {
+		result := *s.PropertyIncomeResult
+		v.PropertyIncomeResult = &result
+	}
+	if s.EncounterResult != nil {
+		result := *s.EncounterResult
+		v.EncounterResult = &result
+	}
+	if s.DebtResult != nil {
+		result := *s.DebtResult
+		v.DebtResult = &result
+	}
+	if s.TargetResult != nil {
+		result := *s.TargetResult
+		v.TargetResult = &result
+	}
+	if s.BlockedFight != nil {
+		result := *s.BlockedFight
+		v.BlockedFight = &result
+	}
+	if s.PendingFight != nil && actor == s.PendingFight.Attacker {
+		pending := *s.PendingFight
+		v.PendingFight = &pending
+		v.ReducedLoss = pending.reducedCost()
+	}
+	if s.FightResult != nil {
+		result := *s.FightResult
+		v.FightResult = &result
+	}
 	if s.hasGlobalCalendar() {
 		v.GlobalProgress, v.GlobalTotal = s.DrawCounts["global"], 25
 		v.ActiveGlobalEffects = append([]Effect{}, s.GlobalEffects...)
 		v.GlobalEvents = append([]GlobalEventResult{}, s.GlobalEvents...)
 		for i := range v.GlobalEvents {
+			v.GlobalEvents[i].Reactions = slices.Clone(s.GlobalEvents[i].Reactions)
+			v.GlobalEvents[i].Transfers = slices.Clone(s.GlobalEvents[i].Transfers)
 			v.GlobalEvents[i].Details = slices.Clone(s.GlobalEvents[i].Details)
 			if i < len(s.GlobalPrivateHistory) && actor >= 0 && actor < len(s.GlobalPrivateHistory[i]) {
 				v.GlobalEvents[i].PrivateDetail = s.GlobalPrivateHistory[i][actor]
@@ -1295,17 +1515,59 @@ func (s State) View(actor int) View {
 	v.Roll.Throws = slices.Clone(s.Roll.Throws)
 	if actor >= 0 && actor < len(s.Players) {
 		v.ProjectedPropertyIncome = s.propertyIncome(actor)
+		if s.Phase == "location" && actor == s.Active {
+			pos := s.Players[actor].Position
+			if s.Owners[pos] < 0 {
+				cost := s.conquestCost(actor, pos)
+				v.Discounted = cost < s.Locations[pos].Price
+				v.RozeDiscount = s.rozePrice(actor, pos) < s.Locations[pos].Price
+				v.ConquestReason = s.conquestReason(actor, pos, cost)
+				v.ConquestCosts = map[string]int{"conquer": cost}
+				for _, a := range v.Actions {
+					switch a.ID {
+					case "basic:sijil-penyertaan":
+						v.ConquestCosts[a.ID] = sijilCost(cost)
+					case "basic:kabel-kuat":
+						v.ConquestCosts[a.ID] = kabelCost(cost)
+					}
+				}
+			} else {
+				cost := s.visitCost(pos)
+				v.VisitCost = &cost
+				v.ConquestReason = s.conquestRequirement(actor, pos)
+				if s.Owners[pos] != actor && v.ConquestReason == "" && s.Locations[pos].Kind != "special" && !s.locationProtected(pos) {
+					preview := s.fightPreview(actor, pos, s.Owners[pos])
+					v.FightEntryCosts = map[string]int{"fight": preview.WinCost}
+					if s.canUseBasic(actor) && s.Inventory[actor]["action-hak-istimewa"] > 0 {
+						v.FightEntryCosts["basic:hak-istimewa"] = hakEntryCost(s.Locations[pos].Price)
+					}
+					v.GengDormBonus = s.gengDormBonus(s.Owners[pos])
+					v.AlyaaBonus = s.alyaaBonus(actor, pos)
+					v.FightOffers = map[string]FightOffer{}
+					for _, a := range v.Actions {
+						switch a.ID {
+						case "fight":
+							v.FightPreview = &preview
+						case "basic:senior-backup", "basic:energy-drink", "basic:nota-bocor":
+							v.FightEntryCosts[a.ID] = preview.WinCost
+						case "basic:hak-istimewa":
+						default:
+							continue
+						}
+						v.FightOffers[a.ID] = preview.offer(a.ID)
+					}
+				}
+			}
+		}
 		v.ActionCardUsed = s.UsedActionCard && actor == s.Active
+		if actor == s.Active && s.ReservedAction != "" {
+			v.ReservedAction = s.Catalog["action-"+s.ReservedAction].Title
+		}
 	}
 	v.ClaimableReputation = s.claimableReputation()
 	v.TotalReputation = make([]int, len(s.Players))
 	for i, p := range s.Players {
 		v.TotalReputation[i] = p.Reputation + p.NonUsableReputation + v.ClaimableReputation[i]
-	}
-	if slices.ContainsFunc(v.Actions, func(a Action) bool { return a.ID == "fight" }) {
-		pos := s.Players[actor].Position
-		preview := s.fightPreview(actor, pos, s.Owners[pos])
-		v.FightPreview = &preview
 	}
 	v.Heroines = s.heroineViews(actor)
 	if actor >= 0 && actor < len(s.Inventory) {
@@ -1324,9 +1586,19 @@ func (s State) View(actor int) View {
 		v.InventoryNames["summon-kamal"] = summonKamalName
 	}
 	v.InventoryDescriptions = make(map[string]string)
+	v.InventoryModes = make(map[string]string)
 	if s.Inspection != nil && s.Inspection.Viewer == actor {
 		v.InspectedCards = maps.Clone(s.Inspection.Cards)
 		v.InspectedPlayer = s.Players[s.Inspection.Target].Name
+	}
+	for pos := range s.Locations {
+		status := PropertyStatus{Protected: s.locationProtected(pos), Flooded: s.flooded(pos), CompletedBlock: s.completedBlock(pos)}
+		if status != (PropertyStatus{}) {
+			if v.PropertyStatus == nil {
+				v.PropertyStatus = make(map[int]PropertyStatus)
+			}
+			v.PropertyStatus[pos] = status
+		}
 	}
 	v.ProtectedLocations = slices.Clone(s.ProtectedLocations)
 	v.ArmedKeys = slices.Clone(s.ArmedKeys)
@@ -1345,6 +1617,7 @@ func (s State) View(actor int) View {
 			if seat == actor {
 				v.InventoryNames[id] = card.Title
 				v.InventoryDescriptions[id] = card.Description
+				v.InventoryModes[id] = card.ActionMode
 			}
 			if card.ActionMode == "passive" {
 				v.PublicPassives[seat][card.Title] += count
@@ -1359,8 +1632,13 @@ func (s State) View(actor int) View {
 		v.ReconciliationDebt = s.PendingDebts[s.Reconciliation.Player]
 	}
 	if s.Pending != nil {
+		v.PromptCardID = s.Pending.Card
 		v.Prompt = s.Catalog[s.Pending.Card].Title
 		pending := s.Catalog[s.Pending.Card]
+		v.PromptCategory = pending.Category
+		v.PromptActionMode = pending.ActionMode
+		v.PromptHeroine = pending.Heroine
+		v.PromptHeroineMode = pending.HeroineMode
 		v.PromptDescription = pending.Description
 		if pending.HeroineMode == "meet" {
 			stage := s.Players[s.Active].Hearts[pending.Heroine] + 1
@@ -1372,8 +1650,12 @@ func (s State) View(actor int) View {
 		}
 	}
 	if s.PendingReveal != "" && actor == s.Active {
+		v.PromptCardID = s.PendingReveal
 		v.Prompt = s.Catalog[s.PendingReveal].Title
 		v.PromptDescription = s.Catalog[s.PendingReveal].Description
+		v.PromptCategory = s.Catalog[s.PendingReveal].Category
+		v.PromptActionMode = s.Catalog[s.PendingReveal].ActionMode
+		v.PromptHeroine = s.Catalog[s.PendingReveal].Heroine
 	}
 	return v
 }

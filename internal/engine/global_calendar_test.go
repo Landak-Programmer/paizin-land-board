@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -137,6 +138,14 @@ func TestGlobalTransfersAreSimultaneousAndPrivate(t *testing.T) {
 	}
 	s.recordGlobalResult("global-test", 0)
 	s.GlobalPrivateResults = make([]string, 4)
+	routes := s.View(3).GlobalEvents[0].Transfers
+	if len(routes) != 2 || routes[0] != (CardPass{From: 0, To: 1}) || routes[1] != (CardPass{From: 1, To: 2}) {
+		t.Fatal("missing public transfer routes")
+	}
+	routes[0].To = 3
+	if s.View(0).GlobalEvents[0].Transfers[0].To != 1 {
+		t.Fatal("transfer routes shared with a viewer")
+	}
 	if s.View(3).GlobalEvents[0].PrivateDetail != "" || s.View(1).GlobalEvents[0].PrivateDetail == "" {
 		t.Fatal("private history was not limited to recipient")
 	}
@@ -151,5 +160,47 @@ func TestMidtermBookReward(t *testing.T) {
 	}
 	if s.Inventory[0]["buku-nota"] != 1 || s.Players[1].Reputation != 100 || s.Players[2].Reputation != 200 || s.Inventory[2]["action-nota-bocor"] != 1 {
 		t.Fatal(s.Inventory, s.Players)
+	}
+}
+
+func TestGlobalRelationshipHistory(t *testing.T) {
+	s := State{
+		Players:   []Player{{Name: "A"}, {Name: "B", Hearts: map[string]int{"yaz": 2}}},
+		Locations: []Space{{Kind: "academic"}},
+		Catalog: map[string]Event{
+			"meet":        {Category: "heroine", Heroine: "yaz", HeroineConfig: &HeroineConfig{Name: "Yaz", Heart3Locations: []string{"academic"}, Heart4Item: "pensil"}},
+			"global-test": {Category: "global", GlobalType: "scheduled"},
+		},
+	}
+	for _, kind := range []string{"global-friendship", "global-relationship-items", "global-farewell"} {
+		start := len(s.Log)
+		if kind == "global-farewell" {
+			if err := s.apply(0, []Effect{{Type: kind}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.apply(1, []Effect{{Type: kind}}); err != nil {
+			t.Fatal(err)
+		}
+		s.recordGlobalResult("global-test", start)
+	}
+	s.Players[1].Hearts["yaz"] = 4
+	history := s.View(0).GlobalEvents
+	want := [][]GlobalReaction{
+		{{Player: 1, Heroine: "yaz", Kind: "friendship", Hearts: 3}},
+		{{Player: 1, Heroine: "yaz", Kind: "item", Hearts: 3, Item: "pensil"}},
+		{{Player: 0, Heroine: "yaz", Kind: "farewell"}, {Player: 1, Heroine: "yaz", Kind: "farewell", Hearts: 3, Amount: 50}},
+	}
+	if len(history) != len(want) {
+		t.Fatal("missing event history")
+	}
+	for i, event := range history {
+		if !slices.Equal(event.Reactions, want[i]) {
+			t.Fatalf("event %d: %v", i, event.Reactions)
+		}
+		event.Reactions[0].Hearts = 5
+		if !slices.Equal(s.View(1).GlobalEvents[i].Reactions, want[i]) {
+			t.Fatal("viewer changed shared history")
+		}
 	}
 }
