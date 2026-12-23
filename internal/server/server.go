@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,7 @@ func Handler(db *store.Store, rules engine.Rules) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{room}/abandon", s.rest)
 	mux.HandleFunc("POST /api/rooms", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/join", s.rest)
+	mux.HandleFunc("POST /api/rooms/{room}/bots", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/commands", s.rest)
 	mux.HandleFunc("GET /api/watch", s.watch)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +100,13 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = s.vote(id, u, *input.Version, *input.Approve)
+	case "POST /api/rooms/{room}/bots":
+		var input struct{ Bots int }
+		if !decode(w, r, &input) || input.Bots < 1 || input.Bots >= engine.PlayerCount {
+			reply(w, 400, "Invalid bot count")
+			return
+		}
+		err = s.startWithBots(id, u, input.Bots)
 	case "POST /api/rooms/{room}/join":
 		err = s.join(id, u)
 	default:
@@ -134,7 +143,7 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 func (s *service) join(id string, u store.User) error {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	room, game, _, err := s.load(id, u)
+	room, _, _, err := s.load(id, u)
 	if err == nil {
 		return nil
 	}
@@ -152,22 +161,80 @@ func (s *service) join(id string, u store.User) error {
 	if seat < engine.PlayerCount-1 {
 		return s.db.Join(id, u.ID, seat, nil)
 	}
-	var seed [4]byte
-	rand.Read(seed[:])
-	rules, err := s.roomRules()
-	if err != nil {
-		return configurationError(err)
-	}
-	names := append(memberNames(room), u.Name)
-	game, err = engine.New(rules, names, binary.LittleEndian.Uint32(seed[:]))
-	if err != nil {
-		return configurationError(err)
-	}
-	data, err := json.Marshal(game)
+	data, err := s.initialSnapshot(append(memberNames(room), u.Name))
 	if err != nil {
 		return err
 	}
 	return s.db.Join(id, u.ID, seat, data)
+}
+
+func (s *service) startWithBots(id string, u store.User, bots int) error {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	room, _, seat, err := s.load(id, u)
+	if err != nil {
+		return err
+	}
+	if seat != 0 {
+		return sql.ErrNoRows
+	}
+	if room.Snapshot != nil || len(room.Members)+bots != engine.PlayerCount {
+		return store.ErrConflict
+	}
+	data, err := s.initialSnapshot(memberNames(room))
+	if err != nil {
+		return err
+	}
+	return s.db.StartWithBots(id, u.ID, len(room.Members), data)
+}
+
+func (s *service) initialSnapshot(names []string) ([]byte, error) {
+	humans := len(names)
+	for n := 1; len(names) < engine.PlayerCount; n++ {
+		name := fmt.Sprintf("Bot %d", n)
+		if !slices.ContainsFunc(names, func(other string) bool { return strings.EqualFold(other, name) }) {
+			names = append(names, name)
+		}
+	}
+	var seed [4]byte
+	rand.Read(seed[:])
+	rules, err := s.roomRules()
+	if err != nil {
+		return nil, configurationError(err)
+	}
+	game, err := engine.New(rules, names, binary.LittleEndian.Uint32(seed[:]))
+	if err != nil {
+		return nil, configurationError(err)
+	}
+	game, err = playBots(game, humans)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(game)
+}
+
+// Account seats always precede bots. Resolve all bot input before committing,
+// including simultaneous setup and debt decisions outside the active turn.
+func playBots(game engine.State, humans int) (engine.State, error) {
+	for humans < engine.PlayerCount && game.Phase != "finished" {
+		actor := -1
+		for _, seat := range game.DecisionMakers() {
+			if seat >= humans {
+				actor = seat
+				break
+			}
+		}
+		if actor < 0 {
+			break
+		}
+		command := engine.BotCommand(game.View(actor))
+		next, err := engine.Execute(game, actor, game.Version, command)
+		if err != nil {
+			return game, fmt.Errorf("bot seat %d in %s: %w", actor, game.Phase, err)
+		}
+		game = next
+	}
+	return game, nil
 }
 
 func (s *service) roomRules() (engine.Rules, error) {
@@ -337,6 +404,10 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 		return engine.ErrInvalid
 	}
 	next, err := engine.Execute(current, actor, version, command)
+	if err != nil {
+		return err
+	}
+	next, err = playBots(next, len(room.Members))
 	if err != nil {
 		return err
 	}

@@ -1123,13 +1123,16 @@ func _confirm_action(caption: String, message: String, path: String, body: Dicti
 			control.add_theme_color_override("font_color", Color.WHITE)
 			control.add_theme_color_override("font_hover_color", Color.WHITE)
 		confirmation.cancel_button_text = "Keep room" if caption == "Cancel room" else "Keep seat"
-		var destructive := confirmation.get_ok_button()
-		var danger := _style(Color("#a52332"))
-		danger.border_width_bottom = 6
-		danger.border_color = Color("#711725")
-		destructive.add_theme_stylebox_override("normal", danger)
-		destructive.add_theme_stylebox_override("hover", _style(Color("#c02e3d")))
-		destructive.add_theme_stylebox_override("pressed", _style(Color("#711725")))
+		if path.ends_with("/bots"):
+			confirmation.cancel_button_text = "Keep waiting"
+		else:
+			var destructive := confirmation.get_ok_button()
+			var danger := _style(Color("#a52332"))
+			danger.border_width_bottom = 6
+			danger.border_color = Color("#711725")
+			destructive.add_theme_stylebox_override("normal", danger)
+			destructive.add_theme_stylebox_override("hover", _style(Color("#c02e3d")))
+			destructive.add_theme_stylebox_override("pressed", _style(Color("#711725")))
 	if path.ends_with("/abandon"):
 		confirmation.cancel_button_text = "Keep playing"
 	confirmation.title = caption
@@ -1163,9 +1166,10 @@ func _vote_controls(game: Dictionary) -> void:
 	var voters: Array = game.Voters
 	var voted := voters.has(game.Players[int(game.Actor)].Name)
 	var path := "/rooms/" + room + "/abandon"
-	var progress := _label(screen, "%d/3 votes to abandon" % voters.size(), 19, CREAM)
+	var required := int(game.VotesRequired)
+	var progress := _label(screen, "%d/%d votes to abandon" % [voters.size(), required], 19, CREAM)
 	progress.draw.connect(func():
-		for i in 3:
+		for i in required:
 			var point := Vector2(18 + i * 17, progress.size.y / 2)
 			progress.draw_circle(point, 6, MINT, i < voters.size(), 2, true))
 	if not voters.is_empty():
@@ -1175,7 +1179,8 @@ func _vote_controls(game: Dictionary) -> void:
 	if voted:
 		vote = _button("Withdraw my vote", _post.bind(path, {"Version": version, "Approve": false}))
 	else:
-		vote = _button("Vote to abandon", _confirm_action.bind("Vote to abandon", "Three votes end this game without a winner.\nThe next game action clears all votes.", path, {"Version": version, "Approve": true}))
+		var message := "End this game without a winner?" if required == 1 else "%d votes end this game without a winner.\nThe next game action clears all votes." % required
+		vote = _button("Vote to abandon", _confirm_action.bind("Vote to abandon", message, path, {"Version": version, "Approve": true}))
 	_style_command(vote)
 	vote.draw.connect(func():
 		var box := Rect2(18, vote.size.y / 2 - 9, 19, 19)
@@ -1525,6 +1530,10 @@ func _render(game: Dictionary) -> void:
 			var name_label := _entry_label(player_name + ("  •  Host" if seat == 0 and seat < names.size() else "") + ("  •  You" if seat == int(game.Actor) else ""), 18, row)
 			name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if int(game.Actor) == 0:
+			var bots := int(game.RequiredPlayers) - names.size()
+			var caption := "Start with 1 bot" if bots == 1 else "Start with %d bots" % bots
+			_entry_button(caption, _confirm_action.bind("Start game", caption + "?\nNo more players can join.", "/rooms/" + room + "/bots", {"Bots": bots}))
 		_entry_label("Returning to the lobby keeps your seat.", 16)
 		_entry_button("Return to lobby", _lobby, screen, true)
 		if int(game.Actor) == 0:

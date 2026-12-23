@@ -25,9 +25,9 @@ echo "d3ee2f08cef0cf3cf6678a6355a92a8db48ccdd35cbd2e8bfd5f0e8a0b4032a0  $templat
 
 Log in with your private account token. Share only the room code. **My Games** shows all your waiting rooms, pending decisions and results. Choose an entry to open it or use **Refresh games** to update the list. You can play in several rooms. Returning to the lobby, logging out and closing the browser all keep your seats.
 
-Before the fourth distinct account joins, the host can cancel the room and other players can leave to release a seat. Setup starts automatically on the fourth join, even if earlier players are offline. If configuration is incomplete, check the board, player choices and card provisioning below. Correct the configuration and retry. A failed start keeps the first three seats.
+While waiting for players, the host can cancel the room and other players can leave to release a seat. The host can choose **Start with N bots** and confirm to fill all remaining seats. Bots make deterministic choices using their own legal actions. Setup starts automatically on the fourth human join, even if earlier players are offline. If configuration is incomplete, check the board, player choices and card provisioning below. Correct the configuration and retry. A failed start keeps the current seats.
 
-During setup or play, **Vote to abandon** at the bottom of the game allows three participants to end the game without a winner. You can withdraw your vote until the third approval. Each accepted game action clears all votes. Votes and pending decisions survive restarts. There is no inactivity timeout. Completed games keep private final views and abandoned games keep a participant summary indefinitely. Cancelled waiting rooms leave no history.
+During setup or play, **Vote to abandon** at the bottom of the game ends the game without a winner once three humans approve, or all humans approve if fewer than three are playing. You can withdraw a vote before the deciding approval. Each accepted game action clears all votes. Votes and pending decisions survive restarts. There is no inactivity timeout. Completed games keep private final views and abandoned games keep a participant summary indefinitely. Cancelled waiting rooms leave no history.
 
 ## Development and build
 

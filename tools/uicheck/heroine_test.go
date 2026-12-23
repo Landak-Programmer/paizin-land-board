@@ -29,6 +29,7 @@ func TestHeroineArt(t *testing.T) {
 	type projection struct {
 		engine.View
 		Voters         []string
+		VotesRequired  int
 		DecisionMakers []int
 	}
 	setup := make(chan projection, 1)

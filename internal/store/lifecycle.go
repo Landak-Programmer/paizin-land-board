@@ -58,10 +58,12 @@ func (s *Store) Votes(id string) ([]int64, error) {
 	return voters, rows.Err()
 }
 
+func (room Room) VotesRequired() int { return min(3, len(room.Members)) }
+
 // Vote records the desired state, so a repeated approval counts only once.
-// The third approval and the terminal result must commit together.
+// The deciding approval and the terminal result must commit together.
 func (s *Store) Vote(id string, room Room, seat int, approve bool, summary []byte) error {
-	if len(room.Members) != 4 || seat < 0 || seat >= 4 || room.Snapshot == nil {
+	if seat < 0 || seat >= len(room.Members) || room.Snapshot == nil {
 		return ErrConflict
 	}
 	tx, err := s.db.Begin()
@@ -89,7 +91,7 @@ func (s *Store) Vote(id string, room Room, seat int, approve bool, summary []byt
 	if err = tx.QueryRow("SELECT count(*) FROM abandonment_votes WHERE room_id=?", id).Scan(&count); err != nil {
 		return err
 	}
-	if count >= 3 {
+	if count >= room.VotesRequired() {
 		return finish(tx, id, room, [][]byte{summary, summary, summary, summary})
 	}
 	return tx.Commit()

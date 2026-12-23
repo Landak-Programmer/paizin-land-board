@@ -60,7 +60,7 @@ func (s *service) vote(id string, u store.User, version int, approve bool) error
 	if room.Snapshot == nil || version != game.Version {
 		return store.ErrConflict
 	}
-	summary, err := json.Marshal(abandonedResult{"abandoned", memberNames(room)})
+	summary, err := json.Marshal(abandonedResult{"abandoned", playerNames(game)})
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,16 @@ func memberNames(room store.Room) []string {
 	return names
 }
 
+func playerNames(game engine.State) []string {
+	names := make([]string, len(game.Players))
+	for i, p := range game.Players {
+		names[i] = p.Name
+	}
+	return names
+}
+
 type liveView struct {
+	VotesRequired int
 	engine.View
 	Voters         []string
 	DecisionMakers []int
@@ -86,7 +95,7 @@ func (s *service) liveView(id string, room store.Room, game engine.State, actor 
 	if err != nil {
 		return liveView{}, err
 	}
-	view := liveView{View: game.View(actor), Voters: []string{}, DecisionMakers: game.DecisionMakers()}
+	view := liveView{VotesRequired: room.VotesRequired(), View: game.View(actor), Voters: []string{}, DecisionMakers: game.DecisionMakers()}
 	for _, member := range room.Members {
 		if slices.Contains(votes, member.ID) {
 			view.Voters = append(view.Voters, member.Name)
@@ -136,6 +145,7 @@ func (s *service) games(u store.User) ([]gameSummary, error) {
 		case room.Snapshot == nil:
 			item.Phase = "waiting"
 		default:
+			item.Names = playerNames(game)
 			item.Phase = game.Phase
 			item.DecisionMakers = game.DecisionMakers()
 			item.YourTurn = slices.Contains(item.DecisionMakers, seat)

@@ -206,6 +206,16 @@ func (s *Store) Join(id string, user int64, seat int, state []byte) error {
 	return tx.Commit()
 }
 
+// Bot seats exist only in the snapshot. They have no credentials or membership.
+func (s *Store) StartWithBots(id string, host int64, humans int, state []byte) error {
+	if humans < 1 || humans >= 4 || state == nil {
+		return ErrConflict
+	}
+	return changed(s.db.Exec(`UPDATE rooms SET snapshot=?1 WHERE id=?2 AND snapshot IS NULL
+ AND EXISTS (SELECT 1 FROM room_seats WHERE room_id=?2 AND seat=0 AND account_id=?3)
+ AND (SELECT count(*) FROM room_seats WHERE room_id=?2)=?4`, state, id, host, humans))
+}
+
 func (s *Store) Save(id string, previous, state []byte) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -224,7 +234,7 @@ func (s *Store) Save(id string, previous, state []byte) error {
 // Finish replaces the live room with a private result for each member.
 // A failed or stale final command leaves the game available to resume.
 func (s *Store) Finish(id string, room Room, views [][]byte) error {
-	if len(views) != len(room.Members) || len(views) != 4 {
+	if len(views) != len(room.Members) || len(views) == 0 || len(views) > 4 {
 		return ErrConflict
 	}
 	tx, err := s.db.Begin()

@@ -60,12 +60,12 @@ func TestSportsCalendarRewards(t *testing.T) {
 	}
 }
 
-func TestProvisionedHeroineRoom(t *testing.T) {
+func provisionedService(t *testing.T) *service {
 	db, err := store.Open(filepath.Join(t.TempDir(), "room.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	if err := db.ProvisionLocationKinds(); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,13 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv := service{db: db, rules: engine.Rules{StartingReputation: 5, RequireGlobalCalendar: true}}
+	return &service{db: db, rules: engine.Rules{StartingReputation: 5, RequireGlobalCalendar: true}}
+}
+
+func TestProvisionedHeroineRoom(t *testing.T) {
+	srv := provisionedService(t)
+	db := srv.db
+	var err error
 	var room string
 	var user store.User
 	for i, name := range []string{"Ada", "Bea", "Cam", "Dee"} {
@@ -108,4 +114,42 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 	if len(game.Catalog) != 124 || len(game.View(0).Heroines) != 4 || game.Catalog[engine.DateInvitation].Category != "heroine" || game.Catalog[engine.Confession].Category != "heroine" {
 		t.Fatal("incomplete room catalog")
 	}
+}
+
+func TestSoloMatch(t *testing.T) {
+	s := provisionedService(t)
+	s.rules.StartingReputation = 50
+	token, err := s.db.Account("create", "Ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := s.db.Authenticate(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.create(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.startWithBots(id, host, 3); err != nil {
+		t.Fatal(err)
+	}
+	for range 1000 {
+		_, game, _, err := s.load(id, host)
+		if err != nil {
+			raw, err := s.db.Result(id, host.ID)
+			var final engine.View
+			if err != nil || json.Unmarshal(raw, &final) != nil || final.Phase != "finished" || len(final.Winners) == 0 {
+				t.Fatal("missing final result", err)
+			}
+			return
+		}
+		if !slices.Equal(game.DecisionMakers(), []int{0}) {
+			t.Fatal("stalled", game.Phase, game.DecisionMakers())
+		}
+		if err = s.execute(id, host, game.Version, engine.BotCommand(game.View(0))); err != nil {
+			t.Fatal(game.Phase, err)
+		}
+	}
+	t.Fatal("match did not finish")
 }

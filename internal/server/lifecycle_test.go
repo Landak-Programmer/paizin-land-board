@@ -130,4 +130,48 @@ func TestRoomLifecycle(t *testing.T) {
 	if votes, err := db.Votes(list(0)[0].Room); err != nil || len(votes) != 0 {
 		t.Fatal(votes, err)
 	}
+	t.Run("host chooses bots for open seats", func(t *testing.T) {
+		room := create()
+		summary := func(i int) gameSummary {
+			for _, g := range list(i) {
+				if "rooms/"+g.Room+"/" == room {
+					return g
+				}
+			}
+			t.Fatal("bot game missing")
+			return gameSummary{}
+		}
+		post(1, room+"join", "", 200)
+		post(1, room+"bots", `{"Bots":2}`, 403)
+		post(0, room+"bots", `{}`, 400)
+		post(0, room+"bots", `{"Bots":3}`, 409)
+		if summary(0).Phase != "waiting" {
+			t.Fatal("started without host approval")
+		}
+		post(0, room+"bots", `{"Bots":2}`, 200)
+		post(0, room+"bots", `{"Bots":2}`, 409)
+		post(2, room+"join", "", 403)
+		g := summary(1)
+		if !slices.Equal(g.Names, []string{"Ada", "Bea", "Bot 1", "Bot 2"}) || !slices.Equal(g.DecisionMakers, []int{0, 1}) {
+			t.Fatal(g)
+		}
+		srv := service{db: db}
+		host, err := db.Authenticate(tokens[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, state, _, err := srv.load(g.Room, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"Version": state.Version, "Approve": true})
+		post(0, room+"abandon", string(body), 200)
+		if summary(0).Phase != "setup" {
+			t.Fatal("one vote ended two-human game")
+		}
+		post(1, room+"abandon", string(body), 200)
+		if result := summary(0); result.Phase != "abandoned" || !slices.Equal(result.Names, g.Names) {
+			t.Fatal(result)
+		}
+	})
 }
