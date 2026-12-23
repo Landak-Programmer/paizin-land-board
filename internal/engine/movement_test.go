@@ -8,7 +8,7 @@ import (
 
 func TestFourPlayerMovementAndBuffs(t *testing.T) {
 	board := []Space{{ID: "gate"}, {ID: "a", Kind: "academic", Price: 51}, {ID: "bilik-disiplin"}, {ID: "b", Kind: "sports", Price: 1000}}
-	rules := Rules{Rounds: 25, Board: board, Cards: map[string]Event{"event": {Category: "action", Title: "Event", Target: "self"}}}
+	rules := Rules{Board: board, Cards: map[string]Event{"event": {Category: "action", Title: "Event", Target: "self"}}}
 	names := []string{"A", "B", "C", "D"}
 	newGame := func(seed uint32) State {
 		s, err := New(rules, names, seed)
@@ -108,7 +108,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 		t.Fatal("missing or misattributed purchase discount")
 	}
 	s = run(s, "conquer")
-	if s.claimValue(1) != 36 || s.Players[0].Reputation != 0 {
+	if s.ClaimValues[1] != 36 || s.Players[0].Reputation != 0 {
 		t.Fatal(s)
 	}
 	if f := s.fightPreview(0, 3, 1); f.Chance != 61 || f.WinCost != 500 {
@@ -136,7 +136,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 		}
 	}
 	captured := run(s, "fight")
-	if captured.Owners[3] != 0 || captured.claimValue(3) != 825 || captured.Players[0].Reputation != 0 ||
+	if captured.Owners[3] != 0 || captured.ClaimValues[3] != 825 || captured.Players[0].Reputation != 0 ||
 		captured.Players[1].Reputation != 400 {
 		t.Fatal(captured)
 	}
@@ -145,7 +145,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 	s.Owners[1] = 3
 	s.Players[3].Hearts = map[string]int{"roze": 5}
 	s = run(s, "end")
-	if s.Phase != "finished" || s.Players[3].Reputation != 6 {
+	if s.Round != 26 || s.Phase != "roll" || s.Players[3].Reputation != 6 {
 		t.Fatal(s)
 	}
 }
@@ -155,7 +155,7 @@ func TestRozeIncomeCap(t *testing.T) {
 	for i := range board {
 		board[i].Kind = "academic"
 	}
-	s, err := New(Rules{Rounds: 1, Board: board}, []string{"A", "B", "C", "D"}, 0)
+	s, err := New(Rules{Board: board}, []string{"A", "B", "C", "D"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,19 +64,15 @@ docker compose exec game /paizin create Ada
 docker compose exec game /paizin create Bea
 docker compose exec game /paizin create Cam
 docker compose exec game /paizin create Dee
+docker compose exec game /paizin provision-location-kinds
+docker compose exec game /paizin provision-locations
+docker compose exec game /paizin provision-player-choices
+docker compose exec game /paizin provision-action-cards
+docker compose exec game /paizin provision-heroine-cards
+docker compose exec game /paizin provision-global-cards
 ```
 
-Install the shipped board into an empty SQLite location catalog with `docker compose exec game /paizin provision-locations`. Add the shipped houses and classes with `docker compose exec game /paizin provision-player-choices`, including the shipped abilities. To author cards, initialize the card types with `docker compose exec game /paizin provision-card-types`. See the [content guide](CONTENT_GUIDE.md) for these catalogs.
-
-Provision the location-kind catalog with `docker compose exec game /paizin provision-location-kinds`. Repeating the command preserves existing labels.
-
-Provision the school calendar with `docker compose exec game /paizin provision-global-cards`, along with the Basic Action and Heroine catalogs. New games require a complete calendar. Existing catalog records are preserved, so remove or update incompatible old Global records only after reviewing them and obtaining authorization.
-
-For fresh installations, provision the Basic and Heroine sets with `paizin provision-action-cards` and `paizin provision-heroine-cards` alongside the Global calendar. Verify the catalog contains 50 Basic, 18 Heroine and 56 Global definitions.
-
-Gameplay version 5 rejects earlier room snapshots. Finish active rooms on the old release before upgrading. Back up the database and compare operator edits with the shipped defaults. Repeating provisioning only inserts missing IDs. With explicit database approval, reconcile the four existing Meet definitions, move `date-invitation` and `confession` to type and category `heroine` with the new definitions, and update `global-r07`, `global-r10` and `global-peperiksaan-pertengahan-tahun`. Provision the 12 missing encounters and verify a new four-player room before reopening play. No startup data migration changes stored records.
-
-Before using an existing database with this release, finish active rooms on the version that started them. Review previously provisioned sample cards (`mural`, `study`, `assembly`, `festival`, `relay`, `graduation`) and any sample locations in SQLite. Replace or remove the sample rows when preparing the catalog for new games. The application leaves existing catalog records intact.
+Start with an empty SQLite database. The application creates the schema on first open. The commands above install the board, player choices, 50 Basic cards, 18 Heroine cards and 56 Global cards. See the [content guide](CONTENT_GUIDE.md) for catalog authoring.
 
 Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 

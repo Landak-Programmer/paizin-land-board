@@ -29,6 +29,9 @@ func validateHeroineCatalog(cards map[string]Event, shipped bool) error {
 	romance := map[string]bool{}
 	var maxHeroineWeight, maxActionWeight uint64
 	for id, c := range cards {
+		if c.Category == "heroine" && c.HeroineMode == "" {
+			return fmt.Errorf("missing heroine mode on %s", id)
+		}
 		if c.HeroineMode != "" && (id == "" || c.Title == "" || c.Category != "heroine" || c.Target != "self" || c.ActionMode != "" || c.Requires.Reputation != 0) {
 			return fmt.Errorf("invalid heroine card %s", id)
 		}
@@ -93,7 +96,7 @@ func validateHeroineCatalog(cards map[string]Event, shipped bool) error {
 			}
 			weight += 10 // Compatible Heart 2 location.
 		}
-		if c.Category == "heroine" && (c.HeroineMode == "" || c.HeroineMode == "meet") {
+		if c.HeroineMode == "meet" {
 			maxHeroineWeight += weight
 		}
 		if maxHeroineWeight > 1<<32 || maxActionWeight > 1<<32 {
@@ -114,11 +117,6 @@ func validateHeroineCatalog(cards map[string]Event, shipped bool) error {
 		for heroine, modes := range roles {
 			if len(modes) != 4 {
 				return fmt.Errorf("incomplete encounters for %s", heroine)
-			}
-		}
-		for _, c := range cards {
-			if c.Category == "heroine" && c.HeroineMode == "" {
-				return errors.New("missing heroine mode")
 			}
 		}
 	}
@@ -179,9 +177,6 @@ func (s *State) drawHeroine(ids []string) string {
 		roll -= s.heroineWeight(s.Active, c)
 		if roll >= 0 {
 			continue
-		}
-		if c.HeroineMode == "" {
-			return id
 		}
 		return s.drawEncounter(id, c)
 	}
@@ -365,19 +360,16 @@ func (s State) romanceEligibleFor(actor int, id, item string) bool {
 	return false
 }
 
-func (s State) cardEligible(actor int, c Event) bool {
-	if c.RomanticCard == "" {
-		return true
-	}
+func (s State) canReceiveRomance(actor int, item string) bool {
 	for id := range s.configs() {
-		if s.romanceEligibleFor(actor, id, c.RomanticCard) {
+		if s.romanceEligibleFor(actor, id, item) {
 			return true
 		}
 	}
 	return false
 }
-func (s *State) addRomanticCard(actor int, c Event) error {
-	if !s.cardEligible(actor, c) {
+func (s *State) addRomanticCard(actor int, item string) error {
+	if !s.canReceiveRomance(actor, item) {
 		return ErrInvalid
 	}
 	if s.Inventory == nil {
@@ -386,7 +378,7 @@ func (s *State) addRomanticCard(actor int, c Event) error {
 	if s.Inventory[actor] == nil {
 		s.Inventory[actor] = map[string]int{}
 	}
-	s.Inventory[actor][c.RomanticCard] = 1
+	s.Inventory[actor][item] = 1
 	s.Log = append(s.Log, s.Players[actor].Name+" received a romantic card")
 	return nil
 }

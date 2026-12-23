@@ -79,7 +79,7 @@ func TestUnaffordableConquestAndFight(t *testing.T) {
 	if _, err := engine.Execute(s, 0, s.Version, "conquer"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
-	s.Owners[pos] = 1
+	s.Owners[pos], s.ClaimValues[pos] = 1, 30
 	s.Players[0].Strength += 5
 	s = act(t, s, "fight")
 	if s.Phase != "end" || s.Owners[pos] != 0 || s.Players[0].Reputation != 10 || s.View(0).ClaimableReputation[0] != 30 {

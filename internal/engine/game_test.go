@@ -27,20 +27,16 @@ func act(t *testing.T, s engine.State, id string) engine.State {
 }
 
 func gameRules() engine.Rules {
-	r := engine.Rules{Rounds: 4, StartingReputation: 5}
+	r := engine.Rules{StartingReputation: 5}
 	for _, name := range []string{"North", "East", "South", "West", "Center"} {
 		r.Board = append(r.Board, engine.Space{Name: name, Kind: "neutral", Price: 5})
 	}
 	return r
 }
 
-func reward(category, title string) engine.Event {
-	card := engine.Event{Category: category, Title: title, Target: "self",
+func reward(title string) engine.Event {
+	return engine.Event{Category: "action", Title: title, Target: "self",
 		Effects: []engine.Effect{{Type: "reputation", Amount: 1}}}
-	if category == "global" {
-		card.Target = "all"
-	}
-	return card
 }
 
 func choiceCard() engine.Event {
@@ -88,7 +84,7 @@ func TestStartingStats(t *testing.T) {
 
 func TestRejectAndRollback(t *testing.T) {
 	r := gameRules()
-	bad := reward("global", "Invalid reward")
+	bad := reward("Invalid reward")
 	bad.Effects = append(bad.Effects, engine.Effect{Type: "inventory"})
 	r.Cards = map[string]engine.Event{"bad": bad}
 	s := start(t, r)
@@ -128,27 +124,11 @@ func TestDecisionAndEligibility(t *testing.T) {
 	}
 }
 
-func TestScoreAfterLastRound(t *testing.T) {
-	r := gameRules()
-	r.Rounds = 1
-	s := start(t, r)
-	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end"} {
-		s = act(t, s, cmd)
-	}
-	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0, 1, 2, 3}) {
-		t.Fatal(s)
-	}
-}
-
-func TestNonUsableReputationCountsForScore(t *testing.T) {
-	r := gameRules()
-	r.Rounds = 1
-	s := start(t, r)
-	s.Players[0].NonUsableReputation = 100
-	for _, cmd := range []string{"roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end", "roll", "skip-location", "end"} {
-		s = act(t, s, cmd)
-	}
-	if !reflect.DeepEqual(s.Winners, []int{0}) {
-		t.Fatal(s.Winners)
-	}
+func finish(t *testing.T, s engine.State) engine.State {
+	t.Helper()
+	s.Phase = "roll"
+	s.Seed = 1
+	s.DrawCounts["global"] = 24
+	s.Catalog = map[string]engine.Event{"global-habis-sekolah": {Category: "global", Title: "Habis Sekolah", Target: "all", GlobalType: "scheduled", GlobalOrder: 25}}
+	return act(t, s, "roll")
 }

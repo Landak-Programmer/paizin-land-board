@@ -15,7 +15,7 @@ func TestBasicCatalogAndFourPlayerMatches(t *testing.T) {
 	if len(cards) != 50 {
 		t.Fatalf("got %d cards", len(cards))
 	}
-	rules := engine.Rules{Rounds: 25, StartingReputation: 5, Cards: map[string]engine.Event{}}
+	rules := engine.Rules{StartingReputation: 5, Cards: map[string]engine.Event{}}
 	weight := 0
 	for _, card := range cards {
 		if _, exists := rules.Cards[card.ID]; exists {
@@ -55,7 +55,7 @@ func TestBasicCatalogAndFourPlayerMatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		random := rand.New(rand.NewSource(int64(seed)))
-		for step := 0; state.Phase != "finished"; step++ {
+		for step := 0; state.Round <= 25; step++ {
 			if step > 4000 {
 				t.Fatalf("seed %d stalled at %s", seed, state.Phase)
 			}
@@ -84,7 +84,7 @@ func TestBasicCatalogAndFourPlayerMatches(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if state.Round != 25 || len(state.Winners) == 0 {
+		if state.Round != 26 {
 			t.Fatalf("seed %d did not complete", seed)
 		}
 		actionDraws += state.DrawCounts["action"]

@@ -22,8 +22,6 @@ import (
 	"paizin.land/board/internal/store"
 )
 
-var errOldGame = errors.New("this game was started on an older version and must be finished there")
-
 type service struct {
 	db       *store.Store
 	rules    engine.Rules
@@ -122,8 +120,6 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 		reply(w, 409, err.Error())
 	case errors.Is(err, engine.ErrGlobalCatalog):
 		reply(w, 409, err.Error())
-	case errors.Is(err, errOldGame):
-		reply(w, 409, errOldGame.Error())
 	case errors.Is(err, engine.ErrInvalid), errors.Is(err, store.ErrConflict):
 		reply(w, 409, "Room changed or action unavailable")
 	case err != nil:
@@ -180,49 +176,31 @@ func (s *service) roomRules() (engine.Rules, error) {
 		return engine.Rules{}, fmt.Errorf("load action cards: %w", err)
 	}
 	catalog := make(map[string]engine.Event, len(cards))
-	globalOrders := map[int]bool{}
-	var heroineWeight uint64
 	for _, row := range cards {
 		var card engine.Event
-		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
+		d := json.NewDecoder(strings.NewReader(row.Definition))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&card); err != nil {
 			return engine.Rules{}, fmt.Errorf("card %s: %w", row.ID, err)
 		}
-		if !supportedCard(card, row.Definition) || ((card.ActionMode == "passive" || card.ActionMode == "usable") && !engine.SupportedBasicCard(row.ID, card.ActionMode)) {
-			if row.Type == "global" && card.GlobalType != "" {
+		if d.Decode(new(any)) != io.EOF {
+			return engine.Rules{}, fmt.Errorf("card %s: trailing data", row.ID)
+		}
+		if !supportedCard(card) || ((card.ActionMode == "passive" || card.ActionMode == "usable") && !engine.SupportedBasicCard(row.ID, card.ActionMode)) {
+			if row.Type == "global" {
 				return engine.Rules{}, fmt.Errorf("%w: unsupported card %s", engine.ErrGlobalCatalog, row.ID)
 			}
-			log.Printf("skipping unsupported card %s", row.ID)
-			continue
+			return engine.Rules{}, fmt.Errorf("unsupported card %s", row.ID)
 		}
 		if row.Type != "action" && row.Type != "global" && row.Type != "heroine" {
 			return engine.Rules{}, fmt.Errorf("unknown card type %s", row.Type)
 		}
-		globalTarget := card.Target == "all" || (card.GlobalType != "" && (card.Target == "board" || card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class" || card.Target == "lowest-score"))
+		globalTarget := card.Target == "all" || card.Target == "board" || card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class" || card.Target == "lowest-score"
 		if card.Category != row.Type || card.Title == "" || (row.Type == "global" && !globalTarget) || (row.Type != "global" && card.Target != "self") || (row.Type == "heroine" && card.Heroine == "" && card.HeroineMode != "romantic") || (len(card.Choices) > 0 && len(card.Effects) > 0) {
-			if row.Type == "global" && card.GlobalType != "" {
+			if row.Type == "global" {
 				return engine.Rules{}, fmt.Errorf("%w: invalid card %s", engine.ErrGlobalCatalog, row.ID)
 			}
 			return engine.Rules{}, fmt.Errorf("invalid card %s", row.ID)
-		}
-		if row.Type == "global" {
-			if card.GlobalType != "random" {
-				if card.GlobalOrder < 0 || globalOrders[card.GlobalOrder] {
-					if card.GlobalType != "" {
-						return engine.Rules{}, fmt.Errorf("%w: invalid order on %s", engine.ErrGlobalCatalog, row.ID)
-					}
-					return engine.Rules{}, fmt.Errorf("invalid global order on card %s", row.ID)
-				}
-				globalOrders[card.GlobalOrder] = true
-			}
-		}
-		if row.Type == "heroine" {
-			if card.DrawWeight < 0 || uint64(card.DrawWeight) > 1<<32 {
-				return engine.Rules{}, fmt.Errorf("invalid draw weight on card %s", row.ID)
-			}
-			heroineWeight += uint64(max(1, card.DrawWeight))
-			if heroineWeight > 1<<32 {
-				return engine.Rules{}, errors.New("total heroine weight exceeds random draw range")
-			}
 		}
 		seen := map[string]bool{}
 		for _, choice := range card.Choices {
@@ -248,18 +226,11 @@ func (s *service) roomRules() (engine.Rules, error) {
 			supportedAbilities[choice.ID] = true
 		}
 	}
-	abilityCount := 0
 	for _, choice := range choices {
-		if choice.Category == "ability" {
-			if !supportedAbilities[choice.ID] {
-				continue
-			}
-			abilityCount++
+		if choice.Category == "ability" && !supportedAbilities[choice.ID] {
+			return engine.Rules{}, fmt.Errorf("unsupported ability %s", choice.ID)
 		}
 		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
-	}
-	if abilityCount == 0 {
-		return engine.Rules{}, store.ErrEmptyPlayerChoices
 	}
 	rules.Board = make([]engine.Space, len(locations))
 	for i, location := range locations {
@@ -269,34 +240,15 @@ func (s *service) roomRules() (engine.Rules, error) {
 	return rules, nil
 }
 
-func supportedCard(card engine.Event, definition string) bool {
-	if card.ActionMode == "instant" && (card.Category != "action" || card.RomanticCard != "") {
+func supportedCard(card engine.Event) bool {
+	if card.ActionMode != "" && ((card.ActionMode != "passive" && card.ActionMode != "usable") || card.Category != "action" || card.Target != "self" || len(card.Effects) != 0 || len(card.Choices) != 0 || card.RomanticCard != "") {
 		return false
-	}
-	if card.ActionMode != "" && card.ActionMode != "instant" && ((card.ActionMode != "passive" && card.ActionMode != "usable") || card.Category != "action" || card.Target != "self" || len(card.Effects) != 0 || len(card.Choices) != 0 || card.RomanticCard != "") {
-		return false
-	}
-	// A rule that the engine cannot evaluate must never become an unrestricted card.
-	type requirements struct {
-		House, Class, Stat string
-	}
-	var legacy struct {
-		Requires requirements
-		Choices  []struct{ Requires requirements }
-	}
-	if err := json.Unmarshal([]byte(definition), &legacy); err != nil || legacy.Requires != (requirements{}) {
-		return false
-	}
-	for _, choice := range legacy.Choices {
-		if choice.Requires != (requirements{}) {
-			return false
-		}
 	}
 	valid := func(effects []engine.Effect) bool {
 		for _, effect := range effects {
 			switch effect.Type {
 			case "visit-payment-multiplier", "conquest-discount", "attack-power", "takeover-protection", "reverse-movement", "romance-location-exemption", "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-flood", "global-final-exam":
-				if card.Category != "global" || card.GlobalType == "" || card.Target != "board" {
+				if card.Category != "global" || card.Target != "board" {
 					return false
 				}
 			case "reputation", "move", "strength", "intelligence":
@@ -309,27 +261,27 @@ func supportedCard(card engine.Event, definition string) bool {
 					return false
 				}
 			case "global-random-card":
-				if card.Category != "global" || card.GlobalType == "" || (effect.Item != "usable" && effect.Item != "passive") || effect.Amount < 1 || effect.Amount > 2 {
+				if card.Category != "global" || (effect.Item != "usable" && effect.Item != "passive") || effect.Amount < 1 || effect.Amount > 2 {
 					return false
 				}
 			case "global-relocate":
-				if card.Category != "global" || card.GlobalType == "" || (effect.Item != "academic" && effect.Item != "gate" && effect.Item != "library" && effect.Item != "bilik-disiplin") {
+				if card.Category != "global" || (effect.Item != "academic" && effect.Item != "gate" && effect.Item != "library" && effect.Item != "bilik-disiplin") {
 					return false
 				}
 			case "global-random-stat":
-				if card.Category != "global" || card.GlobalType == "" || effect.Amount != 2 {
+				if card.Category != "global" || effect.Amount != 2 {
 					return false
 				}
 			case "global-friendship", "global-farewell", "global-study-group", "global-exam-mid", "global-exam-final", "global-raffle", "global-relationship-items":
-				if card.Category != "global" || card.GlobalType == "" {
+				if card.Category != "global" {
 					return false
 				}
 			case "global-romantic-card":
-				if card.Category != "global" || card.GlobalType == "" || (effect.Item != engine.DateInvitation && effect.Item != engine.Confession) {
+				if card.Category != "global" || (effect.Item != engine.DateInvitation && effect.Item != engine.Confession) {
 					return false
 				}
 			case "global-book-reward", "global-property-reward":
-				if card.Category != "global" || card.GlobalType == "" || effect.Amount <= 0 || effect.Cap <= 0 {
+				if card.Category != "global" || effect.Amount <= 0 || effect.Cap <= 0 {
 					return false
 				}
 			default:
@@ -367,8 +319,8 @@ func (s *service) load(id string, u store.User) (store.Room, engine.State, int, 
 	}
 	if room.Snapshot != nil {
 		err = json.Unmarshal(room.Snapshot, &game)
-		if err == nil && (game.RulesVersion != engine.GameplayVersion || len(game.Players) != engine.PlayerCount) {
-			return room, game, actor, errOldGame
+		if err == nil && (len(game.Players) != engine.PlayerCount || len(game.ClaimValues) != len(game.Locations) || len(game.Owners) != len(game.Locations)) {
+			return room, game, actor, errors.New("invalid room snapshot")
 		}
 	}
 	return room, game, actor, err
@@ -462,7 +414,6 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		} else if err == nil {
 			if room.Snapshot != nil {
 				payload, err = s.liveView(auth.Room, room, game, actor)
-				finished = game.Phase == "finished"
 			} else {
 				wasWaiting = true
 				names := memberNames(room)
@@ -475,11 +426,6 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 			payload = map[string]any{"Closed": true}
 			finished = true
 			err = nil
-		}
-		if errors.Is(err, errOldGame) {
-			wsjson.Write(ctx, conn, map[string]string{"Error": errOldGame.Error()})
-			conn.Close(websocket.StatusNormalClosure, "Old game")
-			return
 		}
 		if err != nil {
 			conn.Close(websocket.StatusPolicyViolation, "Room unavailable")

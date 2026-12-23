@@ -30,7 +30,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "provision-locations" {
-		if err := db.ProvisionDefaultLocations(); err != nil {
+		if err := db.ProvisionLocations(store.DefaultLocations()); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -93,6 +93,6 @@ func main() {
 		log.Fatal(err)
 	}
 	defer ln.Close()
-	srv := &http.Server{Handler: server.Handler(db, engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	srv := &http.Server{Handler: server.Handler(db, engine.Rules{StartingReputation: 50, RequireGlobalCalendar: true}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(srv.Serve(ln))
 }

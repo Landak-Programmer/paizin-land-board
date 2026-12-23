@@ -45,7 +45,7 @@ func TestRandomGlobalIntervals(t *testing.T) {
 }
 
 func TestGlobalMatches(t *testing.T) {
-	rules := engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
+	rules := engine.Rules{StartingReputation: 50, RequireGlobalCalendar: true, Cards: map[string]engine.Event{}, PlayerChoices: []engine.PlayerChoice{{Category: "ability", ID: "ability", Name: "Ability"}}}
 	for _, choice := range store.DefaultPlayerChoices() {
 		rules.PlayerChoices = append(rules.PlayerChoices, engine.PlayerChoice{Category: choice.Category, ID: choice.ID, Name: choice.Name})
 	}

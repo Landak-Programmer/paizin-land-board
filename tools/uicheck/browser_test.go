@@ -37,13 +37,13 @@ func fixture(t *testing.T) (*httptest.Server, []string) {
 	check(t, err)
 	t.Cleanup(func() { db.Close() })
 	check(t, db.ProvisionLocationKinds())
-	check(t, db.ProvisionDefaultLocations())
+	check(t, db.ProvisionLocations(store.DefaultLocations()))
 	check(t, db.ProvisionPlayerChoices(store.DefaultPlayerChoices()))
 	for _, cards := range [][]store.Card{store.DefaultActionCards(), store.DefaultHeroineCards(), store.DefaultGlobalCards()} {
 		check(t, db.ProvisionActionCards(cards))
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/", server.Handler(db, engine.Rules{Rounds: 25, StartingReputation: 50, RequireGlobalCalendar: true}))
+	mux.Handle("/api/", server.Handler(db, engine.Rules{StartingReputation: 50, RequireGlobalCalendar: true}))
 	mux.Handle("/", http.FileServer(http.Dir("../../web")))
 	ts := httptest.NewTLSServer(mux)
 	t.Cleanup(ts.Close)

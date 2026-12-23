@@ -24,12 +24,12 @@ import (
 
 func TestPrivateSession(t *testing.T) {
 	t.Run("with card", func(t *testing.T) { testPrivateSession(t, true) })
-	t.Run("without cards", func(t *testing.T) { testPrivateSession(t, false) })
+	t.Run("without Action cards", func(t *testing.T) { testPrivateSession(t, false) })
 }
 
 func testPrivateSession(t *testing.T, withCard bool) {
 	path := filepath.Join(t.TempDir(), "game.sqlite")
-	rules := engine.Rules{Rounds: 25, StartingReputation: 5}
+	rules := engine.Rules{StartingReputation: 5}
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -38,10 +38,30 @@ func testPrivateSession(t *testing.T, withCard bool) {
 		{ID: "north", Name: "North", Kind: "neutral", Position: 0, Price: 5},
 		{ID: "south", Name: "South", Kind: "neutral", Position: 1, Price: 5},
 	}
+	if err := db.ProvisionLocationKinds(); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.ProvisionLocations(locations); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ProvisionPlayerChoices([]store.PlayerChoice{{Category: "ability", ID: "the-scholar", Name: "The Scholar"}, {Category: "house", ID: "h", Name: "H"}, {Category: "class", ID: "c", Name: "C"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the full calendar without effects that require the shipped board or other decks.
+	calendar := store.DefaultGlobalCards()
+	for i, row := range calendar {
+		var event engine.Event
+		if err := json.Unmarshal([]byte(row.Definition), &event); err != nil {
+			t.Fatal(err)
+		}
+		event.Target, event.Effects = "all", nil
+		data, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calendar[i].Definition = string(data)
+	}
+	if err := db.ProvisionActionCards(calendar); err != nil {
 		t.Fatal(err)
 	}
 	firstPhase := "location"
@@ -284,7 +304,6 @@ func testPrivateSession(t *testing.T, withCard bool) {
 			t.Fatal(v)
 		}
 	}
-	turns := 1
 	for v.Phase != "finished" {
 		if v.Version > 450 {
 			t.Fatal("game stalled")
@@ -294,9 +313,6 @@ func testPrivateSession(t *testing.T, withCard bool) {
 			socket.CloseNow()
 			socket = watch(token)
 			v = read()
-		}
-		if v.Phase == "roll" {
-			turns++
 		}
 		action := v.Actions[0].ID
 		if v.Phase == "location" {
@@ -332,7 +348,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if len(v.Inventory) != 0 {
 		t.Fatal("finished game retained inventory", v.Inventory)
 	}
-	if turns != 100 || v.Round != 25 || len(v.Winners) == 0 {
+	if v.GlobalProgress != 25 || len(v.GlobalEvents) != 25 || len(v.Winners) == 0 {
 		t.Fatal(v)
 	}
 }

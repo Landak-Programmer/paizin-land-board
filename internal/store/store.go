@@ -124,10 +124,20 @@ func (s *Store) Authenticate(token string) (User, error) {
 
 func (s *Store) Create(host int64) (string, error) {
 	id := RandomID(8)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
 	// Retired room codes must keep resolving to the original private results.
-	err := changed(s.db.Exec(`INSERT INTO rooms(id,host)
- SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM game_results WHERE room_id=?)`, id, host, id))
-	return id, err
+	if err = changed(tx.Exec(`INSERT INTO rooms(id)
+ SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM game_results WHERE room_id=?1)`, id)); err != nil {
+		return "", err
+	}
+	if _, err = tx.Exec("INSERT INTO room_seats(room_id,seat,account_id) VALUES(?,0,?)", id, host); err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
 }
 
 func (s *Store) Room(id string) (Room, error) {
@@ -137,16 +147,10 @@ func (s *Store) Room(id string) (Room, error) {
 		return room, err
 	}
 	defer tx.Rollback()
-	var host User
-	var opponent User
-	err = tx.QueryRow(`SELECT h.id,h.name,coalesce(o.id,0),coalesce(o.name,''),r.snapshot
- FROM rooms r JOIN accounts h ON r.host=h.id LEFT JOIN accounts o ON r.opponent=o.id
- WHERE r.id=?`, id).Scan(&host.ID, &host.Name, &opponent.ID, &opponent.Name, &room.Snapshot)
-	if err != nil {
+	if err = tx.QueryRow("SELECT snapshot FROM rooms WHERE id=?", id).Scan(&room.Snapshot); err != nil {
 		return room, err
 	}
-	room.Members = append(room.Members, host)
-	rows, err := tx.Query(`SELECT a.id,a.name FROM room_middle_seats m JOIN accounts a ON a.id=m.account_id WHERE m.room_id=? ORDER BY m.seat`, id)
+	rows, err := tx.Query(`SELECT a.id,a.name FROM room_seats m JOIN accounts a ON a.id=m.account_id WHERE m.room_id=? ORDER BY m.seat`, id)
 	if err != nil {
 		return room, err
 	}
@@ -160,9 +164,6 @@ func (s *Store) Room(id string) (Room, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return room, err
-	}
-	if opponent.ID != 0 {
-		room.Members = append(room.Members, opponent)
 	}
 	return room, tx.Commit()
 }
@@ -183,19 +184,26 @@ func changed(result sql.Result, err error) error {
 
 // Join claims the next seat only if the membership used to prepare the snapshot is current.
 func (s *Store) Join(id string, user int64, seat int, state []byte) error {
-	if (seat != 1 && seat != 2 && seat != 3) || (seat == 3) != (state != nil) {
+	if seat < 1 || seat > 3 || (seat == 3) != (state != nil) {
 		return ErrConflict
 	}
-	if seat < 3 {
-		return changed(s.db.Exec(`INSERT INTO room_middle_seats(room_id,seat,account_id)
- SELECT id,?,? FROM rooms WHERE id=? AND opponent IS NULL AND host<>?
- AND (SELECT count(*) FROM room_middle_seats WHERE room_id=rooms.id)=?
- AND NOT EXISTS (SELECT 1 FROM room_middle_seats WHERE room_id=rooms.id AND account_id=?)`,
-			seat, user, id, user, seat-1, user))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
 	}
-	return changed(s.db.Exec(`UPDATE rooms SET opponent=?,snapshot=? WHERE id=? AND opponent IS NULL AND host<>?
- AND (SELECT count(*) FROM room_middle_seats WHERE room_id=rooms.id)=2
- AND NOT EXISTS (SELECT 1 FROM room_middle_seats WHERE room_id=rooms.id AND account_id=?)`, user, state, id, user, user))
+	defer tx.Rollback()
+	if err = changed(tx.Exec(`INSERT INTO room_seats(room_id,seat,account_id)
+ SELECT id,?2,?3 FROM rooms WHERE id=?1 AND snapshot IS NULL
+ AND (SELECT count(*) FROM room_seats WHERE room_id=?1)=?2
+ ON CONFLICT DO NOTHING`, id, seat, user)); err != nil {
+		return err
+	}
+	if state != nil {
+		if err = changed(tx.Exec("UPDATE rooms SET snapshot=? WHERE id=?", state, id)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Save(id string, previous, state []byte) error {
@@ -232,9 +240,6 @@ func finish(tx *sql.Tx, id string, room Room, views [][]byte) error {
 		if _, err := tx.Exec("INSERT INTO game_results(room_id,account_id,final_view) VALUES(?,?,?)", id, member.ID, views[seat]); err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec("DELETE FROM room_middle_seats WHERE room_id=?", id); err != nil {
-		return err
 	}
 	if err := changed(tx.Exec("DELETE FROM rooms WHERE id=? AND snapshot=?", id, room.Snapshot)); err != nil {
 		return err

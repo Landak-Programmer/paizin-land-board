@@ -21,7 +21,7 @@ func TestGlobalCalendarCompletes(t *testing.T) {
 			cards[id] = Event{Category: "global", Target: "all", Title: id, GlobalType: "random", MinGlobalOrder: interval[0], MaxGlobalOrder: interval[1]}
 		}
 	}
-	s, err := New(Rules{Rounds: 25, Board: []Space{{ID: "gate"}}, Cards: cards}, []string{"a", "b", "c", "d"}, 1)
+	s, err := New(Rules{Board: []Space{{ID: "gate"}}, Cards: cards}, []string{"a", "b", "c", "d"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestGlobalCalendarCompletes(t *testing.T) {
 		seen[id] = true
 	}
 	delete(cards, "random-18")
-	if err := validateGlobalCalendar(cards); err == nil {
+	if err := validateGlobalCalendar(cards, true); err == nil {
 		t.Fatal("accepted incomplete interval")
 	}
 }
@@ -79,7 +79,7 @@ func TestGlobalGroupTargets(t *testing.T) {
 
 func TestGlobalTemporaryRules(t *testing.T) {
 	s := State{
-		Players: []Player{{}, {}}, Owners: []int{1},
+		Players: []Player{{}, {}}, Owners: []int{1}, ClaimValues: []int{0},
 		Locations: []Space{{ID: "library", Kind: "academic", Price: 100}},
 		GlobalEffects: []Effect{
 			{Type: "visit-payment-multiplier", Amount: 2, ExpiresAtGlobal: 21},

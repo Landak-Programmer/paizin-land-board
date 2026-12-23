@@ -1,11 +1,11 @@
 package engine
 
 type Rules struct {
-	Rounds, StartingReputation int
-	RequireGlobalCalendar      bool
-	Board                      []Space
-	Cards                      map[string]Event
-	PlayerChoices              []PlayerChoice
+	StartingReputation    int
+	RequireGlobalCalendar bool
+	Board                 []Space
+	Cards                 map[string]Event
+	PlayerChoices         []PlayerChoice
 }
 
 type Space struct {

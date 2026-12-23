@@ -100,7 +100,7 @@ func TestPassiveCardAcquisitionAndCancellation(t *testing.T) {
 }
 
 func TestBasicViewPrivacyAndProtection(t *testing.T) {
-	s := State{Players: []Player{{Name: "A"}, {Name: "B"}}, Locations: []Space{{ID: "yard", Name: "Yard", Kind: "neutral", Price: 100}}, Owners: []int{1}, ProtectedLocations: []int{1}, Inventory: []map[string]int{{"action-senior-backup": 2}, {"action-geng-dorm": 3}}, Catalog: map[string]Event{
+	s := State{Players: []Player{{Name: "A"}, {Name: "B"}}, Locations: []Space{{ID: "yard", Name: "Yard", Kind: "neutral", Price: 100}}, Owners: []int{1}, ClaimValues: []int{0}, ProtectedLocations: []int{1}, Inventory: []map[string]int{{"action-senior-backup": 2}, {"action-geng-dorm": 3}}, Catalog: map[string]Event{
 		"action-senior-backup": {Title: "Senior Backup", ActionMode: "usable"}, "action-geng-dorm": {Title: "Geng Dorm", ActionMode: "passive"},
 	}, Phase: "location", DrawCounts: map[string]int{}}
 	v := s.View(0)
@@ -220,7 +220,7 @@ func TestAppealCoversPartOfDebtWithoutProperty(t *testing.T) {
 }
 
 func TestReservedBonusDrawsResolveInSequence(t *testing.T) {
-	s := State{Players: []Player{{Name: "A", Reputation: 100}}, Locations: []Space{{ID: "x"}}, Owners: []int{0}, Inventory: []map[string]int{{"action-nasib-berganda": 1}}, Phase: "end", DrawCounts: map[string]int{}, UsedActionCard: true, ReservedAction: "nasib-berganda", Catalog: map[string]Event{
+	s := State{Players: []Player{{Name: "A", Reputation: 100}}, Locations: []Space{{ID: "x"}}, Owners: []int{0}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-nasib-berganda": 1}}, Phase: "end", DrawCounts: map[string]int{}, UsedActionCard: true, ReservedAction: "nasib-berganda", Catalog: map[string]Event{
 		"action-one": {Category: "action", Title: "One", Target: "self", Effects: []Effect{{Type: "reputation", Amount: 10}}},
 		"action-two": {Category: "action", Title: "Two", Target: "self", Effects: []Effect{{Type: "reputation", Amount: 20}}},
 	}}
@@ -258,7 +258,7 @@ func TestWalkieTalkieViewIsPrivateAndSnapshot(t *testing.T) {
 }
 
 func TestReservedChoiceOffersTwoDistinctCards(t *testing.T) {
-	s := State{Players: []Player{{Name: "A", Reputation: 100}}, Locations: []Space{{ID: "x"}}, Owners: []int{0}, Inventory: []map[string]int{{"action-peluang-kedua": 1}}, Phase: "end", DrawCounts: map[string]int{}, UsedActionCard: true, ReservedAction: "peluang-kedua", Catalog: map[string]Event{
+	s := State{Players: []Player{{Name: "A", Reputation: 100}}, Locations: []Space{{ID: "x"}}, Owners: []int{0}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-peluang-kedua": 1}}, Phase: "end", DrawCounts: map[string]int{}, UsedActionCard: true, ReservedAction: "peluang-kedua", Catalog: map[string]Event{
 		"action-one": {Category: "action", Title: "One", Target: "self", Effects: []Effect{{Type: "reputation", Amount: 10}}},
 		"action-two": {Category: "action", Title: "Two", Target: "self", Effects: []Effect{{Type: "reputation", Amount: 20}}},
 	}}

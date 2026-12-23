@@ -19,7 +19,7 @@ func TestRoomLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	rules := engine.Rules{Rounds: 1, StartingReputation: 5}
+	rules := engine.Rules{StartingReputation: 5}
 	handler := Handler(db, rules)
 	var tokens []string
 	for _, name := range []string{"Ada", "Bea", "Cam", "Dee", "Eli"} {
@@ -48,7 +48,10 @@ func TestRoomLifecycle(t *testing.T) {
 		return response.Games
 	}
 	post(0, "rooms", "", 409)
-	if err := db.ProvisionDefaultLocations(); err != nil {
+	if err := db.ProvisionLocationKinds(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProvisionLocations(store.DefaultLocations()); err != nil {
 		t.Fatal(err)
 	}
 	post(0, "rooms", "", 409)
@@ -79,7 +82,7 @@ func TestRoomLifecycle(t *testing.T) {
 	}
 	post(1, room+"join", "", 200)
 	// A configuration failure on the last join must not consume a seat.
-	handler = Handler(db, engine.Rules{Rounds: 1, RequireGlobalCalendar: true})
+	handler = Handler(db, engine.Rules{RequireGlobalCalendar: true})
 	post(3, room+"join", "", 409)
 	if len(list(3)) != 0 || len(list(0)[0].Names) != 3 {
 		t.Fatal("failed start reserved a seat")

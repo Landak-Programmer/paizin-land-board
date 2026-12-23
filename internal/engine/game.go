@@ -102,50 +102,49 @@ type GlobalEventResult struct {
 }
 
 type State struct {
-	reactions                                    []GlobalReaction
-	PropertyIncomeResult                         *PropertyIncomeResult `json:",omitempty"`
-	passes                                       []CardPass
-	Locations                                    []Space
-	PlayerChoices                                []PlayerChoice
-	LandingPosition                              int
-	Catalog                                      map[string]Event
-	DrawCounts                                   map[string]int
-	GlobalHistory                                []string
-	GlobalEvents                                 []GlobalEventResult
-	GlobalEffects                                []Effect
-	GlobalPrivateResults                         []string
-	GlobalPrivateHistory                         [][]string
-	PendingSingleDie                             []bool
-	Seed                                         uint32
-	Version, Active, Round, Rounds, RulesVersion int
-	Roll                                         MovementRoll
-	Phase                                        string
-	UsedActionCard                               bool
-	ReverseMovement                              bool
-	ProtectedLocations                           []int
-	ArmedKeys                                    []bool
-	Players                                      []Player
-	Inventory                                    []map[string]int
-	Owners                                       []int // -1 is unowned
-	FreeLocations                                []bool
-	ClaimValues                                  []int
-	Log                                          []string
-	PendingDebts                                 []int
-	DebtAppealed                                 []bool
-	Reconciliation                               *Reconciliation
-	Pending                                      *Decision
-	PendingFight                                 *PendingFight
-	DebtResult                                   *DebtResult      `json:",omitempty"`
-	EncounterResult                              *EncounterResult `json:",omitempty"`
-	TargetResult                                 *TargetResult    `json:",omitempty"`
-	FightResult                                  *FightResult     `json:",omitempty"`
-	BlockedFight                                 *FightResult     `json:",omitempty"`
-	PendingReveal                                string
-	ReservedAction                               string
-	BonusDraw                                    bool
-	PendingCardChoices                           []string
-	Inspection                                   *InventoryInspection
-	Winners                                      []int
+	reactions              []GlobalReaction
+	PropertyIncomeResult   *PropertyIncomeResult `json:",omitempty"`
+	passes                 []CardPass
+	Locations              []Space
+	PlayerChoices          []PlayerChoice
+	LandingPosition        int
+	Catalog                map[string]Event
+	DrawCounts             map[string]int
+	GlobalHistory          []string
+	GlobalEvents           []GlobalEventResult
+	GlobalEffects          []Effect
+	GlobalPrivateResults   []string
+	GlobalPrivateHistory   [][]string
+	PendingSingleDie       []bool
+	Seed                   uint32
+	Version, Active, Round int
+	Roll                   MovementRoll
+	Phase                  string
+	UsedActionCard         bool
+	ReverseMovement        bool
+	ProtectedLocations     []int
+	ArmedKeys              []bool
+	Players                []Player
+	Inventory              []map[string]int
+	Owners                 []int // -1 is unowned
+	ClaimValues            []int
+	Log                    []string
+	PendingDebts           []int
+	DebtAppealed           []bool
+	Reconciliation         *Reconciliation
+	Pending                *Decision
+	PendingFight           *PendingFight
+	DebtResult             *DebtResult      `json:",omitempty"`
+	EncounterResult        *EncounterResult `json:",omitempty"`
+	TargetResult           *TargetResult    `json:",omitempty"`
+	FightResult            *FightResult     `json:",omitempty"`
+	BlockedFight           *FightResult     `json:",omitempty"`
+	PendingReveal          string
+	ReservedAction         string
+	BonusDraw              bool
+	PendingCardChoices     []string
+	Inspection             *InventoryInspection
+	Winners                []int
 }
 
 type Action struct{ ID, Label string }
@@ -155,29 +154,17 @@ var ErrGlobalCatalog = errors.New("invalid Global calendar")
 
 // ValidateRules checks a new room's configuration without creating a game.
 func ValidateRules(r Rules) error {
-	if len(r.Board) == 0 || r.Rounds < 1 || r.StartingReputation < 0 {
+	if len(r.Board) == 0 || r.StartingReputation < 0 {
 		return errors.New("invalid setup")
 	}
 	if err := validateHeroineCatalog(r.Cards, r.RequireGlobalCalendar); err != nil {
 		return err
 	}
-	if err := validateGlobalCalendar(r.Cards); err != nil {
+	if err := validateGlobalCalendar(r.Cards, r.RequireGlobalCalendar); err != nil {
 		return fmt.Errorf("%w: %v", ErrGlobalCatalog, err)
 	}
-	if r.RequireGlobalCalendar {
-		found := false
-		for _, card := range r.Cards {
-			if card.Category == "global" && card.GlobalType != "" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return fmt.Errorf("%w: calendar is required", ErrGlobalCatalog)
-		}
-	}
 	for id, card := range r.Cards {
-		if card.Category != "global" || card.GlobalType == "" {
+		if card.Category != "global" {
 			continue
 		}
 		for _, effect := range card.Effects {
@@ -292,7 +279,7 @@ func New(r Rules, names []string, seed uint32) (State, error) {
 	}
 	s := State{
 		Locations: slices.Clone(r.Board), PlayerChoices: slices.Clone(r.PlayerChoices), Catalog: maps.Clone(r.Cards), DrawCounts: map[string]int{},
-		Seed: seed, RulesVersion: GameplayVersion, Round: 1, Rounds: r.Rounds, Phase: "roll", Owners: make([]int, len(r.Board)),
+		Seed: seed, Round: 1, Phase: "roll", Owners: make([]int, len(r.Board)), ClaimValues: make([]int, len(r.Board)),
 	}
 	if len(r.PlayerChoices) > 0 {
 		s.Phase = "setup"
@@ -339,9 +326,9 @@ func (s State) actionsWithClaims(actor int, offers map[string]SurrenderOffer) []
 			actions = append(actions, Action{"reconcile:appeal", "Use Surat Rayuan to reduce debt by up to 100"})
 		}
 		for i, owner := range s.Owners {
-			if owner == actor && s.claimValue(i) > 0 {
+			if owner == actor && s.ClaimValues[i] > 0 {
 				id := fmt.Sprintf("surrender:%d", i)
-				claim := s.claimValue(i)
+				claim := s.ClaimValues[i]
 				actions = append(actions, Action{id, fmt.Sprintf("Surrender %s (+%d reputation)", s.Locations[i].Name, claim)})
 				if offers != nil {
 					offers[id] = SurrenderOffer{Position: i, Claim: claim}
@@ -552,21 +539,11 @@ func fightChance(attack, defense int) int { return max(15, min(85, 45+2*(attack-
 
 func fightWinCost(price int) int { return price/2 + price%2 }
 
-func (s State) claimValue(pos int) int {
-	if pos < len(s.ClaimValues) {
-		return s.ClaimValues[pos]
-	}
-	if pos < len(s.FreeLocations) && s.FreeLocations[pos] {
-		return 0
-	}
-	return s.Locations[pos].Price
-}
-
 func (s State) claimableReputation() []int {
 	values := make([]int, len(s.Players))
 	for i, owner := range s.Owners {
 		if owner >= 0 && owner < len(values) {
-			values[owner] += s.claimValue(i)
+			values[owner] += s.ClaimValues[i]
 		}
 	}
 	return values
@@ -721,15 +698,10 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			}
 		}
 	}
-	s.ClaimValues = make([]int, len(current.Owners))
-	for i := range s.ClaimValues {
-		s.ClaimValues[i] = current.claimValue(i)
-	}
+	s.ClaimValues = slices.Clone(current.ClaimValues)
 	s.Owners = slices.Clone(current.Owners)
 	s.ProtectedLocations = slices.Clone(current.ProtectedLocations)
 	s.ArmedKeys = slices.Clone(current.ArmedKeys)
-	s.FreeLocations = make([]bool, len(s.Owners))
-	copy(s.FreeLocations, current.FreeLocations)
 	s.PendingDebts = slices.Clone(current.PendingDebts)
 	s.DebtAppealed = slices.Clone(current.DebtAppealed)
 	s.Log = slices.Clone(current.Log)
@@ -867,7 +839,6 @@ func Execute(current State, actor, version int, command string) (State, error) {
 			cost := s.conquestCost(actor, pos)
 			s.Players[actor].Reputation -= cost
 			s.Owners[pos] = actor
-			s.FreeLocations[pos] = false
 			s.ClaimValues[pos] = cost
 			s.Log = append(s.Log, fmt.Sprintf("%s conquered %s for %d reputation", s.Players[actor].Name, s.Locations[pos].Name, cost))
 		case "pay":
@@ -935,9 +906,8 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		if pos < len(s.ProtectedLocations) {
 			s.ProtectedLocations[pos] = -1
 		}
-		value := s.claimValue(pos)
+		value := s.ClaimValues[pos]
 		s.DebtResult = &DebtResult{Player: actor, Kind: "surrender", Position: pos, Amount: value}
-		s.FreeLocations[pos] = false
 		s.ClaimValues[pos] = 0
 		if value >= s.PendingDebts[actor] {
 			s.Players[actor].Reputation += value - s.PendingDebts[actor]
@@ -952,7 +922,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		for _, c := range s.Catalog[s.Pending.Card].Choices {
 			if "choose:"+c.ID == command {
 				card := s.Catalog[s.Pending.Card]
-				if err := s.resolve(Event{Title: c.Label, Category: card.Category, GlobalType: card.GlobalType, Effects: c.Effects}, s.Pending.Targets); err != nil {
+				if err := s.resolve(Event{Title: c.Label, Category: card.Category, Effects: c.Effects}, s.Pending.Targets); err != nil {
 					return State{}, err
 				}
 				if card.Heroine != "" {
@@ -990,7 +960,7 @@ func (s *State) reconcile(previous []Player) {
 	for player := range s.Players {
 		hasClaim := false
 		for i, owner := range s.Owners {
-			if owner == player && s.claimValue(i) > 0 {
+			if owner == player && s.ClaimValues[i] > 0 {
 				hasClaim = true
 				break
 			}
@@ -1035,44 +1005,20 @@ func (s *State) location() {
 func (s *State) land() error {
 	p := s.Players[s.Active]
 	groups := map[string][]string{}
-	var globals []string
-	var calendar bool
+	next := s.DrawCounts["global"] + 1
 	for id, card := range s.Catalog {
 		if card.Category == "global" {
-			calendar = calendar || card.GlobalType != ""
-			globals = append(globals, id)
+			if (card.GlobalType == "scheduled" && card.GlobalOrder == next) ||
+				(card.GlobalType == "random" && card.MinGlobalOrder <= next && next <= card.MaxGlobalOrder && !slices.Contains(s.GlobalHistory, id)) {
+				groups["global"] = append(groups["global"], id)
+			}
 			continue
 		}
-		if card.HeroineMode != "" && card.HeroineMode != "meet" {
+		if card.Category == "heroine" && card.HeroineMode != "meet" {
 			continue
 		}
-		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+		if p.canDraw(card) {
 			groups[card.Category] = append(groups[card.Category], id)
-		}
-	}
-	sort.Slice(globals, func(i, j int) bool { return s.Catalog[globals[i]].GlobalOrder < s.Catalog[globals[j]].GlobalOrder })
-	if calendar {
-		next := s.DrawCounts["global"] + 1
-		for _, id := range globals {
-			card := s.Catalog[id]
-			if card.GlobalType == "scheduled" && card.GlobalOrder == next {
-				groups["global"] = []string{id}
-				break
-			}
-		}
-		if len(groups["global"]) == 0 {
-			for _, id := range globals {
-				card := s.Catalog[id]
-				if card.GlobalType == "random" && card.MinGlobalOrder <= next && next <= card.MaxGlobalOrder && !slices.Contains(s.GlobalHistory, id) {
-					groups["global"] = append(groups["global"], id)
-				}
-			}
-		}
-	} else if index := s.DrawCounts["global"]; index < len(globals) {
-		id := globals[index]
-		card := s.Catalog[id]
-		if p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
-			groups["global"] = []string{id}
 		}
 	}
 	s.Phase = "end"
@@ -1104,27 +1050,16 @@ func (s *State) land() error {
 		}
 	}
 	ids := groups[chosen]
-	id := ids[0]
+	var id string
 	if chosen == "heroine" {
 		id = s.drawHeroine(ids)
-	} else if chosen == "action" || (chosen == "global" && calendar) {
-		sort.Strings(ids)
-		totalWeight := 0
-		for _, candidate := range ids {
-			totalWeight += max(1, s.Catalog[candidate].DrawWeight)
-		}
-		roll := s.draw(totalWeight)
-		for _, candidate := range ids {
-			roll -= max(1, s.Catalog[candidate].DrawWeight)
-			if roll < 0 {
-				id = candidate
-				break
-			}
-		}
+	} else {
+		slices.Sort(ids)
+		id = s.weightedCard(ids)
 	}
 	globalLogStart := len(s.Log)
 	s.DrawCounts[chosen]++
-	if chosen == "global" && calendar {
+	if chosen == "global" {
 		s.GlobalHistory = append(s.GlobalHistory, id)
 		s.GlobalPrivateResults = make([]string, len(s.Players))
 		s.GlobalEffects = slices.DeleteFunc(s.GlobalEffects, func(effect Effect) bool { return effect.ExpiresAtGlobal <= s.DrawCounts["global"] })
@@ -1138,7 +1073,7 @@ func (s *State) land() error {
 	if s.ReservedAction != "" {
 		reserved := s.ReservedAction
 		s.ReservedAction = ""
-		if chosen != "action" || s.Catalog[id].RomanticCard != "" || !strings.HasPrefix(id, "action-") {
+		if chosen != "action" || !strings.HasPrefix(id, "action-") {
 			s.UsedActionCard = false
 		} else {
 			candidates := s.eligibleBasicDraws()
@@ -1149,13 +1084,13 @@ func (s *State) land() error {
 					return ErrInvalid
 				}
 				if reserved == "peluang-kedua" {
-					first := s.weightedBasic(candidates)
+					first := s.weightedCard(candidates)
 					candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == first })
-					s.PendingCardChoices = []string{first, s.weightedBasic(candidates)}
+					s.PendingCardChoices = []string{first, s.weightedCard(candidates)}
 					s.Phase = "card-select"
 					return nil
 				}
-				id = s.weightedBasic(candidates)
+				id = s.weightedCard(candidates)
 				s.BonusDraw = true
 			}
 		}
@@ -1163,7 +1098,7 @@ func (s *State) land() error {
 	if err := s.resolveDrawn(id, true); err != nil {
 		return err
 	}
-	if chosen == "global" && calendar {
+	if chosen == "global" {
 		s.recordGlobalResult(id, globalLogStart)
 	}
 	return nil
@@ -1182,12 +1117,12 @@ func (s *State) recordGlobalResult(id string, start int) {
 
 func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	card := s.Catalog[id]
-	if card.Category == "global" && card.GlobalType != "" && card.Target == "board" {
+	if card.Category == "global" && card.Target == "board" {
 		s.Log = append(s.Log, card.Title)
 		return s.resolveGlobalBoard(card.Effects)
 	}
 	if card.RomanticCard != "" {
-		return s.addRomanticCard(s.Active, card)
+		return s.addRomanticCard(s.Active, card.RomanticCard)
 	}
 	if allowReveal && card.Category == "action" && isNegativeBasicCard(id) && s.consumePassive(s.Active, "action-kad-kebal") {
 		s.TargetResult = &TargetResult{Source: s.Active, Target: s.Active, Kind: "draw", Card: card.Title, Blocker: "Kad Kebal"}
@@ -1241,7 +1176,7 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 	targets := []int{s.Active}
 	if card.Target == "all" {
 		targets = s.targets(card.Requires)
-	} else if card.Category == "global" && card.GlobalType != "" && card.Target == "lowest-score" {
+	} else if card.Category == "global" && card.Target == "lowest-score" {
 		claimable := s.claimableReputation()
 		lowest := 0
 		targets = nil
@@ -1255,7 +1190,7 @@ func (s *State) resolveDrawn(id string, allowReveal bool) error {
 				targets = append(targets, i)
 			}
 		}
-	} else if card.Category == "global" && card.GlobalType != "" && (card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class") {
+	} else if card.Category == "global" && (card.Target == "random-house" || card.Target == "random-class" || card.Target == "strongest-house" || card.Target == "smartest-class") {
 		targets = s.globalGroupTargets(card.Target)
 		if len(targets) > 0 {
 			group := s.Players[targets[0]].Class
@@ -1295,7 +1230,7 @@ func (s *State) resolve(e Event, targets []int) error {
 	for _, i := range targets {
 		if s.Players[i].eligible(e.Requires) {
 			var err error
-			if e.Category == "global" && e.GlobalType != "" {
+			if e.Category == "global" {
 				err = s.applyGlobal(i, e.Effects)
 			} else {
 				err = s.apply(i, e.Effects)
@@ -1303,7 +1238,7 @@ func (s *State) resolve(e Event, targets []int) error {
 			if err != nil {
 				return err
 			}
-			if e.HeroineMode == "item" || (e.Category == "global" && e.GlobalType != "") {
+			if e.HeroineMode == "item" || e.Category == "global" {
 				for _, effect := range e.Effects {
 					if effect.Type != "inventory" || effect.Amount <= 0 {
 						continue
@@ -1334,10 +1269,6 @@ func (s *State) endTurn() {
 		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from Property Empire", s.Players[s.Active].Name, income))
 	}
 	next := (s.Active + 1) % len(s.Players)
-	if next == 0 && s.Round == s.Rounds && !s.hasGlobalCalendar() {
-		s.finishGame()
-		return
-	}
 	if next == 0 {
 		s.Round++
 	}
@@ -1350,15 +1281,6 @@ func (s *State) endTurn() {
 		}
 	}
 	s.Phase = "roll"
-}
-
-func (s State) hasGlobalCalendar() bool {
-	for _, c := range s.Catalog {
-		if c.Category == "global" && c.GlobalType != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *State) finishGame() {
@@ -1391,7 +1313,7 @@ type View struct {
 	ConquestReason       string                 `json:",omitempty"`
 	VisitCost            *int                   `json:",omitempty"`
 
-	Version, Actor, Round, Rounds, Active    int
+	Version, Actor, Round, Active            int
 	GlobalProgress, GlobalTotal              int
 	NextScheduledGlobal                      string
 	NextScheduledOrder                       int
@@ -1445,7 +1367,7 @@ type View struct {
 }
 
 func (s State) View(actor int) View {
-	v := View{Version: s.Version, Actor: actor, Round: s.Round, Rounds: s.Rounds, Active: s.Active, Roll: s.Roll, Phase: s.Phase,
+	v := View{Version: s.Version, Actor: actor, Round: s.Round, Active: s.Active, Roll: s.Roll, Phase: s.Phase,
 		Locations: slices.Clone(s.Locations), Log: slices.Clone(s.Log), Owners: slices.Clone(s.Owners), Winners: slices.Clone(s.Winners),
 		Players: slices.Clone(s.Players), PlayerChoices: slices.Clone(s.PlayerChoices)}
 	if s.Phase == "reconcile" && s.Reconciliation != nil && actor == s.Reconciliation.Player {
@@ -1481,28 +1403,26 @@ func (s State) View(actor int) View {
 		result := *s.FightResult
 		v.FightResult = &result
 	}
-	if s.hasGlobalCalendar() {
-		v.GlobalProgress, v.GlobalTotal = s.DrawCounts["global"], 25
-		v.ActiveGlobalEffects = append([]Effect{}, s.GlobalEffects...)
-		v.GlobalEvents = append([]GlobalEventResult{}, s.GlobalEvents...)
-		for i := range v.GlobalEvents {
-			v.GlobalEvents[i].Reactions = slices.Clone(s.GlobalEvents[i].Reactions)
-			v.GlobalEvents[i].Transfers = slices.Clone(s.GlobalEvents[i].Transfers)
-			v.GlobalEvents[i].Details = slices.Clone(s.GlobalEvents[i].Details)
-			if i < len(s.GlobalPrivateHistory) && actor >= 0 && actor < len(s.GlobalPrivateHistory[i]) {
-				v.GlobalEvents[i].PrivateDetail = s.GlobalPrivateHistory[i][actor]
-			}
+	v.GlobalProgress, v.GlobalTotal = s.DrawCounts["global"], 25
+	v.ActiveGlobalEffects = append([]Effect{}, s.GlobalEffects...)
+	v.GlobalEvents = append([]GlobalEventResult{}, s.GlobalEvents...)
+	for i := range v.GlobalEvents {
+		v.GlobalEvents[i].Reactions = slices.Clone(s.GlobalEvents[i].Reactions)
+		v.GlobalEvents[i].Transfers = slices.Clone(s.GlobalEvents[i].Transfers)
+		v.GlobalEvents[i].Details = slices.Clone(s.GlobalEvents[i].Details)
+		if i < len(s.GlobalPrivateHistory) && actor >= 0 && actor < len(s.GlobalPrivateHistory[i]) {
+			v.GlobalEvents[i].PrivateDetail = s.GlobalPrivateHistory[i][actor]
 		}
-		for _, card := range s.Catalog {
-			if card.GlobalType == "scheduled" {
-				v.GlobalSchedule = append(v.GlobalSchedule, GlobalEventResult{Number: card.GlobalOrder, Title: card.Title, Description: card.Description})
-			}
-			if card.GlobalType == "scheduled" && card.GlobalOrder > v.GlobalProgress && (v.NextScheduledOrder == 0 || card.GlobalOrder < v.NextScheduledOrder) {
-				v.NextScheduledOrder, v.NextScheduledGlobal = card.GlobalOrder, card.Title
-			}
-		}
-		sort.Slice(v.GlobalSchedule, func(i, j int) bool { return v.GlobalSchedule[i].Number < v.GlobalSchedule[j].Number })
 	}
+	for _, card := range s.Catalog {
+		if card.GlobalType == "scheduled" {
+			v.GlobalSchedule = append(v.GlobalSchedule, GlobalEventResult{Number: card.GlobalOrder, Title: card.Title, Description: card.Description})
+		}
+		if card.GlobalType == "scheduled" && card.GlobalOrder > v.GlobalProgress && (v.NextScheduledOrder == 0 || card.GlobalOrder < v.NextScheduledOrder) {
+			v.NextScheduledOrder, v.NextScheduledGlobal = card.GlobalOrder, card.Title
+		}
+	}
+	sort.Slice(v.GlobalSchedule, func(i, j int) bool { return v.GlobalSchedule[i].Number < v.GlobalSchedule[j].Number })
 	if actor >= 0 && actor < len(s.GlobalPrivateResults) {
 		v.PrivateGlobalResult = s.GlobalPrivateResults[actor]
 	}
@@ -1577,11 +1497,6 @@ func (s State) View(actor int) View {
 		v.Inventory = map[string]int{}
 	}
 	v.InventoryNames = make(map[string]string)
-	// Combine older holdings in the detached view without rewriting saved rooms.
-	if count := v.Inventory["summon-khalid"]; count > 0 {
-		v.Inventory["summon-kamal"] += count
-		delete(v.Inventory, "summon-khalid")
-	}
 	if v.Inventory["summon-kamal"] > 0 {
 		v.InventoryNames["summon-kamal"] = summonKamalName
 	}

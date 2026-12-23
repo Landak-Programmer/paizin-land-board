@@ -57,7 +57,7 @@ func (s *service) vote(id string, u store.User, version int, approve bool) error
 	if err != nil {
 		return err
 	}
-	if room.Snapshot == nil || game.Phase == "finished" || version != game.Version {
+	if room.Snapshot == nil || version != game.Version {
 		return store.ErrConflict
 	}
 	summary, err := json.Marshal(abandonedResult{"abandoned", memberNames(room)})
@@ -131,14 +131,12 @@ func (s *service) games(u store.User) ([]gameSummary, error) {
 			for _, p := range result.Players {
 				item.Names = append(item.Names, p.Name)
 			}
-		case errors.Is(err, errOldGame):
-			item.Phase = "incompatible"
 		case err != nil:
 			return nil, err
 		case room.Snapshot == nil:
 			item.Phase = "waiting"
 		default:
-			item.Phase, item.Winners = game.Phase, game.Winners
+			item.Phase = game.Phase
 			item.DecisionMakers = game.DecisionMakers()
 			item.YourTurn = slices.Contains(item.DecisionMakers, seat)
 		}

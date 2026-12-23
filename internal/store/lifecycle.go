@@ -2,9 +2,7 @@ package store
 
 // GameIDs includes only this account's seats and private result records.
 func (s *Store) GameIDs(account int64) ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM rooms WHERE host=?1
-	UNION SELECT id FROM rooms WHERE opponent=?1
-	UNION SELECT room_id FROM room_middle_seats WHERE account_id=?1
+	rows, err := s.db.Query(`SELECT room_id FROM room_seats WHERE account_id=?1
 	UNION SELECT room_id FROM game_results WHERE account_id=?1 ORDER BY 1`, account)
 	if err != nil {
 		return nil, err
@@ -28,15 +26,13 @@ func (s *Store) LeaveWaiting(id string, account int64, cancel bool) error {
 	}
 	defer tx.Rollback()
 	if cancel {
-		if _, err = tx.Exec("DELETE FROM room_middle_seats WHERE room_id=?", id); err != nil {
-			return err
-		}
-		err = changed(tx.Exec("DELETE FROM rooms WHERE id=? AND host=? AND snapshot IS NULL", id, account))
+		err = changed(tx.Exec(`DELETE FROM rooms WHERE id=?1 AND snapshot IS NULL
+ AND EXISTS (SELECT 1 FROM room_seats WHERE room_id=?1 AND seat=0 AND account_id=?2)`, id, account))
 	} else {
-		err = changed(tx.Exec(`DELETE FROM room_middle_seats WHERE room_id=? AND account_id=?
-		AND EXISTS (SELECT 1 FROM rooms WHERE id=? AND snapshot IS NULL)`, id, account, id))
+		err = changed(tx.Exec(`DELETE FROM room_seats WHERE room_id=?1 AND account_id=?2 AND seat>0
+ AND EXISTS (SELECT 1 FROM rooms WHERE id=?1 AND snapshot IS NULL)`, id, account))
 		if err == nil {
-			_, err = tx.Exec("UPDATE room_middle_seats SET seat=1 WHERE room_id=? AND seat=2", id)
+			_, err = tx.Exec("UPDATE room_seats SET seat=1 WHERE room_id=? AND seat=2", id)
 		}
 	}
 	if err != nil {

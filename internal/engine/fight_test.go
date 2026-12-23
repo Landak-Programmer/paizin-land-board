@@ -107,21 +107,10 @@ func TestFightPreservesClaimableReputation(t *testing.T) {
 	}
 }
 
-func TestOldFreeLocationRemainsUnclaimable(t *testing.T) {
-	s := State{Locations: []Space{{Price: 51}}, Owners: []int{0}, FreeLocations: []bool{true}, Players: []Player{{}, {}, {}, {}}, Phase: "end"}
-	if s.View(0).ClaimableReputation[0] != 0 {
-		t.Fatal("legacy free location has claim value")
-	}
-	result, err := Execute(s, 0, 0, "end")
-	if err != nil || result.View(0).ClaimableReputation[0] != 0 {
-		t.Fatal(result, err)
-	}
-}
-
 func TestCompleteBlockSetDoublesFightLoss(t *testing.T) {
 	s := State{
 		Locations: []Space{{ID: "blok-a", Price: 301}, {ID: "blok-b", Price: 300}, {ID: "blok-c", Price: 1000}, {ID: "blok-d", Price: 300}},
-		Owners:    []int{1, 1, 1, 1}, Players: []Player{{Reputation: 200}, {Reputation: 0}}, Phase: "location",
+		Owners:    []int{1, 1, 1, 1}, ClaimValues: []int{0, 0, 0, 0}, Players: []Player{{Reputation: 200}, {Reputation: 0}}, Phase: "location",
 	}
 	if got := s.fightPreview(0, 0, 1).LossCost; got != 122 {
 		t.Fatal(got)
@@ -146,7 +135,7 @@ func TestCompleteBlockSetDoublesFightLoss(t *testing.T) {
 func TestFightOffers(t *testing.T) {
 	s := State{
 		Players: []Player{{Reputation: 45, Strength: 5, Intelligent: 15}, {Strength: 5, Intelligent: 15}, {}, {}},
-		Owners:  []int{1}, Locations: []Space{{Kind: "sports", Price: 150}}, Phase: "location",
+		Owners:  []int{1}, ClaimValues: []int{0}, Locations: []Space{{Kind: "sports", Price: 150}}, Phase: "location",
 		Inventory: []map[string]int{{"action-hak-istimewa": 1, "action-energy-drink": 1, "action-nota-bocor": 1}, {"action-geng-dorm": 1}, {}, {}},
 	}
 	v := s.View(0)

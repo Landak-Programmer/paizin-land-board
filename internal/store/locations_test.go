@@ -7,33 +7,19 @@ import (
 	"paizin.land/board/internal/store"
 )
 
-func TestLocationProvisionPreservesExisting(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "game.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	first := []store.Location{{ID: "gate", Name: "Gate", Kind: "neutral", Position: 0, Price: 5}}
-	if err := db.ProvisionLocations(first); err != nil {
-		t.Fatal(err)
-	}
-	first[0].Price = 20
-	if err := db.ProvisionLocations(first); err != nil {
-		t.Fatal(err)
-	}
-	got, err := db.Locations()
-	if err != nil || len(got) != 1 || got[0].Price != 5 {
-		t.Fatal(got, err)
-	}
-}
-
 func TestDefaultLocations(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "game.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.ProvisionDefaultLocations(); err != nil {
+	if err := db.ProvisionLocations(store.DefaultLocations()); err == nil {
+		t.Fatal("accepted locations without their kinds")
+	}
+	if err := db.ProvisionLocationKinds(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProvisionLocations(store.DefaultLocations()); err != nil {
 		t.Fatal(err)
 	}
 	locations, err := db.Locations()
@@ -54,7 +40,7 @@ func TestDefaultLocations(t *testing.T) {
 			t.Errorf("%s: kind = %q, want %q", location.ID, location.Kind, want)
 		}
 	}
-	if err := db.ProvisionDefaultLocations(); err == nil {
+	if err := db.ProvisionLocations(store.DefaultLocations()); err == nil {
 		t.Fatal("expected nonempty catalog to be preserved")
 	}
 }

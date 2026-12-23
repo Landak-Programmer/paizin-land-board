@@ -53,7 +53,7 @@ func TestYazMovementPreviewsMatchLanding(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		for _, position := range []int{0, 4} {
 			t.Run(fmt.Sprintf("reverse=%v/start=%d", reverse, position), func(t *testing.T) {
-				s := State{Players: []Player{{Name: "A", Position: position, Hearts: map[string]int{"yaz": 5}}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}, {ID: "d", Name: "D"}}, Owners: []int{0, 0, 0, 0, 0}, Phase: "adjust", ReverseMovement: reverse, Roll: MovementRoll{Throws: [][2]int{{1, 3}}, Final: [2]int{1, 3}, Distance: 4}, DrawCounts: map[string]int{}}
+				s := State{Players: []Player{{Name: "A", Position: position, Hearts: map[string]int{"yaz": 5}}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}, {ID: "d", Name: "D"}}, Owners: []int{0, 0, 0, 0, 0}, ClaimValues: []int{0, 0, 0, 0, 0}, Phase: "adjust", ReverseMovement: reverse, Roll: MovementRoll{Throws: [][2]int{{1, 3}}, Final: [2]int{1, 3}, Distance: 4}, DrawCounts: map[string]int{}}
 				for _, action := range s.View(0).Actions {
 					if action.ID != "keep-roll" && !strings.HasPrefix(action.ID, "adjust:") {
 						continue
@@ -80,7 +80,7 @@ func TestFixedMovementSkipsDiceLandingRewards(t *testing.T) {
 		{"kantin", "nasi-goreng", 0, 0}, {"koperasi", "pensil", 0, 0}, {"court-basketball", "bola", 0, 0}, {"bilik-guru", "buku-nota", 0, 0}, {"bilik-saka", "summon-kamal", 0, 0}, {"bilik-gym", "", 1, 0}, {"library", "", 0, 1},
 	} {
 		t.Run(tc.location, func(t *testing.T) {
-			base := State{Players: []Player{{Name: "A", Position: 2, Reputation: 100, Strength: 10, Intelligent: 10}, {Name: "B"}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: tc.location, Name: "Destination", Kind: "academic", Price: 100}, {ID: "start", Name: "Start"}}, Owners: []int{-1, 1, -1}, Inventory: []map[string]int{{"action-slow-and-steady": 1}}, Phase: "roll", DrawCounts: map[string]int{}, Catalog: map[string]Event{"event": {Category: "action", Title: "Event", Target: "self"}}}
+			base := State{Players: []Player{{Name: "A", Position: 2, Reputation: 100, Strength: 10, Intelligent: 10}, {Name: "B"}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: tc.location, Name: "Destination", Kind: "academic", Price: 100}, {ID: "start", Name: "Start"}}, Owners: []int{-1, 1, -1}, ClaimValues: []int{0, 0, 0}, Inventory: []map[string]int{{"action-slow-and-steady": 1}}, Phase: "roll", DrawCounts: map[string]int{}, Catalog: map[string]Event{"event": {Category: "action", Title: "Event", Target: "self"}}}
 			fixed, err := Execute(base, 0, 0, "basic:slow-and-steady:2")
 			if err != nil {
 				t.Fatal(err)
@@ -111,7 +111,7 @@ func TestFixedMovementSkipsDiceLandingRewards(t *testing.T) {
 }
 
 func TestDiceVariantsStillAwardLocationRewards(t *testing.T) {
-	base := State{Players: []Player{{Name: "A"}}, Locations: []Space{{ID: "kantin", Name: "Kantin"}}, Owners: []int{0}, Inventory: []map[string]int{{"action-langkah-terancang": 1, "action-kasut-sukan": 1}}, Phase: "roll", DrawCounts: map[string]int{}}
+	base := State{Players: []Player{{Name: "A"}}, Locations: []Space{{ID: "kantin", Name: "Kantin"}}, Owners: []int{0}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-langkah-terancang": 1, "action-kasut-sukan": 1}}, Phase: "roll", DrawCounts: map[string]int{}}
 	single, err := Execute(base, 0, 0, "basic:langkah-terancang")
 	if err != nil || len(single.Roll.Throws) != 1 || single.Inventory[0]["nasi-goreng"] != 1 {
 		t.Fatalf("single die: %v %+v", err, single)
@@ -161,7 +161,7 @@ func TestFixedMovementRetainsLocationAndRomanceActions(t *testing.T) {
 }
 
 func TestPetaSekolahYazPreviewAndGateReward(t *testing.T) {
-	s := State{Players: []Player{{Name: "A", Position: 1, Reputation: 100, Hearts: map[string]int{"yaz": 3}}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}, {ID: "d", Name: "D"}}, Owners: []int{0, 0, 0, 0, 0}, Inventory: []map[string]int{{"action-peta-sekolah": 1}}, Phase: "roll", DrawCounts: map[string]int{}, Seed: 1}
+	s := State{Players: []Player{{Name: "A", Position: 1, Reputation: 100, Hearts: map[string]int{"yaz": 3}}}, Locations: []Space{{ID: "gate", Name: "Gate"}, {ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}, {ID: "d", Name: "D"}}, Owners: []int{0, 0, 0, 0, 0}, ClaimValues: []int{0, 0, 0, 0, 0}, Inventory: []map[string]int{{"action-peta-sekolah": 1}}, Phase: "roll", DrawCounts: map[string]int{}, Seed: 1}
 	mapped, err := Execute(s, 0, 0, "basic:peta-sekolah")
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestSettledDebtDoesNotReopen(t *testing.T) {
 		{"reconcile:accept", -200, 2}, {"reconcile:appeal", -100, 1},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			s := State{Phase: "location", Players: []Player{{Name: "A"}, {Name: "B"}}, Locations: []Space{{ID: "bilik-paizin", Price: 2000}}, Owners: []int{1}, Inventory: []map[string]int{{"action-surat-rayuan": 2}, {}}}
+			s := State{Phase: "location", Players: []Player{{Name: "A"}, {Name: "B"}}, Locations: []Space{{ID: "bilik-paizin", Price: 2000}}, Owners: []int{1}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-surat-rayuan": 2}, {}}}
 			for _, cmd := range []string{"pay", tc.command, "end"} {
 				next, err := Execute(s, 0, s.Version, cmd)
 				if err != nil {
@@ -251,7 +251,7 @@ func TestSlowAndSteadyReversedPreview(t *testing.T) {
 }
 
 func TestSabotajTargetsOnlyPersonalProtection(t *testing.T) {
-	s := State{Phase: "roll", Players: []Player{{}, {}}, Locations: []Space{{Name: "Dewan"}}, Owners: []int{1}, ProtectedLocations: []int{-1}, Inventory: []map[string]int{{"action-sabotaj": 1}, {}}, GlobalEffects: []Effect{{Type: "takeover-protection"}}}
+	s := State{Phase: "roll", Players: []Player{{}, {}}, Locations: []Space{{Name: "Dewan"}}, Owners: []int{1}, ClaimValues: []int{0}, ProtectedLocations: []int{-1}, Inventory: []map[string]int{{"action-sabotaj": 1}, {}}, GlobalEffects: []Effect{{Type: "takeover-protection"}}}
 	const cmd = "basic:sabotaj:1:property-0"
 	if _, err := Execute(s, 0, 0, cmd); err != ErrInvalid {
 		t.Fatal("global protection was targetable")
@@ -264,7 +264,7 @@ func TestSabotajTargetsOnlyPersonalProtection(t *testing.T) {
 }
 
 func TestSparringUsesPermanentStatsOnly(t *testing.T) {
-	s := State{Phase: "roll", Players: []Player{{Strength: 15, Intelligent: 5, Reputation: 100, Hearts: map[string]int{"alyaa": 5}}, {Strength: 10, Intelligent: 10, Reputation: 100}}, Locations: []Space{{Kind: "sports"}}, Owners: []int{1}, Inventory: []map[string]int{{"action-ajak-sparring": 1}, {"action-geng-dorm": 1}}, GlobalEffects: []Effect{{Type: "attack-power", Amount: 5}}}
+	s := State{Phase: "roll", Players: []Player{{Strength: 15, Intelligent: 5, Reputation: 100, Hearts: map[string]int{"alyaa": 5}}, {Strength: 10, Intelligent: 10, Reputation: 100}}, Locations: []Space{{Kind: "sports"}}, Owners: []int{1}, ClaimValues: []int{0}, Inventory: []map[string]int{{"action-ajak-sparring": 1}, {"action-geng-dorm": 1}}, GlobalEffects: []Effect{{Type: "attack-power", Amount: 5}}}
 	next, err := Execute(s, 0, 0, "basic:ajak-sparring:1")
 	if err != nil || !strings.Contains(strings.Join(next.Log, " "), "needed 45 or less") || next.Inventory[1]["action-geng-dorm"] != 1 || next.Players[0].Reputation+next.Players[1].Reputation != 200 || (next.Players[0].Reputation != 50 && next.Players[0].Reputation != 150) {
 		t.Fatalf("sparring: %v %v %v", next.Log, next.Players, err)

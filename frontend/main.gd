@@ -1057,7 +1057,7 @@ func _show_games(games: Array) -> void:
 	if games.is_empty():
 		_entry_label("Create a room or join with a code to get started.", 16, games_list)
 		return
-	var sections := ["Your turn", "Waiting for others", "Waiting rooms", "Completed", "Abandoned", "Older version"]
+	var sections := ["Your turn", "Waiting for others", "Waiting rooms", "Completed", "Abandoned"]
 	for section in sections:
 		var heading := false
 		for game in games:
@@ -1073,9 +1073,6 @@ func _show_games(games: Array) -> void:
 				"abandoned":
 					group = "Abandoned"
 					detail = "Ended without a winner"
-				"incompatible":
-					group = "Older version"
-					detail = "Requires the previous server version"
 				_:
 					if not game.YourTurn and game.DecisionMakers:
 						detail += "  •  Waiting for " + _seat_names(game.Names, game.DecisionMakers)
@@ -1085,10 +1082,7 @@ func _show_games(games: Array) -> void:
 				_entry_label(section, 19, games_list)
 				heading = true
 			_entry_label(", ".join(game.Names), 16, games_list)
-			if group == "Older version":
-				_entry_label(game.Room + "  •  " + detail, 16, games_list)
-			else:
-				_entry_button(detail + "\n" + game.Room, _open_room.bind(game.Room), games_list)
+			_entry_button(detail + "\n" + game.Room, _open_room.bind(game.Room), games_list)
 
 
 func _open_room(id: String) -> void:
@@ -1355,10 +1349,6 @@ func _process(delta: float) -> void:
 		if data is Dictionary and data.get("Closed", false):
 			_lobby()
 			return
-		if data is Dictionary and data.has("Error"):
-			_lobby()
-			status.text = data.Error
-			return
 		if data is Dictionary:
 			_clear_outage()
 			if not busy:
@@ -1422,8 +1412,7 @@ func _results(game: Dictionary) -> void:
 	var outcome := "You won!" if local_win else "You lost"
 	if leaders.size() > 1 and local_win:
 		outcome = "Shared victory"
-	if int(game.get("GlobalTotal", 0)) > 0:
-		_label(brand, "Habis Sekolah · Global %d/%d" % [game.GlobalProgress, game.GlobalTotal], 20, MINT)
+	_label(brand, "Habis Sekolah · Global %d/%d" % [game.GlobalProgress, game.GlobalTotal], 20, MINT)
 	var heading := _label(brand, outcome, 34, CREAM)
 	result_heading = heading
 	heading.set_meta("winner", local_win)
@@ -1475,15 +1464,14 @@ func _results(game: Dictionary) -> void:
 			total.autowrap_mode = TextServer.AUTOWRAP_OFF
 			_label(row, "%d usable · %d claimable · %d non-usable" % [player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)], 17, Campus.NAVY)
 	_entry_button("Return to lobby", _lobby)
-	if int(game.get("GlobalTotal", 0)) > 0:
-		var tabs := HBoxContainer.new()
-		screen.add_child(tabs)
-		var calendar := _entry_button("Standings" if show_calendar else "Calendar", _toggle_calendar.bind(game), tabs, true)
-		var history := _entry_button("Standings" if show_global_history else "Global history", _toggle_global_history.bind(game), tabs, true)
-		for tab in [calendar, history]:
-			tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tab.add_theme_stylebox_override("normal", _style(Color("#dfede4")))
-			tab.add_theme_color_override("font_color", Campus.NAVY)
+	var tabs := HBoxContainer.new()
+	screen.add_child(tabs)
+	var calendar := _entry_button("Standings" if show_calendar else "Calendar", _toggle_calendar.bind(game), tabs, true)
+	var history := _entry_button("Standings" if show_global_history else "Global history", _toggle_global_history.bind(game), tabs, true)
+	for tab in [calendar, history]:
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_stylebox_override("normal", _style(Color("#dfede4")))
+		tab.add_theme_color_override("font_color", Campus.NAVY)
 
 
 func _result_details() -> VBoxContainer:
@@ -1574,9 +1562,7 @@ func _render(game: Dictionary) -> void:
 		_entry_label(" · ".join(game.Names), 19)
 		_entry_button("Return to lobby", _lobby)
 		return
-	var title := "Round %d / %d    •    %s’s turn" % [game.Round, game.Rounds, game.Players[int(game.Active)].Name]
-	if int(game.get("GlobalTotal", 0)) > 0:
-		title = "Round %d    •    %s’s turn" % [game.Round, game.Players[int(game.Active)].Name]
+	var title := "Round %d    •    %s’s turn" % [game.Round, game.Players[int(game.Active)].Name]
 	if game.Phase == "setup":
 		title = "Setup complete" if setup_category == "ready" else "Choose your ability, house and class"
 	var scored: bool = game.Phase == "finished"
@@ -1593,79 +1579,78 @@ func _render(game: Dictionary) -> void:
 		_results(game)
 	elif setup_category != "ready":
 		_label(screen, title, 21, GOLD)
-	if int(game.get("GlobalTotal", 0)) > 0:
-		if playing:
-			_category("Calendar")
-			_category("History")
-		if not playing and not scored:
-			_label(screen, "School calendar  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 17, MINT)
-		if not scored and game.get("PrivateGlobalResult", "") != "":
-			_label(screen, game.PrivateGlobalResult, 15, MINT)
-		if not scored and game.get("PendingGlobalSingleDie", false):
-			_label(screen, "Your next ordinary roll uses one die.", 15, MINT)
-		# Show the expiry for one draw, only when observed in this room.
-		if int(game.GlobalProgress) > last_global_announcement:
-			expired_rules = previous_rules.filter(func(rule): return rule.ExpiresAtGlobal == game.GlobalProgress)
-		previous_rules = game.get("ActiveGlobalEffects", [])
-		var global_events: Array = game.get("GlobalEvents", [])
-		if not global_events.is_empty():
-			var latest: Dictionary = global_events[-1]
-			if last_global_announcement == 0 and global_events.size() > 1:
-				last_global_announcement = int(global_events[-2].Number)
-			for global_event in global_events:
-				if int(global_event.Number) > last_global_announcement:
-					last_global_announcement = int(global_event.Number)
-					pending_global_announcements.append(global_event.merged({"Total": game.GlobalTotal, "Players": game.Players, "Heroines": game.get("Heroines", [])}))
-			_show_next_global_announcement()
-			if not scored:
-				_label(screen, "GLOBAL %d  •  %s" % [latest.Number, latest.Title], 18, GOLD)
-				_label(screen, str(latest.get("Description", "")), 15, MINT)
-				for detail in latest.get("Details", []):
-					if detail != latest.Title:
-						_label(screen, str(detail), 15)
-		if not playing and int(game.get("NextScheduledOrder", 0)) > 0:
-			_label(screen, "Next  •  %s  ·  event %d" % [game.NextScheduledGlobal, game.NextScheduledOrder], 15)
-		if not playing and not scored:
-			_button("Hide school calendar" if show_calendar else "Show school calendar", _toggle_calendar.bind(game))
-		if playing or show_calendar:
-			var calendar_page := _category("Calendar") if playing else (_result_details() if scored else screen)
-			var rail := ProgressBar.new()
-			rail.show_percentage = false
-			rail.max_value = game.GlobalTotal
-			rail.value = game.GlobalProgress
-			rail.custom_minimum_size.y = 8
-			rail.add_theme_stylebox_override("background", _style(DARK))
-			rail.add_theme_stylebox_override("fill", _style(MINT))
-			_label(calendar_page, "Global draws  ·  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 19)
-			calendar_page.add_child(rail)
-			for effect in previous_rules:
-				_calendar_rule(calendar_page, effect)
-			for effect in expired_rules:
-				_calendar_rule(calendar_page, effect, true)
-			for milestone in game.get("GlobalSchedule", []):
-				var upcoming := int(milestone.Number) == int(game.get("NextScheduledOrder", 0))
-				var status := "Next  " if upcoming else ("Done  " if milestone.Number <= game.GlobalProgress else "")
-				var node := _label(calendar_page, "%s%d  ·  %s" % [status, milestone.Number, milestone.Title], 17, DARK if upcoming else CREAM)
-				if upcoming:
-					node.add_theme_stylebox_override("normal", _style(MINT))
-				_label(calendar_page, str(milestone.Description), 16)
-		if not playing and not scored:
-			_button("Hide Global history" if show_global_history else "Show Global history", _toggle_global_history.bind(game))
-		if playing or show_global_history:
-			var history_page := _category("History") if playing else (_result_details() if scored else screen)
-			if global_events.is_empty():
-				_label(history_page, "No Global events yet.", 17, MINT)
-			for i in range(global_events.size() - 1, -1, -1):
-				var event: Dictionary = global_events[i]
-				var headline := _label(history_page, "%d  ·  %s" % [event.Number, event.Title], 18, DARK)
-				headline.add_theme_stylebox_override("normal", _style(CREAM))
-				_label(history_page, str(event.get("Description", "")), 16)
-				_global_reactions(history_page, event, game.Players, game.get("Heroines", []))
-				if event.get("PrivateDetail", "") != "":
-					_label(history_page, "Private · " + str(event.PrivateDetail).strip_edges(), 17, MINT)
-				for detail in event.get("Details", []):
-					if detail != event.Title:
-						_label(history_page, str(detail), 16)
+	if playing:
+		_category("Calendar")
+		_category("History")
+	if not playing and not scored:
+		_label(screen, "School calendar  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 17, MINT)
+	if not scored and game.get("PrivateGlobalResult", "") != "":
+		_label(screen, game.PrivateGlobalResult, 15, MINT)
+	if not scored and game.get("PendingGlobalSingleDie", false):
+		_label(screen, "Your next ordinary roll uses one die.", 15, MINT)
+	# Show the expiry for one draw, only when observed in this room.
+	if int(game.GlobalProgress) > last_global_announcement:
+		expired_rules = previous_rules.filter(func(rule): return rule.ExpiresAtGlobal == game.GlobalProgress)
+	previous_rules = game.get("ActiveGlobalEffects", [])
+	var global_events: Array = game.get("GlobalEvents", [])
+	if not global_events.is_empty():
+		var latest: Dictionary = global_events[-1]
+		if last_global_announcement == 0 and global_events.size() > 1:
+			last_global_announcement = int(global_events[-2].Number)
+		for global_event in global_events:
+			if int(global_event.Number) > last_global_announcement:
+				last_global_announcement = int(global_event.Number)
+				pending_global_announcements.append(global_event.merged({"Total": game.GlobalTotal, "Players": game.Players, "Heroines": game.get("Heroines", [])}))
+		_show_next_global_announcement()
+		if not scored:
+			_label(screen, "GLOBAL %d  •  %s" % [latest.Number, latest.Title], 18, GOLD)
+			_label(screen, str(latest.get("Description", "")), 15, MINT)
+			for detail in latest.get("Details", []):
+				if detail != latest.Title:
+					_label(screen, str(detail), 15)
+	if not playing and int(game.get("NextScheduledOrder", 0)) > 0:
+		_label(screen, "Next  •  %s  ·  event %d" % [game.NextScheduledGlobal, game.NextScheduledOrder], 15)
+	if not playing and not scored:
+		_button("Hide school calendar" if show_calendar else "Show school calendar", _toggle_calendar.bind(game))
+	if playing or show_calendar:
+		var calendar_page := _category("Calendar") if playing else (_result_details() if scored else screen)
+		var rail := ProgressBar.new()
+		rail.show_percentage = false
+		rail.max_value = game.GlobalTotal
+		rail.value = game.GlobalProgress
+		rail.custom_minimum_size.y = 8
+		rail.add_theme_stylebox_override("background", _style(DARK))
+		rail.add_theme_stylebox_override("fill", _style(MINT))
+		_label(calendar_page, "Global draws  ·  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 19)
+		calendar_page.add_child(rail)
+		for effect in previous_rules:
+			_calendar_rule(calendar_page, effect)
+		for effect in expired_rules:
+			_calendar_rule(calendar_page, effect, true)
+		for milestone in game.get("GlobalSchedule", []):
+			var upcoming := int(milestone.Number) == int(game.get("NextScheduledOrder", 0))
+			var status := "Next  " if upcoming else ("Done  " if milestone.Number <= game.GlobalProgress else "")
+			var node := _label(calendar_page, "%s%d  ·  %s" % [status, milestone.Number, milestone.Title], 17, DARK if upcoming else CREAM)
+			if upcoming:
+				node.add_theme_stylebox_override("normal", _style(MINT))
+			_label(calendar_page, str(milestone.Description), 16)
+	if not playing and not scored:
+		_button("Hide Global history" if show_global_history else "Show Global history", _toggle_global_history.bind(game))
+	if playing or show_global_history:
+		var history_page := _category("History") if playing else (_result_details() if scored else screen)
+		if global_events.is_empty():
+			_label(history_page, "No Global events yet.", 17, MINT)
+		for i in range(global_events.size() - 1, -1, -1):
+			var event: Dictionary = global_events[i]
+			var headline := _label(history_page, "%d  ·  %s" % [event.Number, event.Title], 18, DARK)
+			headline.add_theme_stylebox_override("normal", _style(CREAM))
+			_label(history_page, str(event.get("Description", "")), 16)
+			_global_reactions(history_page, event, game.Players, game.get("Heroines", []))
+			if event.get("PrivateDetail", "") != "":
+				_label(history_page, "Private · " + str(event.PrivateDetail).strip_edges(), 17, MINT)
+			for detail in event.get("Details", []):
+				if detail != event.Title:
+					_label(history_page, str(detail), 16)
 	if scored:
 		return
 	if not playing and setup_category == "":
@@ -2156,7 +2141,7 @@ func _inventory_page(game: Dictionary) -> void:
 		var items := inventory.keys()
 		items.sort()
 		# Group items, public passives and private usable cards.
-		for mode in ["", "passive", "usable", "instant"]:
+		for mode in ["", "passive", "usable"]:
 			for item in items:
 				if modes.get(item, "") == mode:
 					_inventory_slot(list, rows, game, item, mode)
@@ -3150,10 +3135,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var active: Dictionary = game.Players[int(game.Active)]
 	var turn := _ink(Rect2(163, 72, 214, 27), "%s’s turn" % active.Name, 21)
 	var round_text := "Round %d" % game.Round
-	if int(game.get("GlobalTotal", 0)) > 0:
-		round_text += "  ·  Global %d/%d" % [game.GlobalProgress, game.GlobalTotal]
-	else:
-		round_text += " / %d" % game.Rounds
+	round_text += "  ·  Global %d/%d" % [game.GlobalProgress, game.GlobalTotal]
 	var progress := _ink(Rect2(163, 99, 214, 22), round_text, 15)
 	var next: Label
 	if int(game.get("NextScheduledOrder", 0)) > 0:

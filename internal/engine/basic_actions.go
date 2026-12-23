@@ -12,10 +12,10 @@ func (s State) eligibleBasicDraws() []string {
 	var ids []string
 	p := s.Players[s.Active]
 	for id, card := range s.Catalog {
-		if card.Category != "action" || card.RomanticCard != "" || !strings.HasPrefix(id, "action-") || id == "action-peluang-kedua" || id == "action-buang-sial" || id == "action-nasib-berganda" {
+		if card.Category != "action" || !strings.HasPrefix(id, "action-") || id == "action-peluang-kedua" || id == "action-buang-sial" || id == "action-nasib-berganda" {
 			continue
 		}
-		if !s.cardEligible(s.Active, card) || !p.eligible(card.Requires) || (len(card.Choices) > 0 && !slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) })) {
+		if !p.canDraw(card) {
 			continue
 		}
 		ids = append(ids, id)
@@ -24,7 +24,7 @@ func (s State) eligibleBasicDraws() []string {
 	return ids
 }
 
-func (s *State) weightedBasic(ids []string) string {
+func (s *State) weightedCard(ids []string) string {
 	total := 0
 	for _, id := range ids {
 		total += max(1, s.Catalog[id].DrawWeight)
@@ -51,7 +51,7 @@ func (s *State) advanceBonus() error {
 			return err
 		}
 		s.UsedActionCard = false
-	} else if err := s.resolveDrawn(s.weightedBasic(ids), true); err != nil {
+	} else if err := s.resolveDrawn(s.weightedCard(ids), true); err != nil {
 		return err
 	}
 	if s.Phase == "end" {
@@ -437,7 +437,6 @@ func (s *State) useBasicAction(actor int, name string) error {
 		}
 		p.Reputation -= cost
 		s.Owners[pos] = actor
-		s.FreeLocations[pos] = cost == 0
 		s.ClaimValues[pos] = cost
 		s.Log = append(s.Log, fmt.Sprintf("%s conquered %s for %d reputation using %s", p.Name, s.Locations[pos].Name, cost, s.Catalog[id].Title))
 	case "surat-kebenaran":
@@ -483,7 +482,6 @@ func (s *State) settleFight(pending PendingFight, roll, lossCost int) *FightResu
 			return result
 		}
 		s.Owners[pos] = actor
-		s.FreeLocations[pos] = false
 		result.AttackerWon = true
 		result.Payment = preview.WinCost
 		s.Players[actor].Reputation -= result.Payment

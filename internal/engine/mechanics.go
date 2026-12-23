@@ -21,6 +21,10 @@ func (p Player) eligible(q Requirement) bool {
 	return q.Reputation <= 0 || p.Reputation >= q.Reputation
 }
 
+func (p Player) canDraw(card Event) bool {
+	return p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) }))
+}
+
 func (s *State) apply(i int, effects []Effect) error {
 	p := &s.Players[i]
 	log := func(format string, args ...any) { s.Log = append(s.Log, p.Name+" "+fmt.Sprintf(format, args...)) }
@@ -75,7 +79,7 @@ func (s *State) apply(i int, effects []Effect) error {
 				return fmt.Errorf("no %s action cards", e.Item)
 			}
 			for n := 0; n < e.Amount; n++ {
-				id := s.weightedBasic(candidates)
+				id := s.weightedCard(candidates)
 				if err := s.apply(i, []Effect{{Type: "inventory", Item: id, Amount: 1}}); err != nil {
 					return err
 				}
@@ -145,8 +149,7 @@ func (s *State) apply(i int, effects []Effect) error {
 			p.NonUsableReputation += total
 			log("gained %d non-usable reputation from farewell", total)
 		case "global-romantic-card":
-			card := Event{RomanticCard: e.Item, Title: e.Item}
-			if s.cardEligible(i, card) {
+			if s.canReceiveRomance(i, e.Item) {
 				if err := s.apply(i, []Effect{{Type: "inventory", Item: e.Item, Amount: 1}}); err != nil {
 					return err
 				}

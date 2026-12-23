@@ -15,7 +15,7 @@ func TestReconciliationChoicesAndDebt(t *testing.T) {
 	r.Board[2].Price = 100
 	s := start(t, r)
 	s.Owners[0], s.Owners[1], s.Owners[2] = 0, 0, 1
-	s.ClaimValues = []int{20, 8, 100}
+	s.ClaimValues[0], s.ClaimValues[1], s.ClaimValues[2] = 20, 8, 100
 	s.Players[0].Position = 2
 	s.Players[0].NonUsableReputation = 100
 	s.Phase = "location"
@@ -49,10 +49,9 @@ func TestReconciliationChoicesAndDebt(t *testing.T) {
 
 func TestLossesReconcileOtherPlayersAndScoreNegative(t *testing.T) {
 	r := gameRules()
-	card := reward("global", "Loss")
-	card.Effects = []engine.Effect{{Type: "reputation", Amount: -100}}
-	r.Cards = map[string]engine.Event{"loss": card}
 	s := start(t, r)
+	s.Catalog = map[string]engine.Event{"loss": {Category: "global", GlobalType: "scheduled", GlobalOrder: 1, Target: "all", Title: "Loss", Effects: []engine.Effect{{Type: "reputation", Amount: -100}}}}
+	s.ClaimValues[0] = 5
 	s.Owners[0] = 1
 	s.Players[1].NonUsableReputation = 10
 	s = act(t, s, "roll")
@@ -67,8 +66,7 @@ func TestLossesReconcileOtherPlayersAndScoreNegative(t *testing.T) {
 	if s.Phase != "location" || s.Players[0].Reputation != -75 || s.Players[1].Reputation != -90 || s.Players[1].NonUsableReputation != 10 || s.Owners[0] != -1 {
 		t.Fatal(s)
 	}
-	s.Phase, s.Round, s.Rounds, s.Active = "end", 1, 1, 3
-	s = act(t, s, "end")
+	s = finish(t, s)
 	if s.Phase != "finished" || !reflect.DeepEqual(s.Winners, []int{0}) {
 		t.Fatal(s)
 	}
@@ -81,6 +79,7 @@ func TestSurrenderUntilClaimableIsExhausted(t *testing.T) {
 	r.Board[2].Price = 500
 	s := start(t, r)
 	s.Owners[0], s.Owners[1], s.Owners[2] = 0, 0, 1
+	s.ClaimValues[0], s.ClaimValues[1], s.ClaimValues[2] = 8, 20, 500
 	s.Players[0].Position = 2
 	s.Phase = "location"
 	s = act(t, s, "pay")

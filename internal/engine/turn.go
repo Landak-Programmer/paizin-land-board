@@ -6,7 +6,6 @@ import (
 )
 
 const PlayerCount = 4
-const GameplayVersion = 6
 
 type MovementRoll struct {
 	Candidates      [][2]int

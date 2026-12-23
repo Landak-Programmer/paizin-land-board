@@ -24,7 +24,7 @@ func TestShippedGlobalCatalog(t *testing.T) {
 		if err := json.Unmarshal([]byte(row.Definition), &card); err != nil {
 			t.Fatal(err)
 		}
-		if !supportedCard(card, row.Definition) {
+		if !supportedCard(card) {
 			t.Fatalf("unsupported card %s", row.ID)
 		}
 		if card.Category == "global" && card.Description == "" {
@@ -32,7 +32,7 @@ func TestShippedGlobalCatalog(t *testing.T) {
 		}
 		cards[row.ID] = card
 	}
-	rules := engine.Rules{Rounds: 25, RequireGlobalCalendar: true, Cards: cards}
+	rules := engine.Rules{RequireGlobalCalendar: true, Cards: cards}
 	for _, loc := range store.DefaultLocations() {
 		rules.Board = append(rules.Board, engine.Space{ID: loc.ID, Name: loc.Name, Kind: loc.Kind, Price: loc.Price})
 	}
@@ -66,10 +66,13 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = db.ProvisionDefaultLocations(); err != nil {
+	if err := db.ProvisionLocationKinds(); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.ProvisionPlayerChoices(append(store.DefaultPlayerChoices(), store.PlayerChoice{Category: "ability", ID: "test", Name: "Test"})); err != nil {
+	if err = db.ProvisionLocations(store.DefaultLocations()); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ProvisionPlayerChoices(store.DefaultPlayerChoices()); err != nil {
 		t.Fatal(err)
 	}
 	for _, rows := range [][]store.Card{store.DefaultActionCards(), store.DefaultGlobalCards(), store.DefaultHeroineCards()} {
@@ -77,7 +80,7 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv := service{db: db, rules: engine.Rules{Rounds: 25, StartingReputation: 5, RequireGlobalCalendar: true}}
+	srv := service{db: db, rules: engine.Rules{StartingReputation: 5, RequireGlobalCalendar: true}}
 	var room string
 	var user store.User
 	for i, name := range []string{"Ada", "Bea", "Cam", "Dee"} {

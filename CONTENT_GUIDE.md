@@ -4,7 +4,7 @@ New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs
 
 ## Locations
 
-Populate `locations` with the intended board before starting rooms. Provide an `id`, `name`, `kind`, nonnegative reputation `price`, and unique `position` for each row. Positions start at zero and must be contiguous. Position zero is the starting location. The shipped board can be installed into an empty catalog with `paizin provision-locations`; it will not overwrite existing locations. The types are `academic`, `sports`, `neutral`, and `special`; academic and sports types modify fight power as described in GAME_RULES.md. The special location rules use the shipped stable IDs.
+Run `paizin provision-location-kinds` to register the four location types. Populate `locations` with the intended board before starting rooms. Provide an `id`, `name`, `kind`, nonnegative reputation `price`, and unique `position` for each row. Positions start at zero and must be contiguous. Position zero is the starting location. The shipped board can be installed into an empty catalog with `paizin provision-locations`; it will not overwrite existing locations. The types are `academic`, `sports`, `neutral`, and `special`; academic and sports types modify fight power as described in GAME_RULES.md. The special location rules use the shipped stable IDs.
 
 ## Cards
 
@@ -12,7 +12,7 @@ Run `paizin provision-card-types` before adding rows to `action_cards`. Run `pai
 
 The Global calendar requires scheduled events at 1, 4, 7, 10, 13, 16, 21, 24 and 25. Set `GlobalType` to `scheduled` and `GlobalOrder` to the event number. The final event uses ID `global-habis-sekolah`. Random cards use `GlobalType` `random` and one of the intervals 2–3, 5–6, 8–9, 11–12, 14–15, 17–20 or 22–23 through `MinGlobalOrder` and `MaxGlobalOrder`. Each interval needs at least as many cards as draw slots. `DrawWeight` controls relative selection. New rooms validate the complete calendar and referenced content before starting. Global card effects and target types must be supported by the engine.
 
-Basic cards without `ActionMode` resolve immediately. Shipped `passive` and `usable` cards are stored by their stable catalog IDs. The server skips unsupported Basic cards and rejects unsupported calendar Global cards. Supported effects change reputation, Strength, Intelligence, move a player, or change inventory. The `reputation-percent` effect supports a signed 20 percent change with a positive `Cap`. An inventory effect uses `{"Type":"inventory","Item":"item-id","Amount":1}`. Positive amounts add items and negative amounts remove up to the quantity held. Card and choice requirements can specify a minimum reputation. Production rooms require a valid Global calendar.
+Basic cards without `ActionMode` resolve immediately. Shipped `passive` and `usable` cards are stored by their stable catalog IDs. Unknown JSON fields, unsupported cards and unsupported abilities prevent room creation. Supported effects change reputation, Strength, Intelligence, move a player, or change inventory. The `reputation-percent` effect supports a signed 20 percent change with a positive `Cap`. An inventory effect uses `{"Type":"inventory","Item":"item-id","Amount":1}`. Positive amounts add items and negative amounts remove up to the quantity held. Card and choice requirements can specify a minimum reputation. Production rooms require a valid Global calendar.
 
 See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative rules in the engine.
 

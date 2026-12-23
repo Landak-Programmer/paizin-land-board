@@ -8,9 +8,7 @@ import (
 func TestHeroineProgressionAndCompetition(t *testing.T) {
 	h := &HeroineConfig{Name: "A", Strength: 11, Intelligence: 10, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
 	card := Event{Title: "Meet A", Category: "heroine", Heroine: "a", Target: "self", HeroineConfig: h}
-	date := Event{Title: "Date Invitation", Category: "heroine", HeroineMode: "romantic", Target: "self", RomanticCard: DateInvitation}
-	confession := Event{Title: "Confession", Category: "heroine", HeroineMode: "romantic", Target: "self", RomanticCard: Confession}
-	s, err := New(Rules{Rounds: 4, Board: []Space{{Kind: "school"}}, Cards: testHeroineDeck(card)}, []string{"A", "B", "C", "D"}, 1)
+	s, err := New(Rules{Board: []Space{{Kind: "school"}}, Cards: testHeroineDeck(card)}, []string{"A", "B", "C", "D"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,16 +33,16 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 		s.Players[1].Strength = 11
 		s.encounter(1, card)
 	}
-	if !s.cardEligible(0, date) || !s.cardEligible(1, date) {
+	if !s.canReceiveRomance(0, DateInvitation) || !s.canReceiveRomance(1, DateInvitation) {
 		t.Fatal("friends should be eligible for date")
 	}
-	if err := s.addRomanticCard(0, date); err != nil {
+	if err := s.addRomanticCard(0, DateInvitation); err != nil {
 		t.Fatal(err)
 	}
-	if s.cardEligible(0, date) || s.partner("a") != -1 {
+	if s.canReceiveRomance(0, DateInvitation) || s.partner("a") != -1 {
 		t.Fatal("drawing a card must not claim a heroine or permit duplicates")
 	}
-	if err := s.addRomanticCard(1, date); err != nil {
+	if err := s.addRomanticCard(1, DateInvitation); err != nil {
 		t.Fatal(err)
 	}
 	s.Phase = "end"
@@ -55,7 +53,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	if s.Players[0].Hearts["a"] != 3 || s.Inventory[0][DateInvitation] != 1 {
 		t.Fatal("original state changed")
 	}
-	if next.partner("a") != 0 || next.hasItem(0, DateInvitation) || !next.cardEligible(0, confession) || next.Players[0].NonUsableReputation != 400 {
+	if next.partner("a") != 0 || next.hasItem(0, DateInvitation) || !next.canReceiveRomance(0, Confession) || next.Players[0].NonUsableReputation != 400 {
 		t.Fatal("date transition incorrect")
 	}
 	if result := next.View(1).EncounterResult; result == nil || result.Mode != "romantic" || result.Heroine != "a" || result.Amount != 100 {
@@ -66,7 +64,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 		t.Fatal("competing claim consumed card")
 	}
 	next.Active = 0
-	if err := next.addRomanticCard(0, confession); err != nil {
+	if err := next.addRomanticCard(0, Confession); err != nil {
 		t.Fatal(err)
 	}
 	next.Locations[0].Kind = "other"
@@ -75,7 +73,7 @@ func TestHeroineProgressionAndCompetition(t *testing.T) {
 	}
 	next.Locations[0].Kind = "school"
 	final, err := Execute(next, 0, next.Version, "romance:confession:a")
-	if err != nil || final.Players[0].Hearts["a"] != 5 || final.cardEligible(0, confession) || final.Players[0].NonUsableReputation != 1000 {
+	if err != nil || final.Players[0].Hearts["a"] != 5 || final.canReceiveRomance(0, Confession) || final.Players[0].NonUsableReputation != 1000 {
 		t.Fatal("confession failed", err)
 	}
 	if result := final.View(1).EncounterResult; result == nil || result.Amount != 600 || result.Player != 0 {
@@ -135,7 +133,7 @@ func testHeroineDeck(meet Event) map[string]Event {
 
 func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 	cards := testHeroineDeck(Event{Heroine: "a", HeroineConfig: &HeroineConfig{Name: "A", Heart3Locations: []string{"school"}}})
-	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: cards}, []string{"one", "two", "three", "four"}, 1)
+	s, err := New(Rules{Board: []Space{{Kind: "school"}}, Cards: cards}, []string{"one", "two", "three", "four"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +155,7 @@ func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 func TestAdditionalRomanceRequirements(t *testing.T) {
 	h := &HeroineConfig{Name: "Yaz", Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 3, Heart5Intelligence: 20, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
 	card := Event{Title: "Meet Yaz", Category: "heroine", Heroine: "yaz", Target: "self", HeroineConfig: h}
-	s, err := New(Rules{Rounds: 1, Board: []Space{{Kind: "school"}}, Cards: testHeroineDeck(card)}, []string{"one", "two", "three", "four"}, 1)
+	s, err := New(Rules{Board: []Space{{Kind: "school"}}, Cards: testHeroineDeck(card)}, []string{"one", "two", "three", "four"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +246,7 @@ func TestHeroineLocationMatchesKindOrID(t *testing.T) {
 
 func TestMeetConsolationSurvivesReconnect(t *testing.T) {
 	cards := testHeroineDeck(Event{Heroine: "a", HeroineConfig: &HeroineConfig{Name: "A", Strength: 12, Heart3Locations: []string{"sports"}}})
-	s, err := New(Rules{Rounds: 2, Board: []Space{{Kind: "sports"}}, Cards: cards}, []string{"A", "B", "C", "D"}, 1)
+	s, err := New(Rules{Board: []Space{{Kind: "sports"}}, Cards: cards}, []string{"A", "B", "C", "D"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +308,7 @@ func TestEncounterDistributionAndCatalog(t *testing.T) {
 			t.Errorf("Heart %d weights %v", tc.heart, got)
 		}
 	}
-	for _, bad := range []string{"missing", "duplicate", "extra item", "old romance", "misplaced config"} {
+	for _, bad := range []string{"missing", "duplicate", "extra item", "wrong romantic category", "misplaced config"} {
 		cards := testHeroineDeck(Event{Heroine: "a", HeroineConfig: &HeroineConfig{Name: "A"}})
 		switch bad {
 		case "missing":
@@ -319,7 +317,7 @@ func TestEncounterDistributionAndCatalog(t *testing.T) {
 			cards["other"] = cards["special"]
 		case "extra item":
 			cards["item"].Effects[0].Amount = 2
-		case "old romance":
+		case "wrong romantic category":
 			c := cards[Confession]
 			c.Category = "action"
 			cards[Confession] = c
@@ -348,5 +346,31 @@ func TestSelectedHeroineGatesSharedInvitation(t *testing.T) {
 	s.Inventory[0][DateInvitation] = 1
 	if s.romanceEligibleFor(0, "b", DateInvitation) {
 		t.Fatal("duplicate invitation")
+	}
+}
+
+func TestHeroineDrawWeights(t *testing.T) {
+	cards := map[string]Event{}
+	for i, id := range []string{"light", "heavy"} {
+		for role, card := range testHeroineDeck(Event{Heroine: id, HeroineConfig: &HeroineConfig{Name: id}}) {
+			if card.HeroineMode == "romantic" {
+				cards[role] = card
+				continue
+			}
+			if role == "meet" {
+				card.DrawWeight = 1 + 2*i
+			}
+			cards[id+role] = card
+		}
+	}
+	s := State{Catalog: cards, Players: []Player{{}}, Locations: []Space{{}}, Seed: 1}
+	heavy := 0
+	for range 1000 {
+		if cards[s.drawHeroine([]string{"lightmeet", "heavymeet"})].Heroine == "heavy" {
+			heavy++
+		}
+	}
+	if heavy < 650 || heavy > 850 {
+		t.Fatal(heavy)
 	}
 }

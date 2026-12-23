@@ -117,24 +117,3 @@ func TestOneAndOnlyKeepsPerksAfterHeroineIsTaken(t *testing.T) {
 		t.Fatalf("unexpected reason %q", reason)
 	}
 }
-
-func TestTeachersPetAppliesToGlobalChoice(t *testing.T) {
-	s := State{
-		Players:         []Player{{Ability: "teachers-pet"}},
-		Phase:           "choose",
-		LandingPosition: -1,
-		BonusDraw:       true,
-		Pending:         &Decision{Card: "global-choice", Targets: []int{0}},
-		Catalog: map[string]Event{"global-choice": {
-			Category: "global", GlobalType: "scheduled",
-			Choices: []Choice{{ID: "reward", Label: "Reward", Effects: []Effect{{Type: "reputation", Amount: 100}}}},
-		}},
-	}
-	next, err := Execute(s, 0, s.Version, "choose:reward")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := next.Players[0].Reputation; got != 150 {
-		t.Fatalf("got %d reputation, want 150", got)
-	}
-}

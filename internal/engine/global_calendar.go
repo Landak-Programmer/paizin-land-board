@@ -58,19 +58,14 @@ func (s *State) globalGroupTargets(target string) []int {
 
 // validateGlobalCalendar ensures that every random slot can be filled even
 // when all earlier slots in the same interval have drawn distinct cards.
-func validateGlobalCalendar(cards map[string]Event) error {
+func validateGlobalCalendar(cards map[string]Event, required bool) error {
 	orders := map[int]bool{}
 	intervals := [][2]int{{2, 3}, {5, 6}, {8, 9}, {11, 12}, {14, 15}, {17, 20}, {22, 23}}
 	counts := map[[2]int]int{}
 	weights := map[[2]int]uint64{}
 	configured := false
-	legacy := false
 	for id, card := range cards {
 		if card.Category != "global" {
-			continue
-		}
-		if card.GlobalType == "" {
-			legacy = true
 			continue
 		}
 		configured = true
@@ -138,11 +133,8 @@ func validateGlobalCalendar(cards map[string]Event) error {
 			return fmt.Errorf("invalid global type on %s", id)
 		}
 	}
-	if !configured {
+	if !configured && !required {
 		return nil
-	}
-	if legacy {
-		return fmt.Errorf("legacy and calendar global cards cannot be mixed")
 	}
 	for _, n := range []int{1, 4, 7, 10, 13, 16, 21, 24, 25} {
 		if !orders[n] {

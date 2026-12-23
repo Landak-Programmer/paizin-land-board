@@ -1,4 +1,4 @@
-package engine_test
+package engine
 
 import (
 	"fmt"
@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"paizin.land/board/internal/engine"
 	"paizin.land/board/internal/store"
 )
 
@@ -19,9 +18,9 @@ func TestFourPlayerBalance(t *testing.T) {
 	const games = 50000
 	names := []string{"A", "B", "C", "D"}
 	heroines := []string{"yaz", "alyaa", "roze", "honey"}
-	rules := engine.Rules{Rounds: 25, StartingReputation: 5}
+	rules := Rules{StartingReputation: 5}
 	for _, space := range store.DefaultLocations() {
-		rules.Board = append(rules.Board, engine.Space{ID: space.ID, Name: space.Name, Kind: space.Kind, Price: space.Price})
+		rules.Board = append(rules.Board, Space{ID: space.ID, Name: space.Name, Kind: space.Kind, Price: space.Price})
 	}
 	for _, scenario := range []struct {
 		name        string
@@ -31,12 +30,12 @@ func TestFourPlayerBalance(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			var wins, seats, scores, distance, turns, jails, gates, captures, ownership, passive [4]float64
 			for game := range games {
-				s, err := engine.New(rules, names, uint32(game)*0x9e3779b9)
+				s, err := New(rules, names, uint32(game)*0x9e3779b9)
 				if err != nil {
 					t.Fatal(err)
 				}
 				completed := 0
-				for s.Phase != "finished" {
+				for completed < 100 {
 					actor := s.Active
 					if s.Reconciliation != nil {
 						actor = s.Reconciliation.Player
@@ -53,7 +52,7 @@ func TestFourPlayerBalance(t *testing.T) {
 					}
 					command := balanceAction(s, actor)
 					before := s
-					s, err = engine.Execute(s, actor, s.Version, command)
+					s, err = Execute(s, actor, s.Version, command)
 					if err != nil {
 						t.Fatalf("seed %d, phase %s, action %s: %v", game, before.Phase, command, err)
 					}
@@ -72,9 +71,7 @@ func TestFourPlayerBalance(t *testing.T) {
 						passive[build] += float64(s.Players[actor].Reputation - before.Players[actor].Reputation)
 					}
 				}
-				if completed != 100 {
-					t.Fatal(completed)
-				}
+				s.finishGame()
 				for _, winner := range s.Winners {
 					fraction := 1 / float64(len(s.Winners))
 					wins[(winner+game)%4] += fraction
@@ -97,11 +94,11 @@ func TestFourPlayerBalance(t *testing.T) {
 	}
 }
 
-func startPosition(s engine.State) int {
+func startPosition(s State) int {
 	return (s.Players[s.Active].Position - s.Roll.Distance%len(s.Locations) + len(s.Locations)) % len(s.Locations)
 }
 
-func balanceAction(s engine.State, actor int) string {
+func balanceAction(s State, actor int) string {
 	switch s.Phase {
 	case "roll":
 		return "roll"
@@ -111,7 +108,7 @@ func balanceAction(s engine.State, actor int) string {
 	view := s.View(actor)
 	switch s.Phase {
 	case "location":
-		if slices.ContainsFunc(view.Actions, func(a engine.Action) bool { return a.ID == "conquer" }) {
+		if slices.ContainsFunc(view.Actions, func(a Action) bool { return a.ID == "conquer" }) {
 			return "conquer"
 		}
 		if view.FightPreview != nil {
