@@ -25,6 +25,14 @@ func (p Player) canDraw(card Event) bool {
 	return p.eligible(card.Requires) && (len(card.Choices) == 0 || slices.ContainsFunc(card.Choices, func(c Choice) bool { return p.eligible(c.Requires) }))
 }
 
+func reputationChange(reputation int, effect Effect) int {
+	amount := min(max(0, reputation)/5, effect.Cap)
+	if effect.Amount < 0 {
+		return -amount
+	}
+	return amount
+}
+
 func (s *State) apply(i int, effects []Effect) error {
 	p := &s.Players[i]
 	log := func(format string, args ...any) { s.Log = append(s.Log, p.Name+" "+fmt.Sprintf(format, args...)) }
@@ -37,10 +45,7 @@ func (s *State) apply(i int, effects []Effect) error {
 			if e.Amount != 20 && e.Amount != -20 || e.Cap <= 0 {
 				return errors.New("invalid reputation percentage")
 			}
-			amount := min(max(0, p.Reputation)/5, e.Cap)
-			if e.Amount < 0 {
-				amount = -amount
-			}
+			amount := reputationChange(p.Reputation, e)
 			p.Reputation += amount
 			log("%+d reputation", amount)
 		case "strength":
@@ -251,15 +256,7 @@ func (s *State) apply(i int, effects []Effect) error {
 				if location.ID != "gate" || e.Amount == 0 {
 					continue
 				}
-				distance, steps := (position-p.Position+n)%n, e.Amount
-				if steps < 0 {
-					distance, steps = (p.Position-position+n)%n, -steps
-				}
-				if distance == 0 {
-					distance = n
-				}
-				if steps >= distance {
-					award := (1 + (steps-distance)/n) * 200
+				if award := gateReward(p.Position, position, e.Amount, n); award > 0 {
 					p.Reputation += award
 					log("gained %d reputation at Gate", award)
 				}
@@ -271,6 +268,20 @@ func (s *State) apply(i int, effects []Effect) error {
 		}
 	}
 	return nil
+}
+
+func gateReward(start, gate, steps, size int) int {
+	distance := (gate - start + size) % size
+	if steps < 0 {
+		distance, steps = (start-gate+size)%size, -steps
+	}
+	if distance == 0 {
+		distance = size
+	}
+	if steps < distance {
+		return 0
+	}
+	return (1 + (steps-distance)/size) * 200
 }
 
 func movementDestination(position, distance, boardSize int) int {

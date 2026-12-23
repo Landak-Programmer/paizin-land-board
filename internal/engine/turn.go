@@ -196,14 +196,7 @@ func (s State) crossesGate(actor int) bool {
 		if loc.ID != "gate" {
 			continue
 		}
-		distance := (i - s.Players[actor].Position + n) % n
-		if s.directedDistance(s.Roll.Distance) < 0 {
-			distance = (s.Players[actor].Position - i + n) % n
-		}
-		if distance == 0 {
-			distance = n
-		}
-		return s.Roll.Distance >= distance
+		return gateReward(s.Players[actor].Position, i, s.directedDistance(s.Roll.Distance), n) > 0
 	}
 	return false
 }

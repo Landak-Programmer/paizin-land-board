@@ -11,8 +11,8 @@ const (
 	HoneyMajor = "Dice differing by one grant an extra throw once per turn."
 )
 
-func (s State) alyaaBonus(actor, pos int) int {
-	hearts := s.Players[actor].Hearts["alyaa"]
+func alyaaBonus(p Player, loc Space) int {
+	hearts := p.Hearts["alyaa"]
 	if hearts < 3 {
 		return 0
 	}
@@ -20,7 +20,7 @@ func (s State) alyaaBonus(actor, pos int) int {
 	if hearts >= 5 {
 		bonus = 15
 	}
-	if s.Locations[pos].Kind == "sports" {
+	if loc.Kind == "sports" {
 		bonus += 3
 	}
 	return bonus
