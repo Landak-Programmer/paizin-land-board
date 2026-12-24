@@ -1,0 +1,95 @@
+name: Deploy game
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check backend and Compose configuration
+        run: |
+          go mod download
+          go mod verify
+          go test ./...
+          go vet ./...
+          go mod vendor
+          docker compose config -q
+
+      - name: Install verified Godot editor and Web template
+        working-directory: ${{ runner.temp }}
+        run: |
+          release=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+          curl -fsSL --retry 3 "$release/Godot_v4.7.2-stable_linux.x86_64.zip" -o editor.zip
+          curl -fsSL --retry 3 "$release/Godot_v4.7.2-stable_export_templates.tpz" -o templates.tpz
+          sha512sum -c <<'CHECKSUMS'
+          9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  editor.zip
+          ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079  templates.tpz
+          CHECKSUMS
+          unzip -q editor.zip
+          install -m755 Godot_v4.7.2-stable_linux.x86_64 godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          templates="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$templates"
+          unzip -j templates.tpz templates/web_nothreads_release.zip -d "$templates"
+
+      - name: Build Web release
+        run: |
+          mkdir -p web
+          godot --headless --path frontend --import
+          godot --headless --path frontend --quit-after 3
+          godot --headless --path frontend --export-release Web
+          grep -F 'GODOT_THREADS_ENABLED = false' web/index.html
+          test -s web/index.wasm && test -s web/index.pck
+
+      - name: Deploy over SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_PROJECT: ${{ vars.DEPLOY_PROJECT }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
+          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "$DEPLOY_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+          [[ "$DOMAIN" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
+          : "${SSH_PRIVATE_KEY:?Missing SSH_PRIVATE_KEY}" "${SSH_KNOWN_HOSTS:?Missing SSH_KNOWN_HOSTS}"
+
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$keys/id"
+          chmod 600 "$keys/id"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$keys/known_hosts"
+
+          tar czf - compose.yaml Caddyfile Dockerfile .dockerignore go.mod go.sum cmd internal vendor web |
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+              -o UserKnownHostsFile="$keys/known_hosts" -i "$keys/id" -p "$DEPLOY_PORT" \
+              "$DEPLOY_USER@$DEPLOY_HOST" "set -- $DEPLOY_PROJECT $DOMAIN; $(cat .github/deploy.sh)"
+
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 5 "https://$DOMAIN/" -o index.html
+          cmp web/index.html index.html
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "https://$DOMAIN/api/login")
+          test "$status" = 401

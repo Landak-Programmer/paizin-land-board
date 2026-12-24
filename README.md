@@ -92,3 +92,23 @@ Build the web export locally and copy the complete web/ directory alongside the 
 | SOCKET_PATH | /run/paizin/api.sock | Go listener shared privately with Caddy |
 
 Use the Compose defaults for the last two settings. The database volume persists accounts and games, and Caddy has separate certificate and config volumes. Back up the database volume with the game stopped before upgrades. Never delete volumes to apply an update.
+
+### Deploy with GitHub Actions
+
+In **Settings → Environments**, create `production` and restrict deployments to `main`. Configure these values there.
+
+| Type | Name | Value |
+| --- | --- | --- |
+| Variable | `DEPLOY_HOST` | VPS DNS name or IPv4 address reachable from GitHub-hosted runners |
+| Variable | `DEPLOY_USER` | SSH account with a POSIX shell, writable home, GNU tar and Docker Compose access |
+| Variable | `DEPLOY_PROJECT` | Stable Compose project name, e.g. `paizin-land-board` |
+| Variable | `DOMAIN` | Public game hostname pointing to the VPS, e.g. `play.example.com` |
+| Variable | `DEPLOY_PORT` | Optional SSH port, defaults to `22` |
+| Secret | `SSH_PRIVATE_KEY` | Complete multiline private key for a dedicated deployment key without a passphrase. Install its public key in the account's authorized_keys. |
+| Secret | `SSH_KNOWN_HOSTS` | Verified OpenSSH known_hosts line matching DEPLOY_HOST. Use `[host]:port` for a custom port. Verify the host key through the VPS console. |
+
+Reserve TCP 80 and 443 for Caddy. **For upgrades, use the existing project name from `docker compose ls`** so Compose reuses the database and certificate volumes. Back up the database first. The workflow owns `~/deployments/<DEPLOY_PROJECT>/current` and replaces its contents on every run.
+
+Choose **Actions → Deploy game → Run workflow** on `main`. The runner tests Go, vendors dependencies and exports Godot. The VPS builds the game image and recreates both containers, briefly interrupting play. The workflow checks the public HTML and expects HTTP 401 on an unauthenticated login. A failed check after startup does not roll back the deployment.
+
+For a **fresh database**, SSH in, change to `~/deployments/<DEPLOY_PROJECT>/current` and run the six `provision-*` commands under [Local play](#local-play) in order. Create accounts there with `docker compose exec game /paizin create NAME`. Keep tokens out of Actions logs. Deployments never issue tokens or re-provision catalogs.
