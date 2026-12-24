@@ -228,6 +228,10 @@ func TestExport(t *testing.T) {
 	t.Log("Review captures in", dir)
 	b := launch(t, ts)
 	b.openRoom(ts.URL, tokens[0], 0, dir)
+	b.click(118, 135) // High Roller
+	time.Sleep(400 * time.Millisecond)
+	b.capture(filepath.Join(dir, "high-roller.png"))
+	b.click(242, 135) // One and Only
 	for _, size := range [][2]int{{360, 640}, {540, 760}, {844, 390}, {1280, 800}} {
 		w, h := size[0], size[1]
 		b.size(w, h)
@@ -257,7 +261,7 @@ func (b *browser) openRoom(origin, token string, seat int, dir string) {
 	})
 	b.wait("authenticated lobby", func() bool { return b.lobby })
 	b.capture(filepath.Join(dir, "lobby.png"))
-	b.click(180, 462)
+	b.click(180, 440)
 	time.Sleep(600 * time.Millisecond)
 	b.capture(filepath.Join(dir, "disclosure.png"))
 	b.click(180, 408)
@@ -291,10 +295,10 @@ func TestSoloEntry(t *testing.T) {
 		b.capture(filepath.Join(dir, name+".png"))
 	}
 	b.capture(filepath.Join(dir, "menu.png"))
-	tap(180, 370, "friends-notice")
+	tap(180, 394, "friends-notice")
 	tap(180, 470, "back")
 	b.checkDisclosure(false)
-	tap(180, 310, "solo-notice")
+	tap(180, 333, "solo-notice")
 	tap(180, 408, "nickname")
 	b.checkDisclosure(true)
 	b.click(180, 325)
@@ -306,23 +310,28 @@ func TestSoloEntry(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	b.click(180, 410)
 	b.wait("solo setup", func() bool { return b.view.Phase == "setup" && len(b.view.Players) == 4 })
-	tap(180, 466, "house")
-	tap(180, 382, "class")
-	tap(180, 382, "review")
+	tap(118, 135, "high-roller")
+	tap(296, 340, "panglima")
+	tap(142, 445, "maju")
 	time.Sleep(1600 * time.Millisecond)
 	b.view.Phase = ""
 	b.call("Page.reload", params{})
 	b.wait("restored session", func() bool { return b.lobby })
 	b.checkDisclosure(true)
-	tap(180, 462, "saved")
+	tap(180, 440, "saved")
 	b.click(180, 345)
 	b.wait("resumed setup", func() bool { return b.view.Phase == "setup" })
 	b.capture(filepath.Join(dir, "restored.png"))
-	b.click(180, 500)
+	b.click(180, 516)
 	b.wait("confirmed setup", func() bool { return b.view.Phase == "roll" })
-	b.capture(filepath.Join(dir, "intro.png"))
-	tap(180, 460, "tip")
-	tap(180, 410, "board")
-	b.click(144, 555)
+	var player struct{ Ability, House, Class string }
+	check(t, json.Unmarshal(b.view.Players[b.view.Actor], &player))
+	if player.Ability != "high-roller" || player.House != "panglima" || player.Class != "maju" {
+		t.Fatalf("unexpected selections after resuming setup: %+v", player)
+	}
+	b.capture(filepath.Join(dir, "board.png"))
+	tap(60, 40, "player")
+	tap(180, 505, "board-return")
+	b.click(144, 535)
 	b.wait("first roll", func() bool { return b.view.Phase != "roll" })
 }

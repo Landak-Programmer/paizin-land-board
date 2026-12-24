@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<!-- Static design reference only. Mira, seat 1, High Roller, Panglima and Maju selected. Uses the shipped campus and seat artwork and icons based on main.gd. -->
+<style>text{font:600 13px Arial,sans-serif;text-anchor:middle;fill:#174d43}.cream{fill:#fff7e5}.small{font-size:11px}.title{font-size:18px}.effect{font:14px Arial,sans-serif}</style>
+<image href="../../../frontend/field.png" width="360" height="640" preserveAspectRatio="xMidYMid slice"/>
+<rect width="360" height="640" fill="#0f2e29" opacity=".25"/>
+
+<rect x="15" y="23" width="330" height="594" rx="10" fill="#f7efd9"/>
+<rect x="15" y="23" width="330" height="50" rx="9" fill="#174d43"/>
+<text x="32" y="54" class="cream" style="text-anchor:start;font-size:17px">Student setup</text>
+<image href="../../../frontend/seat-p1.svg" x="232" y="37" width="21" height="22"/>
+<text x="262" y="53" class="cream" style="text-anchor:start">Mira · You</text>
+<style>.section{font-size:15px;text-anchor:start}.hint{font:13px Arial,sans-serif;text-anchor:end}</style>
+<text x="29" y="98" class="section">Ability</text>
+<text x="331" y="98" style="font-size:15px;text-anchor:end;fill:#00695f">High Roller</text>
+<defs><rect id="tile" width="54" height="54" rx="10" fill="#fffdf6" stroke="#adc7b9"/></defs>
+<g transform="translate(29 109)">
+<use href="#tile"/><rect x="62" width="54" height="54" fill="#00695f" rx="10"/>
+<use href="#tile" x="124"/><use href="#tile" x="186"/><use href="#tile" x="248"/>
+<use href="#tile" y="62"/><use href="#tile" x="62" y="62"/><use href="#tile" x="124" y="62"/><use href="#tile" x="186" y="62"/><use href="#tile" x="248" y="62"/>
+<g stroke="#174d43" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<path d="M40 34A15 15 0 1 1 38 17M38 10V18H30"/>
+<g stroke="white"><rect x="75" y="13" width="28" height="28" rx="3"/><path d="M81 19h.9m15 0h.9M81 35h.9m15 0h.9M89 27h.9" stroke-width="4"/></g>
+<path d="M133 39L151 19L169 39" fill="#a8c6a8"/><path d="M151 20V9L163 13L151 16" fill="#d0a65a"/>
+<path d="M213 41L198 26C190 14 205 8 213 20C221 8 236 14 228 26Z"/>
+<path d="M261 22L280 14L286 22" fill="#fff7e5"/><rect x="259" y="21" width="32" height="19" rx="3" fill="#dcad68"/><path d="M293 27H281V34H293Z" fill="#ffe2aa"/>
+<path d="M16 101L38 77M17 90L27 100" stroke-width="3.5"/><path d="M30 78L40 75L37 85Z" fill="#dcad68"/>
+<circle cx="82" cy="82" r="6"/><circle cx="97" cy="82" r="6"/><path d="M72 101a10 10 0 0 1 20 0M92 92Q105 88 107 101"/>
+<path d="M144 81C130 81 139 108 151 101C163 108 172 81 158 81Z" fill="#d88160"/><path d="M151 85Q149 71 160 74Q159 80 151 80"/>
+<image href="../../../frontend/ball.svg" x="194" y="70" width="38" height="38"/>
+<path d="M257 77Q266 73 275 79Q284 73 293 77V101Q284 97 275 103Q266 97 257 101ZM275 79V103"/>
+</g></g>
+
+<text class="effect" x="180" y="246">Get an extra roll at the start of each turn.</text>
+<text class="effect" x="180" y="263">Keep the higher one.</text>
+<path d="M29 277h302M29 389h302" stroke="#c7cbb6"/>
+<text x="29" y="300" class="section">House</text><text x="331" y="300" class="hint">Meet Alyaa more often.</text>
+<g transform="translate(29 310)"><rect width="71" height="66" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(19 1) scale(.60)"><path d="M5 7H50V40L45 54L27 69L10 54L5 40Z" fill="#d2ac69" stroke="#174d43" stroke-width="2"/><path d="M13 25L27 36L42 25M13 37L27 48L42 37" stroke="#a44938" stroke-width="5" fill="none"/></g><text x="35.5" y="57" style="fill:#174d43;font-size:12px">Pahlawan</text></g>
+<g transform="translate(106 310)"><rect width="71" height="66" rx="8" fill="#00695f" stroke="#adc7b9"/>
+<g transform="translate(19 1) scale(.60)"><path d="M5 7H50V40L45 54L27 69L10 54L5 40Z" fill="#9bbac4" stroke="#174d43" stroke-width="2"/><path d="M18 18V54M27 18V54M36 18V54" stroke="#174d43" stroke-width="4"/></g><text x="35.5" y="57" style="fill:#fff;font-size:12px">Panglima</text></g>
+<g transform="translate(183 310)"><rect width="71" height="66" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(19 1) scale(.60)"><path d="M5 7H50V40L45 54L27 69L10 54L5 40Z" fill="#b5c6a1" stroke="#174d43" stroke-width="2"/><circle cx="27" cy="34" r="13" fill="#e3ebd9" stroke="#5c8069" stroke-width="8"/></g><text x="35.5" y="57" style="fill:#174d43;font-size:12px">Pendekar</text></g>
+<g transform="translate(260 310)"><rect width="71" height="66" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(19 1) scale(.60)"><path d="M5 7H50V40L45 54L27 69L10 54L5 40Z" fill="#d2b3a5" stroke="#174d43" stroke-width="2"/><path d="M27 18L40 34L27 50L14 34Z" fill="#946a68"/><path d="M20 34H34" stroke="#fff7e5" stroke-width="3"/></g><text x="35.5" y="57" style="fill:#174d43;font-size:12px">Pewira</text></g>
+<text x="29" y="412" class="section">Class</text><text x="331" y="412" class="hint">Meet Honey more often.</text>
+<g transform="translate(29 422)"><rect width="71" height="50" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(-8 -2) scale(.60)"><rect x="24" y="22" width="98" height="46" rx="3" fill="#d2ac69" stroke="#174d43" stroke-width="1.5"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/></g><text x="35.5" y="29" style="font-size:12px">BUDI</text></g>
+<g transform="translate(106 422)"><rect width="71" height="50" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(-8 -2) scale(.60)"><rect x="24" y="22" width="98" height="46" rx="3" fill="#b7c8ca" stroke="#174d43" stroke-width="1.5"/><circle cx="37" cy="27" r="1.6" fill="#174d43"/><circle cx="55" cy="27" r="1.6" fill="#174d43"/><circle cx="73" cy="27" r="1.6" fill="#174d43"/><circle cx="91" cy="27" r="1.6" fill="#174d43"/><circle cx="109" cy="27" r="1.6" fill="#174d43"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/></g><text x="35.5" y="29" style="font-size:12px">JAYA</text></g>
+<g transform="translate(183 422)"><rect width="71" height="50" rx="8" fill="#00695f" stroke="#adc7b9"/>
+<g transform="translate(-8 -2) scale(.60)"><rect x="24" y="22" width="98" height="46" rx="3" fill="#cba99d" stroke="#174d43" stroke-width="1.5"/><path d="M31 27H115M31 63H115" stroke="#794e42"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/></g><text x="35.5" y="29" style="font-size:12px">MAJU</text></g>
+<g transform="translate(260 422)"><rect width="71" height="50" rx="8" fill="#fffdf6" stroke="#adc7b9"/>
+<g transform="translate(-8 -2) scale(.60)"><rect x="24" y="22" width="98" height="46" rx="3" fill="#a9bfa8" stroke="#174d43" stroke-width="1.5"/><path d="M34 25l4 4" stroke="#174d43"/><path d="M46 25l4 4" stroke="#174d43"/><path d="M58 25l4 4" stroke="#174d43"/><path d="M70 25l4 4" stroke="#174d43"/><path d="M82 25l4 4" stroke="#174d43"/><path d="M94 25l4 4" stroke="#174d43"/><path d="M106 25l4 4" stroke="#174d43"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/></g><text x="35.5" y="29" style="font-size:12px">USAHA</text></g>
+
+<text class="effect" x="180" y="496" style="font-size:12px">Your ability locks when you confirm.</text>
+<rect x="29" y="506" width="302" height="48" rx="8" fill="#004b44"/>
+<rect x="29" y="506" width="302" height="44" rx="8" fill="#00695f"/>
+<text class="cream" x="180" y="534" style="font-size:16px">Confirm &amp; Ready</text>
+<rect x="29" y="562" width="147" height="44" rx="8" fill="#e2e9db"/>
+<rect x="184" y="562" width="147" height="44" rx="8" fill="#e2e9db"/>
+<text x="102" y="589">Return to menu</text>
+<text x="257" y="581">Vote to abandon</text>
+<text x="257" y="596" class="small">0/1 votes</text>
+</svg>

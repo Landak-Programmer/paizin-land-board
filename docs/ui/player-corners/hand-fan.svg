@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="844" height="475" viewBox="0 0 844 475">
+<title>First throw • Second Chance in focus</title>
+<style>text{font:600 13px Arial,sans-serif;fill:#203345;text-anchor:middle}.light{fill:#fff7e5}.big{font-size:17px}.tag{font-size:11px}</style>
+<defs>
+<image id="base" href="board-844.png" width="844" height="390"/>
+<filter id="shade" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#112d27" flood-opacity=".55"/></filter>
+<linearGradient id="edge" x2="0" y2="1"><stop stop-color="#113f39" stop-opacity="0"/><stop offset="1" stop-color="#113f39" stop-opacity=".88"/></linearGradient>
+<pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 12V0H12" stroke="#203345" stroke-opacity=".13" fill="none"/></pattern>
+<clipPath id="top"><rect width="844" height="320"/></clipPath>
+<clipPath id="lower"><rect x="0" y="320" width="844" height="155"/></clipPath>
+<clipPath id="corners"><rect x="6" y="418" width="130" height="51" rx="9"/><rect x="708" y="418" width="130" height="51" rx="9"/></clipPath>
+<g id="card">
+<rect width="98" height="143" x="-49" rx="10" fill="#f9efd9" stroke="#203345" stroke-width="2"/>
+<rect x="-43" y="6" width="86" height="87" rx="6" fill="currentColor"/>
+<rect x="-43" y="6" width="86" height="87" rx="6" fill="url(#grid)"/>
+<circle cy="37" r="29" fill="#fff7e5" opacity=".75"/>
+<path d="M-35 14h7m-7 0v7m70 0v-7h-7" stroke="#fff7e5" stroke-width="2" fill="none"/>
+</g>
+<g id="die"><rect width="41" height="41" rx="7" fill="#fff9eb" stroke="#ae915e"/><g fill="#285d50"><circle cx="10" cy="10" r="3"/><circle cx="20.5" cy="20.5" r="3"/><circle cx="31" cy="31" r="3"/></g></g>
+</defs>
+<g clip-path="url(#top)"><use href="#base"/></g>
+<g clip-path="url(#lower)"><svg y="320" width="844" height="155" viewBox="10 103 273 155" preserveAspectRatio="none"><use href="#base"/></svg></g>
+<rect y="308" width="844" height="167" fill="url(#edge)"/>
+<g clip-path="url(#corners)"><use href="#base" y="85"/></g>
+<g transform="translate(371 154)" filter="url(#shade)">
+<rect width="102" height="56" rx="9" fill="#f7edd2" stroke="#bba577"/>
+<use href="#die" x="7" y="7"/><use href="#die" x="54" y="7"/>
+<circle cx="17" cy="38" r="3" fill="#285d50"/><circle cx="38" cy="17" r="3" fill="#285d50"/>
+</g>
+<g transform="translate(73 358)">
+<rect x="-50" width="100" height="42" rx="11" fill="#fff7e5"/>
+<text y="17">50 usable rep</text><text y="33" class="tag">Gate</text>
+</g>
+<g filter="url(#shade)">
+<g transform="translate(211 347) rotate(-18)" color="#9cbea8">
+<use href="#card"/><image href="../../../frontend/langkah-terancang.svg" x="-53" y="15" width="106" height="45"/></g>
+<g transform="translate(609 347) rotate(18)" color="#e4aa94">
+<use href="#card"/><image href="../../../frontend/semangat-membara.svg" x="-53" y="15" width="106" height="45"/></g>
+<g transform="translate(295 336) rotate(-10)" color="#a9bbc7">
+<use href="#card"/><image href="../../../frontend/beg-berat.svg" x="-53" y="15" width="106" height="45"/></g>
+<g transform="translate(523 336) rotate(10)" color="#e9c584">
+<use href="#card"/><image href="../../../frontend/double-ticket.svg" x="-53" y="15" width="106" height="45"/></g>
+<g transform="translate(443 332) rotate(4)" color="#b6c797">
+<use href="#card"/><image href="../../../frontend/kasut-sukan.svg" x="-51" y="15" width="102" height="44"/></g>
+<g transform="translate(375 324) rotate(-3)" color="#63c9b1">
+<rect width="104" height="149" x="-52" y="-3" rx="12" fill="#00695f" stroke="#acffe2" stroke-width="3"/>
+<use href="#card"/><image href="../../../frontend/second-chance.svg" x="-54" y="15" width="108" height="46"/>
+</g>
+</g>
+<g filter="url(#shade)">
+<rect x="202" y="407" width="430" height="61" rx="12" fill="#163b39"/>
+<text x="221" y="431" class="big" style="text-anchor:start;fill:#a1f4ce">Second Chance</text>
+<text x="221" y="453" class="light" style="text-anchor:start;font-weight:400">Reroll both dice. Keep the new roll.</text>
+<rect x="515" y="415" width="109" height="45" rx="10" fill="#98edc7"/>
+<text x="569" y="443" class="big">Reroll</text>
+<rect x="701" y="348" width="132" height="47" rx="23" fill="#00695f" stroke="#b4f4d5" stroke-width="2"/>
+<text x="767" y="378" class="light big">Keep roll</text>
+<rect x="727" y="294" width="80" height="40" rx="20" fill="#fff7e5"/>
+<text x="767" y="319">Menu</text>
+</g>
+<path transform="translate(388 375) rotate(-17)" d="M0 0V22L6 16L11 25L15 23L10 14L18 14Z" fill="white" stroke="#203345" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

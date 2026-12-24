@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<!-- Static design reference only. Mira, seat 1, Budi selected. Uses the shipped campus and seat artwork and icons based on main.gd. -->
+<style>text{font:600 13px Arial,sans-serif;text-anchor:middle;fill:#174d43}.cream{fill:#fff7e5}.small{font-size:11px}.title{font-size:18px}.effect{font:14px Arial,sans-serif}</style>
+<image href="../../../frontend/field.png" width="360" height="640" preserveAspectRatio="xMidYMid slice"/>
+<rect width="360" height="640" fill="#0f2e29" opacity=".25"/>
+<rect x="17" y="30" width="324" height="590" rx="8" fill="#f7efd9"/>
+<rect x="17" y="30" width="324" height="72" rx="7" fill="#174d43"/>
+<text class="cream title" x="179" y="57">PAIZIN LAND</text>
+<text class="cream" style="font-size:9px" x="179" y="72">SETUP</text>
+<image href="../../../frontend/seat-p1.svg" x="139" y="75" width="18" height="19"/>
+<text class="cream small" x="189" y="90">Mira · You</text>
+<text class="small" x="179" y="128">Ability　›　House　›　CLASS　›　Confirm</text>
+<text x="179" y="159" class="title">Choose your class</text>
+<g transform="translate(28 176)"><rect width="146" height="90" rx="10" fill="#00695f" stroke="#adc7b9"/>
+<rect x="24" y="22" width="98" height="46" rx="3" fill="#d2ac69" stroke="#174d43" stroke-width="1.5"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/><text x="73" y="51" style="font-size:16px">BUDI</text>
+</g>
+<g transform="translate(184 176)"><rect width="146" height="90" rx="10" fill="#fffdf6" stroke="#adc7b9"/>
+<rect x="24" y="22" width="98" height="46" rx="3" fill="#b7c8ca" stroke="#174d43" stroke-width="1.5"/><circle cx="37" cy="27" r="1.6" fill="#174d43"/><circle cx="55" cy="27" r="1.6" fill="#174d43"/><circle cx="73" cy="27" r="1.6" fill="#174d43"/><circle cx="91" cy="27" r="1.6" fill="#174d43"/><circle cx="109" cy="27" r="1.6" fill="#174d43"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/><text x="73" y="51" style="font-size:16px">JAYA</text>
+</g>
+<g transform="translate(28 274)"><rect width="146" height="90" rx="10" fill="#fffdf6" stroke="#adc7b9"/>
+<rect x="24" y="22" width="98" height="46" rx="3" fill="#cba99d" stroke="#174d43" stroke-width="1.5"/><path d="M31 27H115M31 63H115" stroke="#794e42"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/><text x="73" y="51" style="font-size:16px">MAJU</text>
+</g>
+<g transform="translate(184 274)"><rect width="146" height="90" rx="10" fill="#fffdf6" stroke="#adc7b9"/>
+<rect x="24" y="22" width="98" height="46" rx="3" fill="#a9bfa8" stroke="#174d43" stroke-width="1.5"/><path d="M34 25l4 4" stroke="#174d43"/><path d="M46 25l4 4" stroke="#174d43"/><path d="M58 25l4 4" stroke="#174d43"/><path d="M70 25l4 4" stroke="#174d43"/><path d="M82 25l4 4" stroke="#174d43"/><path d="M94 25l4 4" stroke="#174d43"/><path d="M106 25l4 4" stroke="#174d43"/><rect x="30" y="31" width="86" height="28" fill="#fff7e5"/><text x="73" y="51" style="font-size:16px">USAHA</text>
+</g>
+<rect x="28" y="376" width="302" height="48" rx="8" fill="#fffdf6"/>
+<text x="179" y="405" class="effect">Meet Yaz more often.</text>
+<rect x="28" y="436" width="98" height="48" rx="8" fill="#e2e9db"/>
+<text x="77" y="465" style="font-size:15px">Back</text>
+<rect x="134" y="436" width="196" height="49" rx="8" fill="#004b44"/>
+<rect x="134" y="436" width="196" height="45" rx="8" fill="#00695f"/>
+<text x="232" y="464" class="cream" style="font-size:16px">Next</text>
+<path d="M28 501H330" stroke="#c4c9b6"/>
+<rect x="28" y="512" width="302" height="44" rx="8" fill="#e2e9db"/>
+<text x="179" y="539">Return to menu</text>
+<text x="102" y="590" class="small">0/1 votes to abandon</text>
+<rect x="178" y="564" width="152" height="44" rx="8" fill="#e2e9db"/>
+<text x="254" y="591">Vote to abandon</text>
+</svg>

@@ -18,7 +18,11 @@ func main() {
 	if path == "" {
 		path = "/data/paizin.sqlite"
 	}
-	db, err := store.Open(path)
+	open := store.Open
+	if len(os.Args) == 1 {
+		open = store.OpenServer
+	}
+	db, err := open(path)
 	if err != nil {
 		log.Fatal(err)
 	}

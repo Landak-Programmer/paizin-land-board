@@ -23,19 +23,27 @@ import (
 	"paizin.land/board/internal/store"
 )
 
+type watcher struct {
+	room string
+	// Protected by stateMu. Only a subscriber at the preceding version can
+	// follow a committed batch. A new connection gets the current view only.
+	seat, version int
+	steps         []engine.State
+}
+
 type service struct {
 	db       *store.Store
 	rules    engine.Rules
 	mu       sync.Mutex
 	stateMu  sync.Mutex
-	watchers map[chan struct{}]string
+	watchers map[chan struct{}]*watcher
 	presence map[chan struct{}]int64
 	requests map[string]attempts
 	cleanup  time.Time
 }
 
 func Handler(db *store.Store, rules engine.Rules) http.Handler {
-	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string), presence: make(map[chan struct{}]int64), requests: make(map[string]attempts)}
+	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]*watcher), presence: make(map[chan struct{}]int64), requests: make(map[string]attempts)}
 	mux := http.NewServeMux()
 	for _, route := range []string{"POST /api/login", "POST /api/guest", "GET /api/session", "PATCH /api/profile", "POST /api/recovery", "POST /api/recovery/claim"} {
 		mux.HandleFunc(route, s.identity)
@@ -231,7 +239,7 @@ func (s *service) initialSnapshot(names []string) ([]byte, error) {
 	if err != nil {
 		return nil, configurationError(err)
 	}
-	game, err = playBots(game, humans)
+	game, _, err = playBots(game, humans)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +248,8 @@ func (s *service) initialSnapshot(names []string) ([]byte, error) {
 
 // Account seats always precede bots. Resolve all bot input before committing,
 // including simultaneous setup and debt decisions outside the active turn.
-func playBots(game engine.State, humans int) (engine.State, error) {
+func playBots(game engine.State, humans int) (engine.State, []engine.State, error) {
+	var steps []engine.State
 	for humans < engine.PlayerCount && game.Phase != "finished" {
 		actor := -1
 		for _, seat := range game.DecisionMakers() {
@@ -252,14 +261,17 @@ func playBots(game engine.State, humans int) (engine.State, error) {
 		if actor < 0 {
 			break
 		}
+		if game.Phase != "setup" {
+			steps = append(steps, game)
+		}
 		command := engine.BotCommand(game.View(actor))
 		next, err := engine.Execute(game, actor, game.Version, command)
 		if err != nil {
-			return game, fmt.Errorf("bot seat %d in %s: %w", actor, game.Phase, err)
+			return game, nil, fmt.Errorf("bot seat %d in %s: %w", actor, game.Phase, err)
 		}
 		game = next
 	}
-	return game, nil
+	return game, steps, nil
 }
 
 func (s *service) roomRules() (engine.Rules, error) {
@@ -432,7 +444,7 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 	if err != nil {
 		return err
 	}
-	next, err = playBots(next, len(room.Members))
+	next, steps, err := playBots(next, len(room.Members))
 	if err != nil {
 		return err
 	}
@@ -444,14 +456,27 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 				return err
 			}
 		}
-		return s.db.Finish(id, room, views)
+		err = s.db.Finish(id, room, views)
+	} else {
+		data, marshalErr := json.Marshal(next)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		err = s.db.Save(id, room.Snapshot, data)
 	}
-	data, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
-	if err := s.db.Save(id, room.Snapshot, data); err != nil {
-		return err
+	// Keep the atomic save. Only the winning command can supply animation steps.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, w := range s.watchers {
+		if w.room == id {
+			w.steps = nil
+			if w.version == version && w.seat >= 0 {
+				w.steps = steps
+			}
+		}
 	}
 	return nil
 }
@@ -459,8 +484,8 @@ func (s *service) execute(id string, u store.User, version int, command string) 
 func (s *service) notify(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for ch, room := range s.watchers {
-		if room == id {
+	for ch, w := range s.watchers {
+		if w.room == id {
 			select {
 			case ch <- struct{}{}:
 			default:
@@ -490,7 +515,8 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 	wasWaiting := false
 	updates := make(chan struct{}, 1)
 	s.mu.Lock()
-	s.watchers[updates] = auth.Room
+	sub := &watcher{room: auth.Room, seat: -1}
+	s.watchers[updates] = sub
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -512,6 +538,8 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		}
 		s.stateMu.Lock()
 		room, game, actor, err := s.load(auth.Room, user)
+		steps, seat := sub.steps, sub.seat
+		sub.steps = nil
 		var payload any
 		finished := false
 		if errors.Is(err, sql.ErrNoRows) && len(room.Members) == 0 {
@@ -522,6 +550,7 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 		} else if err == nil {
 			if room.Snapshot != nil {
 				payload, err = s.liveView(auth.Room, room, game, actor)
+				sub.seat, sub.version = actor, game.Version
 			} else {
 				if !wasWaiting {
 					wasWaiting = true
@@ -534,7 +563,7 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 				s.mu.Lock()
 				for i, m := range room.Members {
 					for ch, id := range s.presence {
-						if s.watchers[ch] == auth.Room && m.ID == id {
+						if s.watchers[ch].room == auth.Room && m.ID == id {
 							online[i] = true
 							break
 						}
@@ -557,7 +586,17 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-		err = wsjson.Write(writeCtx, conn, payload)
+		for _, step := range steps {
+			// Never send a bot's view or offer commands on historical states.
+			frame := liveView{View: step.View(seat), DecisionMakers: step.DecisionMakers(), BotStep: true}
+			frame.Actions = nil
+			if err = wsjson.Write(writeCtx, conn, frame); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			err = wsjson.Write(writeCtx, conn, payload)
+		}
 		stop()
 		if err != nil {
 			return

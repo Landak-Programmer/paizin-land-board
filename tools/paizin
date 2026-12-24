@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+script=$(realpath "$0")
+cd "$(dirname "$script")/.."
+
+case "${1:-}" in
+    start)
+        docker compose config -q
+        if [ ! -s web/index.html ] || [ ! -s web/index.wasm ] || [ ! -s web/index.pck ] ||
+            [ -n "$(find frontend -name .godot -prune -o -newer web/index.pck -print -quit)" ]; then
+            mkdir -p web
+            godot --headless --path frontend --import
+            godot --headless --path frontend --export-release Web
+        fi
+        docker compose up -d --build --wait
+        binding=$(docker compose port caddy 443)
+        port=${binding##*:}
+        url=https://localhost
+        if [ "$port" != 443 ]; then
+            url="$url:$port"
+        fi
+        docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt
+        curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 \
+            --cacert ./paizin-local.crt "$url/api/session" >/dev/null
+        echo "Play Paizin Land at $url"
+        ;;
+    stop)
+        docker compose stop
+        ;;
+    *)
+        echo "Usage: paizin start | paizin stop" >&2
+        exit 2
+        ;;
+esac

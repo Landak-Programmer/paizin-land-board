@@ -29,7 +29,7 @@ Choose **Play Solo** for three bots or **Play with Friends** to create or join a
 
 **Settings** lets you rename your player for future matches and create a private, single-use recovery link before clearing site data or changing devices. Open the link in a browser without an existing profile within 15 minutes. Anyone with that link can access your games. Creating another link replaces the previous one. Clearing browser data without another signed-in device or a valid link can lose access. Existing token holders can use **Settings → Restore an existing account** before creating a new player.
 
-Share only the room code or invitation link with friends. The host can add or remove bots, then choose **Start Game** when all four seats are occupied. A host can cancel and other players can leave until setup starts. Returning to the menu keeps your seat. Review your ability, optional focus, house and class before **Confirm & Ready**. Unconfirmed choices stay on this device. Confirmed choices and game progress live on the server. **Continue Game** opens waiting rooms, decisions and final results.
+Share only the room code or invitation link with friends. The host can add or remove bots, then choose **Start Game** when all four seats are occupied. A host can cancel and other players can leave until setup starts. Returning to the menu keeps your seat. Review your ability, optional focus, house and class before **Confirm & Ready**. Unconfirmed choices stay on this device. Confirmed choices and game progress live on the server. **Continue Game** lists matches in setup or play. Use the room code to rejoin a waiting room.
 
 During setup or play, **Vote to abandon** at the bottom of the game ends the game without a winner once three humans approve, or all humans approve if fewer than three are playing. You can withdraw a vote before the deciding approval. Each accepted game action clears all votes. Votes and pending decisions survive restarts. There is no inactivity timeout. Completed games keep private final views and abandoned games keep a participant summary indefinitely. Cancelled waiting rooms leave no history.
 
@@ -61,18 +61,24 @@ Run the four-player balance simulation with `PAIZIN_BALANCE=1 go test ./internal
 
 ## Local play
 
+With Docker running, use `./tools/paizin start` and `./tools/paizin stop`. To use the shorter commands from anywhere, symlink the launcher once into a directory on your PATH. For example, from the checkout root on an Apple Silicon Mac with Homebrew, run
+
+```sh
+ln -s "$PWD/tools/paizin" /opt/homebrew/bin/paizin
+paizin start
+paizin stop
+```
+
+`paizin start` exports the Godot client when missing or out of date, builds the backend with Docker, and prints the local HTTPS URL after checking the API. It copies Caddy’s local root certificate to `paizin-local.crt` without changing system trust. `paizin stop` keeps saved games. If ports 80 and 443 are busy, set `HTTP_PORT=127.0.0.1:18080` and `HTTPS_PORT=127.0.0.1:18443` on separate lines in the ignored `.env` file.
+
+To start manually after building the Web export, run
+
 ```sh
 docker compose config -q
 docker compose up -d --build
-docker compose exec game /paizin provision-location-kinds
-docker compose exec game /paizin provision-locations
-docker compose exec game /paizin provision-player-choices
-docker compose exec game /paizin provision-action-cards
-docker compose exec game /paizin provision-heroine-cards
-docker compose exec game /paizin provision-global-cards
 ```
 
-Start with an empty SQLite database. The application creates the schema on first open. The commands above install the board, player choices, 50 Basic cards, 18 Heroine cards and 56 Global cards. See the [content guide](CONTENT_GUIDE.md) for catalog authoring.
+On first server startup, a new SQLite database gets the board, player choices, 50 Basic cards, 18 Heroine cards and 56 Global cards in the same transaction as schema creation. If setup fails, the next start retries. Restarts and upgrades leave existing catalogs untouched. See the [content guide](CONTENT_GUIDE.md) for manual provisioning.
 
 To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
@@ -112,4 +118,4 @@ Reserve TCP 80 and 443 for Caddy. **For upgrades, use the existing project name 
 
 Choose **Actions → Deploy game → Run workflow** on `main`. The runner tests Go, vendors dependencies and exports Godot. The VPS builds the game image and recreates both containers, briefly interrupting play. The workflow checks the public HTML and expects HTTP 401 on an unauthenticated login. A failed check after startup does not roll back the deployment.
 
-For a **fresh database**, SSH in, change to `~/deployments/<DEPLOY_PROJECT>/current` and run the six `provision-*` commands under [Local play](#local-play) in order. Players can register from the menu. Keep tokens out of Actions logs. Deployments never issue tokens or re-provision catalogs.
+A fresh deployment provisions game content automatically on first server startup. Players can register from the menu. Deployments never issue operator tokens or re-provision existing catalogs.

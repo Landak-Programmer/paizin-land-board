@@ -436,7 +436,7 @@ func (s State) locationActions(actor int) []Action {
 		}
 		return actions
 	case "roll":
-		rollLabel := "Roll 2d6"
+		rollLabel := "Roll"
 		if actor < len(s.PendingSingleDie) && s.PendingSingleDie[actor] {
 			rollLabel = "Roll 1d6"
 		}

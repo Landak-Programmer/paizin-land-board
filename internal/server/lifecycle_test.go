@@ -1,12 +1,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"paizin.land/board/internal/engine"
 	"paizin.land/board/internal/store"
@@ -143,6 +148,65 @@ func TestRoomLifecycle(t *testing.T) {
 	if votes, err := db.Votes(list(0)[0].Room); err != nil || len(votes) != 0 {
 		t.Fatal(votes, err)
 	}
+	t.Run("live bot steps and reconnect", func(t *testing.T) {
+		var created struct{ Room string }
+		if err := json.Unmarshal([]byte(post(0, "rooms/solo", "{}", 200)), &created); err != nil {
+			t.Fatal(err)
+		}
+		ts := httptest.NewTLSServer(handler)
+		defer ts.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		watch := func() *websocket.Conn {
+			c, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(ts.URL, "https")+"/api/watch", &websocket.DialOptions{HTTPClient: ts.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { c.CloseNow() })
+			if err := wsjson.Write(ctx, c, map[string]string{"Token": tokens[0], "Room": created.Room}); err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		read := func(c *websocket.Conn) liveView {
+			var v liveView
+			if err := wsjson.Read(ctx, c, &v); err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		c := watch()
+		v := read(c)
+		command := func(id string) {
+			body, _ := json.Marshal(map[string]any{"Version": v.Version, "Command": id})
+			post(0, "rooms/"+created.Room+"/commands", string(body), 200)
+			v = read(c)
+		}
+		command(`setup:["high-roller","","panglima","maju"]`)
+		command("roll")
+		if v.Phase == "location" {
+			command("skip-location")
+		}
+		version := v.Version
+		command("end")
+		var rolled [engine.PlayerCount]bool
+		for v.BotStep {
+			if v.Actor != 0 || len(v.Actions) != 0 || v.Version != version+1 {
+				t.Fatalf("unexpected bot step for seat %d at version %d", v.Actor, v.Version)
+			}
+			if v.Phase != "roll" && len(v.Roll.Throws) > 0 {
+				rolled[v.Active] = true
+			}
+			version = v.Version
+			v = read(c)
+		}
+		if rolled != [4]bool{false, true, true, true} || v.Version != version+1 || v.Active != 0 || v.Phase != "roll" || len(v.Actions) == 0 {
+			t.Fatalf("rolls %v, handoff at version %d to seat %d (%s)", rolled, v.Version, v.Active, v.Phase)
+		}
+		if current := read(watch()); current.BotStep || current.Version != v.Version {
+			t.Fatal("rejoin did not go straight to the committed turn")
+		}
+	})
 	t.Run("host chooses bots for open seats", func(t *testing.T) {
 		room := create()
 		summary := func(i int) gameSummary {

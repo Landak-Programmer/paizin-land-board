@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
+<title>Round one, Mira to roll. Player information in the four corners.</title>
+<style>
+text{font-family:Arial,sans-serif;fill:#203345;font-size:12px}
+.name{font-size:15px;font-weight:bold}.detail{font-size:12.5px}.white{fill:#fff7e5}
+.cream{fill:#fff7e5}.navy{fill:#203345}.bold{font-weight:bold}
+.arrow{fill:none;stroke:#678074;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs>
+<clipPath id="board"><rect y="153" width="360" height="331"/></clipPath>
+<clipPath id="controls"><rect x="45" y="530" width="270" height="56"/></clipPath>
+<filter id="shadow" x="-12%" y="-15%" width="124%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#142f27" flood-opacity=".35"/></filter>
+<g id="base"><rect width="168" height="66" rx="10" class="cream" filter="url(#shadow)"/><path d="M153 12l4 4-4 4" class="arrow"/></g>
+<path id="flag" d="M5 7H50V40L45 54L27 69L10 54L5 40Z" stroke="#174d43" stroke-width="2.8"/>
+<g id="pahlawan"><use href="#flag" fill="#d2b3a5"/><path d="M27 18L40 34L27 50L14 34Z" fill="#946a68"/><path d="M20 34H34" stroke="#fff7e5" stroke-width="3"/></g>
+<g id="pendekar"><use href="#flag" fill="#b5c6a1"/><circle cx="27" cy="34" r="13" fill="#e3ebd9" stroke="#5c8069" stroke-width="8"/></g>
+<g id="panglima"><use href="#flag" fill="#d2ac69"/><path d="M13 25L27 36L42 25M13 37L27 48L42 37" stroke="#a44938" stroke-width="5" fill="none"/></g>
+</defs>
+<image href="../../../frontend/field.png" width="360" height="640" preserveAspectRatio="none"/>
+<!-- The board and buttons are from the local Godot Web capture, for review only. -->
+<image href="board.png" width="360" height="640" clip-path="url(#board)"/>
+<g transform="translate(8 9)">
+<use href="#base"/><image href="../../../frontend/seat-p2.svg" x="6" y="4" width="24" height="25"/>
+<text x="36" y="21" class="name">Bot 1</text>
+<use href="#pahlawan" transform="translate(6 29) scale(.44)"/>
+<text x="36" y="39" class="detail">Budi</text><text x="36" y="56" class="detail bold">Teacher’s Pet</text>
+</g>
+<g transform="translate(184 9)">
+<use href="#base"/><image href="../../../frontend/seat-p3.svg" x="6" y="4" width="24" height="25"/>
+<text x="36" y="21" class="name">Bot 2</text>
+<use href="#pahlawan" transform="translate(6 29) scale(.44)"/>
+<text x="36" y="39" class="detail">Budi</text><text x="36" y="56" class="detail bold">One and Only</text>
+</g>
+<g text-anchor="middle">
+<rect x="54" y="84" width="252" height="40" rx="12" class="cream" opacity=".95"/>
+<text x="180" y="100" class="bold" style="font-size:15px;fill:#00695f">Your turn</text>
+<text x="180" y="116">Round 1　 ·　 Global 0/25</text>
+<text x="180" y="141" class="bold">Next　1 · Perhimpunan Pertama</text>
+<rect x="77" y="488" width="206" height="22" rx="11" class="cream"/>
+<text x="180" y="503" class="bold">50 usable rep　 ·　 Gate</text>
+</g>
+<g transform="translate(0 -20)"><image href="board.png" width="360" height="640" clip-path="url(#controls)"/></g>
+<g transform="translate(8 566)">
+<rect width="168" height="66" rx="10" class="navy" stroke="#56cbb7" stroke-width="2" filter="url(#shadow)"/>
+<path d="M153 12l4 4-4 4" class="arrow" style="stroke:#fff7e5"/>
+<image href="../../../frontend/seat-p1.svg" x="6" y="4" width="24" height="25"/>
+<text x="36" y="21" class="name white">Mira <tspan style="font-size:12px;fill:#82e8dd"> · You</tspan></text>
+<use href="#panglima" transform="translate(6 29) scale(.44)"/>
+<text x="36" y="39" class="detail white">Maju</text><text x="36" y="56" class="detail bold white">High Roller</text>
+</g>
+<g transform="translate(184 566)">
+<use href="#base"/><image href="../../../frontend/seat-p4.svg" x="6" y="4" width="24" height="25"/>
+<text x="36" y="21" class="name">Bot 3</text>
+<use href="#pendekar" transform="translate(6 29) scale(.44)"/>
+<text x="36" y="39" class="detail">Jaya</text><text x="36" y="56" class="detail bold">One and Only</text>
+</g>
+</svg>

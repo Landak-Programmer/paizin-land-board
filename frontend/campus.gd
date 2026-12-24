@@ -147,6 +147,18 @@ func _init(view: Dictionary) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 
 
+static func location_art(id: String) -> Texture2D:
+	if SYMBOLS.has(id):
+		return MARKS
+	if OBJECTS.has(id):
+		return PROPS
+	return MINIATURES.get(id)
+
+
+static func location_region(id: String, texture: Texture2D) -> Rect2:
+	return SYMBOLS.get(id, OBJECTS.get(id, Rect2(Vector2.ZERO, texture.get_size())))
+
+
 func _point(index: int) -> Vector2:
 	var side: float = 4.0 * index / game.Locations.size()
 	var edge := int(side)
@@ -294,7 +306,7 @@ func _fight_effects(won: bool) -> void:
 					draw_polyline([stem + Vector2(-side * 4, 9), stem + Vector2(side * 6, -13), stem + Vector2(side * 18, -34)], Color(0.08, 0.4, 0.36, fade), 2, true)
 		return
 	var fan := smoothstep(0.48, 0.66, t) - smoothstep(0.86, 1, t)
-	if fan > 0:
+	if fan * 95 >= 1.0:
 		var origin := Vector2(222, 275)
 		for i in 9:
 			var ray := Vector2.UP.rotated((i - 4) * 0.36)
@@ -304,7 +316,8 @@ func _fight_effects(won: bool) -> void:
 
 func _impact() -> void:
 	var burst := smoothstep(0.28, 0.34, effect_progress) - smoothstep(0.38, 0.5, effect_progress)
-	if burst > 0:
+	# Skip subpixel stars whose vertices can collapse during triangulation.
+	if burst * 31 >= 1.0:
 		var star := PackedVector2Array()
 		for i in 16:
 			var radius := 31 if i % 2 == 0 else 12
@@ -338,13 +351,15 @@ func _draw() -> void:
 		var special: bool = game.Locations[i].Kind == "special"
 		var tile := Rect2(p - footprint * Vector2(0.5, 0.43), footprint)
 		draw_texture_rect_region(KIT, tile, TILE)
+		if game.Phase == "location" and game.Actions and i == int(game.Players[int(game.Actor)].Position):
+			draw_rect(tile.grow(1), Color("#04584d"), false, 6)
+			draw_rect(tile.grow(1), Color("#fff195"), false, 3)
 		if gate:
 			draw_texture_rect_region(KIT, Rect2(p - Vector2(51, 61), Vector2(102, 65)), GATE)
 		var id: String = game.Locations[i].ID
-		var miniature: Texture2D = MINIATURES.get(id)
-		if miniature or SYMBOLS.has(id) or OBJECTS.has(id):
-			var texture := miniature if miniature else (MARKS if SYMBOLS.has(id) else PROPS)
-			var region: Rect2 = Rect2(Vector2.ZERO, miniature.get_size()) if miniature else SYMBOLS.get(id, OBJECTS.get(id))
+		var texture := location_art(id)
+		if texture:
+			var region := location_region(id, texture)
 			var extent := region.size * (minf(footprint.x, footprint.y) / maxf(region.size.x, region.size.y))
 			if i < game.Locations.size() / 4.0 or i > game.Locations.size() / 2.0:
 				extent *= 0.84

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="844" height="954">
+<style>text{font:bold 16px Arial,sans-serif;fill:#143f3b;text-anchor:middle}.light{fill:#fff9e7}.fine{font-size:13px;paint-order:stroke;stroke:#fff8de;stroke-width:3px;stroke-linejoin:round}</style>
+<defs>
+<clipPath id="grass"><rect x="636" y="78" width="208" height="131"/></clipPath>
+<clipPath id="menu"><rect x="207" y="13" width="52" height="44" rx="20"/></clipPath>
+<g id="scene">
+<g clip-path="url(#grass)"><image href="land-field.png" y="-140" width="844" height="475"/></g>
+<g clip-path="url(#menu)"><image href="land-field.png" x="-528" y="-72" width="844" height="475"/></g>
+<rect x="462" y="83" width="32" height="39" rx="8" stroke="#04584d" stroke-width="4" fill="none"/><rect x="462" y="83" width="32" height="39" rx="8" stroke="#fff195" stroke-width="2" fill="none"/>
+</g>
+<g id="main"><rect y="4" width="180" height="46" rx="23" fill="#12473f"/><rect width="180" height="46" rx="23" fill="#00695f" stroke="#57ccba" stroke-width="2"/></g>
+<g id="alt"><rect y="4" width="180" height="46" rx="23" fill="#976e48"/><rect width="180" height="46" rx="23" fill="#fff8de"/></g>
+</defs>
+<image href="land-field.png" width="844" height="475"/>
+<use href="#scene"/>
+<use href="#main" x="265" y="219"/><use href="#alt" transform="translate(457 219) scale(.68 1)"/>
+<text x="355" y="248" class="light">Conquer · 50 rep</text><text x="518" y="248">End turn</text>
+<g transform="translate(0,479)">
+<image href="duel-field.png" width="844" height="475"/>
+<use href="#scene"/>
+<use href="#main" x="236" y="219"/><use href="#alt" x="428" y="219"/>
+<text x="326" y="248" class="light">Pay Bot 1 · 5 rep</text><text x="518" y="248">Fight · 45% to win</text>
+<text class="fine" x="422" y="293">32 vs 32  ·  Strength ×2  ·  Intelligence ×1</text>
+<text class="fine" x="422" y="314">Win · Take over for 25 rep   /   Lose · Pay 10 rep</text>
+</g></svg>

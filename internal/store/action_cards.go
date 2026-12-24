@@ -1,27 +1,28 @@
 package store
 
+import "database/sql"
+
 type Card struct {
 	ID, Type, Definition string
 }
 
 // ProvisionActionCards adds shipped definitions without overwriting operator edits.
 func (s *Store) ProvisionActionCards(cards []Card) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.provision(func(tx *sql.Tx) error { return provisionActionCards(tx, cards) })
+}
+
+func provisionActionCards(tx *sql.Tx, cards []Card) error {
 	for _, code := range []string{"action", "global", "heroine"} {
-		if _, err = tx.Exec("INSERT INTO card_types(code) VALUES(?) ON CONFLICT DO NOTHING", code); err != nil {
+		if _, err := tx.Exec("INSERT INTO card_types(code) VALUES(?) ON CONFLICT DO NOTHING", code); err != nil {
 			return err
 		}
 	}
 	for _, card := range cards {
-		if _, err = tx.Exec("INSERT INTO action_cards(id,type_code,definition) VALUES(?,?,?) ON CONFLICT DO NOTHING", card.ID, card.Type, card.Definition); err != nil {
+		if _, err := tx.Exec("INSERT INTO action_cards(id,type_code,definition) VALUES(?,?,?) ON CONFLICT DO NOTHING", card.ID, card.Type, card.Definition); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) ActionCards() ([]Card, error) {

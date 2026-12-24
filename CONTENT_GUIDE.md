@@ -1,5 +1,7 @@
 # Authoring game content
 
+The server installs all shipped content when it creates a new database. The provisioning commands below are for manual catalog management.
+
 New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when a match starts.
 
 ## Locations

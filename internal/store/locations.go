@@ -1,6 +1,9 @@
 package store
 
-import "errors"
+import (
+	"database/sql"
+	"errors"
+)
 
 type Location struct {
 	ID, Name, Kind  string
@@ -35,11 +38,10 @@ func (s *Store) Locations() ([]Location, error) {
 
 // ProvisionLocations installs a complete board into an empty catalog.
 func (s *Store) ProvisionLocations(locations []Location) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.provision(func(tx *sql.Tx) error { return provisionLocations(tx, locations) })
+}
+
+func provisionLocations(tx *sql.Tx, locations []Location) error {
 	var count int
 	if err := tx.QueryRow("SELECT count(*) FROM locations").Scan(&count); err != nil {
 		return err
@@ -52,5 +54,5 @@ func (s *Store) ProvisionLocations(locations []Location) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

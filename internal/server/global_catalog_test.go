@@ -61,25 +61,11 @@ func TestSportsCalendarRewards(t *testing.T) {
 }
 
 func provisionedService(t *testing.T) *service {
-	db, err := store.Open(filepath.Join(t.TempDir(), "room.sqlite"))
+	db, err := store.OpenServer(filepath.Join(t.TempDir(), "room.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := db.ProvisionLocationKinds(); err != nil {
-		t.Fatal(err)
-	}
-	if err = db.ProvisionLocations(store.DefaultLocations()); err != nil {
-		t.Fatal(err)
-	}
-	if err = db.ProvisionPlayerChoices(store.DefaultPlayerChoices()); err != nil {
-		t.Fatal(err)
-	}
-	for _, rows := range [][]store.Card{store.DefaultActionCards(), store.DefaultGlobalCards(), store.DefaultHeroineCards()} {
-		if err = db.ProvisionActionCards(rows); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return &service{db: db, rules: engine.Rules{StartingReputation: 5, RequireGlobalCalendar: true}}
 }
 

@@ -33,12 +33,21 @@ type Room struct {
 var ErrConflict = errors.New("room changed")
 
 func Open(path string) (*Store, error) {
+	return openStore(path, false)
+}
+
+// OpenServer installs the shipped catalogs only when creating the server schema.
+func OpenServer(path string) (*Store, error) {
+	return openStore(path, true)
+}
+
+func openStore(path string, withDefaults bool) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = initialize(db, withDefaults); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -46,12 +55,9 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
-func migrate(db *sql.DB) error {
+
+func initialize(db *sql.DB, withDefaults bool) error {
 	if _, err := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000"); err != nil {
-		return err
-	}
-	files, err := schema.ReadDir("migrations")
-	if err != nil {
 		return err
 	}
 	tx, err := db.Begin()
@@ -61,6 +67,22 @@ func migrate(db *sql.DB) error {
 	defer tx.Rollback()
 	var version int
 	if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if err := migrate(tx, version); err != nil {
+		return err
+	}
+	if withDefaults && version == 0 {
+		if err := provisionDefaults(tx); err != nil {
+			return fmt.Errorf("install initial game content: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func migrate(tx *sql.Tx, version int) error {
+	files, err := schema.ReadDir("migrations")
+	if err != nil {
 		return err
 	}
 	if version > len(files) {
@@ -84,7 +106,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func RandomID(n int) string      { b := make([]byte, n); rand.Read(b); return hex.EncodeToString(b) }

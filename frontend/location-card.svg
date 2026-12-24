@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="438" viewBox="0 0 164 219">
+<defs>
+<clipPath id="gym"><rect x="9" y="9" width="146" height="122" rx="8"/></clipPath>
+<linearGradient id="wall" x2="0" y2="1"><stop stop-color="#77bdb6"/><stop offset="1" stop-color="#deebcd"/></linearGradient>
+<linearGradient id="floor" x2="0" y2="1"><stop stop-color="#ce8555"/><stop offset="1" stop-color="#fac980"/></linearGradient>
+<g id="window"><rect width="33" height="40" fill="#fff8d6" stroke="#46817f" stroke-width="2"/><path d="M1 35L29 1H15L1 19Z" fill="#fff"/><path d="M16 0V40M0 20H33" stroke="#8ac2ba" stroke-width="2"/></g>
+</defs>
+<rect x="1" y="1" width="162" height="217" rx="13" fill="#fff8e6" stroke="#24483f" stroke-width="2"/>
+<g clip-path="url(#gym)">
+<path fill="url(#wall)" d="M8 8H156V90H8Z"/>
+<use href="#window" x="14" y="21"/><use href="#window" x="109" y="21"/>
+<path fill="#347775" d="M6 66H160V87H6Z"/>
+<path fill="#f8efd2" d="M6 69H160V72H6Z"/>
+<path d="M9 86H155V132H9Z" fill="url(#floor)"/>
+<path d="M8 93H156M8 102H156M8 114H156M8 128H156M37 86L-9 132M60 86L36 132M82 86V132M104 86L128 132M127 86L173 132" fill="none" stroke="#ad653f" opacity=".58"/>
+<ellipse cx="82" cy="108" rx="62" ry="16" stroke="#fff2d6" fill="none" stroke-width="2"/>
+<path d="M0 10H166V15H0Z" fill="#386562"/>
+<path d="M16 15L52 15L-10 116V65ZM103 15H137L66 130H28Z" fill="#fff7d5" opacity=".21"/>
+</g>
+<path d="M34 7H130L125 18L130 29H34L39 18Z" fill="#af503b"/>
+
+</svg>

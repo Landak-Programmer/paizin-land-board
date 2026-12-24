@@ -1,6 +1,9 @@
 package store
 
-import "errors"
+import (
+	"database/sql"
+	"errors"
+)
 
 var ErrEmptyPlayerChoices = errors.New("ability, house and class catalogs must each contain at least one option")
 
@@ -34,15 +37,14 @@ func (s *Store) PlayerChoices() ([]PlayerChoice, error) {
 }
 
 func (s *Store) ProvisionPlayerChoices(choices []PlayerChoice) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.provision(func(tx *sql.Tx) error { return provisionPlayerChoices(tx, choices) })
+}
+
+func provisionPlayerChoices(tx *sql.Tx, choices []PlayerChoice) error {
 	for _, choice := range choices {
 		if _, err := tx.Exec(`INSERT INTO player_choices(category,id,name) VALUES(?,?,?) ON CONFLICT DO NOTHING`, choice.Category, choice.ID, choice.Name); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

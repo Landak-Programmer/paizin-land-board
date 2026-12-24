@@ -90,6 +90,7 @@ func playerNames(game engine.State) []string {
 }
 
 type liveView struct {
+	BotStep       bool `json:",omitempty"`
 	VotesRequired int
 	engine.View
 	Voters         []string

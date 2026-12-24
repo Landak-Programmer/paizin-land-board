@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="640" viewBox="0 0 736 640">
+<title>Mira’s hand before rolling and hovering Second Chance on the first throw</title>
+<style>
+text{font:600 12px Arial,sans-serif;text-anchor:middle;fill:#203345}
+.tag{font-size:11px}.light{fill:#fff7e5}.action{font-size:16px;fill:white}
+</style>
+<defs>
+<filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="2.4" flood-color="#172d27" flood-opacity=".48"/></filter>
+<image id="scene" href="roll-compact.png" width="360" height="640"/>
+<g id="paper">
+<rect x="-40" y="0" width="80" height="105" rx="9" fill="#f6f0dc" stroke="#838973" stroke-width="1.5" filter="url(#shadow)"/>
+<path d="M-39 81H39V96Q39 104 31 104H-31Q-39 104-39 96Z" fill="#d9dbc8"/>
+</g>
+<g id="shoe">
+<use href="#paper"/>
+<image href="../../../frontend/kasut-sukan.svg" x="-36" y="10" width="72" height="31"/>
+<text y="57">Kasut</text><text y="71">Sukan</text>
+<text class="tag" y="97">Before move</text>
+</g>
+<g id="chance">
+<use href="#paper"/>
+<image href="../../../frontend/second-chance.svg" x="-36" y="10" width="72" height="31"/>
+<text y="57">Second</text><text y="71">Chance</text>
+<text class="tag" y="97">First throw</text>
+</g>
+<g id="one">
+<use href="#paper"/>
+<image href="../../../frontend/langkah-terancang.svg" x="-36" y="10" width="72" height="31"/>
+<text y="57">Langkah</text><text y="71">Terancang</text>
+<text class="tag" y="97">Before roll</text>
+</g>
+<g id="die">
+<rect width="40" height="40" rx="7" fill="#fff9eb" stroke="#ae915e"/>
+<g fill="#285d50"><circle cx="10" cy="10" r="3"/><circle cx="20" cy="20" r="3"/><circle cx="30" cy="30" r="3"/></g>
+</g>
+</defs>
+<rect width="736" height="640" fill="#203345"/>
+<use href="#scene"/>
+<g opacity=".87">
+<use href="#shoe" transform="translate(251 325) rotate(8)"/>
+<use href="#chance" transform="translate(180 316)"/>
+</g>
+<g transform="translate(102 296) rotate(-5)">
+<rect x="-43" y="-3" width="86" height="111" rx="11" stroke="#9bf3cf" stroke-width="3" fill="#00695f"/>
+<use href="#one"/>
+<rect x="-40" y="79" width="80" height="27" rx="7" fill="#00695f"/>
+<text y="97" class="light">Play now</text>
+</g>
+<g transform="translate(376)">
+<use href="#scene"/>
+<rect x="87" y="508" width="118" height="48" rx="24" fill="#00695f" stroke="#99e9c9" stroke-width="2"/>
+<text x="146" y="538" class="action">Keep roll</text>
+<g transform="translate(130 204)" filter="url(#shadow)">
+<rect width="100" height="55" rx="9" fill="#f7edd2" stroke="#bba577"/>
+<use href="#die" x="7" y="7"/><use href="#die" x="53" y="7"/>
+<circle cx="17" cy="37" r="3" fill="#285d50"/><circle cx="37" cy="17" r="3" fill="#285d50"/>
+</g>
+<g opacity=".87">
+<use href="#one" transform="translate(109 325) rotate(-8)"/>
+<use href="#shoe" transform="translate(251 325) rotate(8)"/>
+</g>
+<g transform="translate(180 271)" filter="url(#shadow)">
+<rect x="-68" width="136" height="153" rx="12" fill="#fff7e5" stroke="#00695f" stroke-width="3"/>
+<image href="../../../frontend/second-chance.svg" x="-58" y="6" width="116" height="50"/>
+<text y="72" style="font-size:15px">Second Chance</text>
+<text y="93" style="font-weight:400">Reroll both dice.</text>
+<text y="108" style="font-weight:400">Keep the new roll.</text>
+<path d="M-67 116H67V141Q67 152 56 152H-56Q-67 152-67 141Z" fill="#00695f"/>
+<text class="action" y="140">Reroll</text>
+</g>
+<path transform="translate(210 399) rotate(-17)" d="M0 0V22L6 16L11 25L15 23L10 14L18 14Z" fill="white" stroke="#203345" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+</svg>

@@ -1,6 +1,7 @@
 extends Control
 
 const Art = preload("res://heroine_art.gd")
+const CardHand = preload("res://card_hand.gd")
 const Campus = preload("res://campus.gd")
 const CREAM := Color("#fff7df")
 const GOLD := Color("#ffcb70")
@@ -8,16 +9,16 @@ const DARK := Color("#103932")
 const MINT := Color("#a1dfc3")
 
 const ABILITY_DESCRIPTIONS := {
-	"the-scholar": "Start with 5 Strength and 15 Intelligence.",
-	"the-athlete": "Start with 15 Strength and 5 Intelligence.",
-	"high-roller": "Roll twice on your first movement throw and keep the higher total.",
-	"one-and-only": "Choose one heroine. Triple her encounter weight. Heart 2 needs 12 stat, date needs 2 items, Heart 5 needs 17 stat and awards 900. Others may date her first.",
-	"social-butterfly": "First Meet reaches Heart 2. Relationships stop at Heart 3.",
-	"rich-kid": "Start with 350 usable reputation.",
-	"king-of-the-hill": "+8 defending power in property fights.",
-	"school-bully": "+8 attacking power in property fights.",
-	"comeback-kid": "Gain 1 Strength and Intelligence after an attacking property loss, up to five times.",
-	"teachers-pet": "+50% usable reputation from positive Global rewards."
+	"the-scholar": "Start smarter but physically weaker.",
+	"the-athlete": "Start stronger but less book-smart.",
+	"high-roller": "Get an extra roll at the start of each turn. Keep the higher one.",
+	"one-and-only": "Meet your chosen heroine more often. Only she can be your partner.",
+	"social-butterfly": "Make friends faster, but you can’t date.",
+	"rich-kid": "Start with more reputation to spend.",
+	"king-of-the-hill": "Win fights more easily when defending your property.",
+	"school-bully": "Win fights more easily when attacking a rival’s property.",
+	"comeback-kid": "Grow stronger and smarter when you lose a fight over a rival’s property.",
+	"teachers-pet": "Earn more reputation from school events."
 }
 
 var origin := ""
@@ -36,6 +37,9 @@ var room := ""
 var request := HTTPRequest.new()
 var socket := WebSocketPeer.new()
 var authorized := false
+var bot_steps: Array[Dictionary] = []
+var bot_pause := 0.0
+var bot_motion: Tween
 var roll_button: Button
 var spinner: TextureRect
 var field: Control
@@ -163,18 +167,6 @@ func _style(color: Color) -> StyleBoxFlat:
 	box.set_corner_radius_all(10)
 	box.set_content_margin_all(6)
 	return box
-
-
-func _card_back(category: String) -> PanelContainer:
-	var panel := PanelContainer.new()
-	var colors := {"action": Color("#00695f"), "heroine": Color("#874b68"), "global": Color("#683f52")}
-	var box := _style(colors[category])
-	box.set_border_width_all(4)
-	box.border_color = MINT
-	box.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", box)
-	_label(panel, "PAIZIN LAND\n" + category.to_upper() + "\n•     •     •", 20, CREAM)
-	return panel
 
 
 func _card_art(texture: Texture2D, border: Color) -> PanelContainer:
@@ -321,12 +313,10 @@ func _show_next_global_announcement() -> void:
 	scroller.custom_minimum_size = Vector2(400, 190)
 	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	global_dialog.add_child(scroller)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroller.add_child(content)
 	var front := VBoxContainer.new()
+	front.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	front.add_theme_constant_override("separation", 16)
-	content.add_child(front)
+	scroller.add_child(front)
 	var heading := HBoxContainer.new()
 	front.add_child(heading)
 	var art := _card_art(preload("res://calendar.svg"), Color("#874b68"))
@@ -367,10 +357,6 @@ func _show_next_global_announcement() -> void:
 		# The common opening award is already described above. History keeps each receipt.
 		if detail != event.Title and not str(detail).begins_with("Winning ") and not (int(event.Number) == 1 and str(detail).ends_with(" received an Action card")):
 			_label(front, detail, 19, DARK)
-	var reverse := _card_back("global")
-	content.add_child(reverse)
-	reverse.hide()
-	var flip := global_dialog.add_button("Card back", false, "flip")
 	var dismiss := global_dialog.get_ok_button()
 	dismiss.text = "Dismiss"
 	var frame := _style(CREAM)
@@ -379,34 +365,26 @@ func _show_next_global_announcement() -> void:
 	frame.set_corner_radius_all(16)
 	frame.set_content_margin_all(20)
 	global_dialog.add_theme_stylebox_override("panel", frame)
-	for control in [flip, dismiss]:
-		control.custom_minimum_size = Vector2(196, 72)
-		control.add_theme_font_size_override("font_size", 20)
-		var face := _style(Color("#00695f") if control == dismiss else Color("#e8d6c7"))
-		face.set_corner_radius_all(18)
-		face.set_content_margin_all(22)
-		face.content_margin_left = 44 if control == flip else 53
-		face.content_margin_right = face.content_margin_left
-		face.border_width_bottom = 5
-		face.border_color = DARK if control == dismiss else Color("#bb9c83")
-		control.add_theme_stylebox_override("normal", face)
-		var hover := face.duplicate() as StyleBoxFlat
-		hover.bg_color = Color("#087e70")
-		control.add_theme_stylebox_override("hover", hover)
-		var down := face.duplicate() as StyleBoxFlat
-		down.bg_color = DARK
-		down.border_width_bottom = 1
-		control.add_theme_stylebox_override("pressed", down)
-		control.add_theme_color_override("font_color", Color.WHITE if control == dismiss else Campus.NAVY)
-		control.add_theme_color_override("font_hover_color", Color.WHITE)
-		control.add_theme_color_override("font_pressed_color", Color.WHITE)
-	global_dialog.custom_action.connect(func(action: String):
-		if action == "flip":
-			var showing_back := front.visible
-			front.visible = not showing_back
-			reverse.visible = showing_back
-			scroller.scroll_vertical = 0
-			flip.text = "Card front" if showing_back else "Card back")
+	dismiss.custom_minimum_size = Vector2(196, 72)
+	dismiss.add_theme_font_size_override("font_size", 20)
+	var face := _style(Color("#00695f"))
+	face.set_corner_radius_all(18)
+	face.set_content_margin_all(22)
+	face.content_margin_left = 53
+	face.content_margin_right = face.content_margin_left
+	face.border_width_bottom = 5
+	face.border_color = DARK
+	dismiss.add_theme_stylebox_override("normal", face)
+	var hover := face.duplicate() as StyleBoxFlat
+	hover.bg_color = Color("#087e70")
+	dismiss.add_theme_stylebox_override("hover", hover)
+	var down := face.duplicate() as StyleBoxFlat
+	down.bg_color = DARK
+	down.border_width_bottom = 1
+	dismiss.add_theme_stylebox_override("pressed", down)
+	dismiss.add_theme_color_override("font_color", Color.WHITE)
+	dismiss.add_theme_color_override("font_hover_color", Color.WHITE)
+	dismiss.add_theme_color_override("font_pressed_color", Color.WHITE)
 	global_blocker = Control.new()
 	global_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
 	global_blocker.gui_input.connect(func(event: InputEvent):
@@ -437,7 +415,7 @@ func _finish_global_announcement() -> void:
 		global_blocker = null
 	if pending_global_announcements.is_empty() and is_instance_valid(result_heading):
 		_reveal_result(result_heading)
-	if pending_global_announcements.is_empty() and is_instance_valid(roll_button):
+	if pending_global_announcements.is_empty() and is_instance_valid(roll_button) and not scroll.visible:
 		roll_button.call_deferred("grab_focus")
 	call_deferred("_show_next_global_announcement")
 
@@ -486,6 +464,7 @@ func _logout() -> void:
 
 
 func _lobby() -> void:
+	_reset_bot_steps()
 	_clear_outage()
 	status.text = ""
 	if busy:
@@ -523,7 +502,7 @@ func _lobby() -> void:
 
 
 # The login and entry screens share the campus, paper and raised controls.
-func _entry_paper(with_scroll: bool, setup: bool = false) -> VBoxContainer:
+func _entry_paper(with_scroll: bool, setup: bool = false, picker := false) -> VBoxContainer:
 	scroll.hide()
 	login_surface = Control.new()
 	add_child(login_surface)
@@ -548,7 +527,7 @@ func _entry_paper(with_scroll: bool, setup: bool = false) -> VBoxContainer:
 		if setup:
 			scroller.offset_left = 22
 			scroller.offset_right = -22
-			scroller.offset_top = 45
+			scroller.offset_top = 12 if picker else 45
 			scroller.offset_bottom = -12
 		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -575,8 +554,15 @@ func _entry_paper(with_scroll: bool, setup: bool = false) -> VBoxContainer:
 	var brand := VBoxContainer.new()
 	brand.add_theme_constant_override("separation", 0)
 	header.add_child(brand)
-	_label(brand, "PAIZIN LAND", 27 if setup else 33, Color("#fff4d6"))
-	_label(brand, "SETUP" if setup else "B O A R D   E D I T I O N", 13, Color("#b7d8c6"))
+	if picker:
+		var fit_header := func():
+			header_style.content_margin_top = 4 if login_surface.size.y < 900 else 20
+			header_style.content_margin_bottom = header_style.content_margin_top
+		login_surface.resized.connect(fit_header)
+		fit_header.call()
+	else:
+		_label(brand, "PAIZIN LAND", 27 if setup else 33, Color("#fff4d6"))
+		_label(brand, "SETUP" if setup else "B O A R D   E D I T I O N", 13, Color("#b7d8c6"))
 	body.set_meta("brand", brand)
 	return body
 
@@ -605,111 +591,112 @@ func _setup_path() -> String:
 	return "user://setup-%s-%s.cfg" % [account_id, room.validate_filename()]
 
 
-func _setup_steps(draft: Dictionary) -> Array:
-	var steps := ["ability", "house", "class", "confirm"]
-	if draft.get("ability") == "one-and-only":
-		steps.insert(1, "heroine")
-	return steps
-
-
-func _setup_navigate(game: Dictionary, draft: Dictionary, step: String) -> void:
-	if busy:
-		return
-	draft.step = step
+func _save_setup_draft(draft: Dictionary) -> void:
 	var config := ConfigFile.new()
 	config.set_value("student", "draft", draft)
-	var saved := config.save(_setup_path())
-	_clear()
-	_setup_screen(game, draft)
-	if saved != OK:
+	if config.save(_setup_path()) != OK:
 		status.text = "Keep this page open. Your choices couldn’t be saved on this device."
 
 
-func _setup_pick(game: Dictionary, draft: Dictionary, category: String, id: String) -> void:
-	draft[category] = id
-	if category == "ability" and id != "one-and-only":
-		draft.erase("heroine")
-	var steps := _setup_steps(draft)
-	_setup_navigate(game, draft, steps[steps.find(category) + 1])
+func _setup_focus(game: Dictionary, draft: Dictionary, id: String) -> void:
+	if busy:
+		return
+	draft.heroine = id
+	_save_setup_draft(draft)
+	_clear()
+	_setup_screen(game, false, draft)
 
 
-func _setup_screen(game: Dictionary, draft: Dictionary = {}) -> void:
+func _setup_screen(game: Dictionary, choosing_focus := false, draft: Dictionary = {}) -> void:
 	var actor := int(game.Actor)
-	var player: Dictionary = game.Players[actor]
 	var actions: Array = game.Actions if game.Actions else []
-	var category := "ready"
-	if not actions.is_empty():
-		category = str(actions[0].ID).get_slice(":", 1)
-	if player.get("Ability", "") == "" and game.has("SetupStats"):
-		if draft.is_empty():
-			var config := ConfigFile.new()
-			if config.load(_setup_path()) == OK:
-				draft = config.get_value("student", "draft", {})
-		category = draft.get("step", "ability")
-		if category not in _setup_steps(draft):
-			category = "ability"
-		draft.step = category
-		actions = []
-		if category == "heroine":
+	var category := "ready" if actions.is_empty() else str(actions[0].ID).get_slice(":", 1)
+	if game.Players[actor].get("Ability", "") == "" and game.has("SetupStats"):
+		var config := ConfigFile.new()
+		if draft.is_empty() and config.load(_setup_path()) == OK:
+			draft = config.get_value("student", "draft", {})
+		draft.erase("step")
+		category = "combined"
+		if choosing_focus:
+			category = "heroine"
+			actions = []
 			for heroine in (game.Heroines if game.Heroines else []):
-				actions.append({"ID": "select:heroine:" + heroine.ID, "Label": heroine.Config.Name})
-		else:
-			for choice in game.PlayerChoices:
-				if choice.Category == category:
-					actions.append({"ID": "select:" + category + ":" + choice.ID, "Label": "Choose " + category + ": " + choice.Name})
-		for action in actions:
-			action.callback = _setup_pick.bind(game, draft, category, str(action.ID).get_slice(":", 2))
+				actions.append({"ID": "select:heroine:" + heroine.ID, "Label": heroine.Config.Name,
+					"callback": _setup_focus.bind(game, draft, heroine.ID)})
 	else:
-		# Existing partially selected seats finish their original server steps.
+		# Partially confirmed seats finish their existing server actions.
 		actions = actions.duplicate(true)
 		for action in actions:
 			action.callback = _command.bind(action.ID, version)
 	_setup_choice_surface(game, actions, category, draft)
-	_button("Return to menu", _lobby)
-	_vote_controls(game)
+	var footer: Control = screen
+	if category in ["combined", "heroine"]:
+		footer = HBoxContainer.new()
+		footer.add_theme_constant_override("separation", 12)
+		screen.add_child(footer)
+	var back := _button("Return to menu", _lobby, footer)
+	if category in ["combined", "heroine"]:
+		_style_command(back)
+		back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		back.add_theme_stylebox_override("normal", _style(Color("#e2e9db")))
+	_vote_controls(game, footer)
 
 
-func _setup_review(content: VBoxContainer, game: Dictionary, draft: Dictionary) -> void:
-	_entry_label("Review your student profile", 25, content)
-	var piece := TextureRect.new()
-	piece.texture = Campus.PIECES[int(game.Actor)]
-	piece.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	piece.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	piece.custom_minimum_size.y = 96
-	content.add_child(piece)
-	var stats: Dictionary = game.SetupStats[draft.ability]
-	_entry_label("%d reputation  ·  %d Strength  ·  %d Intelligence" % [stats.Reputation, stats.Strength, stats.Intelligent], 18, content)
-	_entry_label(ABILITY_DESCRIPTIONS.get(draft.ability, ""), 17, content)
-	for step in _setup_steps(draft):
-		if step == "confirm":
-			continue
-		var selected := str(draft[step])
-		if step == "heroine":
-			selected = _buff_name(game, selected)
-		else:
-			for choice in game.PlayerChoices:
-				if choice.Category == step and choice.ID == selected:
-					selected = choice.Name
-					break
-		_entry_button("Edit %s  ·  %s" % [step, selected], _setup_navigate.bind(game, draft, step), content, true)
-	_entry_label("Your ability and focus are locked once you confirm." if draft.has("heroine") else "Your ability is locked once you confirm.", 17, content)
-	var choices := [draft.ability, draft.get("heroine", ""), draft.house, draft["class"]]
-	_entry_button("Confirm & Ready", _command.bind("setup:" + JSON.stringify(choices), version), content)
+func _setup_profile(content: VBoxContainer, game: Dictionary, draft: Dictionary) -> void:
+	var observed := version
+	var controls := HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 10)
+	content.add_child(controls)
+	var focus := _entry_button("Choose focus", func():
+		if not busy:
+			_clear()
+			_setup_screen(game, true, draft)
+	, controls, true)
+	focus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var confirm := _entry_button("Confirm & Ready", func():
+		var choices := [draft.ability, draft.get("heroine", ""), draft.house, draft["class"]]
+		_command("setup:" + JSON.stringify(choices), observed)
+	, controls)
+	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var update := func():
+		var needs_focus: bool = draft.get("ability") == "one-and-only"
+		if not needs_focus:
+			draft.erase("heroine")
+		focus.visible = needs_focus
+		if needs_focus:
+			focus.text = "Focus: " + _buff_name(game, draft.heroine) if draft.has("heroine") else "Choose focus"
+		confirm.visible = not needs_focus or draft.has("heroine")
+	for category in ["ability", "house", "class"]:
+		_setup_picker(content, game, category, draft, update)
+	content.move_child(controls, -1)
+	update.call()
 
 
 func _setup_choice_surface(game: Dictionary, actions: Array, category: String, draft: Dictionary) -> void:
 	masthead.hide()
-	var body := _entry_paper(true, true)
+	var picker := category in ["combined", "heroine"]
+	var body := _entry_paper(true, true, picker)
 	var brand: VBoxContainer = body.get_meta("brand")
 	var identity := HBoxContainer.new()
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
 	brand.add_child(identity)
+	if picker:
+		identity.add_theme_constant_override("separation", 9)
+		var heading := _label(identity, "  Choose focus" if category == "heroine" else "  Student setup", 25, CREAM)
+		heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var actor := int(game.Actor)
 	var mark := _seat_mark(actor)
 	mark.custom_minimum_size = Vector2(30, 30)
 	identity.add_child(mark)
 	var seat_name := _label(identity, "%s · You" % game.Players[actor].Name, 17, CREAM)
 	seat_name.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if picker:
+		seat_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		seat_name.clip_text = true
+		seat_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		seat_name.custom_minimum_size.x = 152
 	var inset := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		inset.add_theme_constant_override("margin_" + side, 18)
@@ -717,20 +704,25 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String, d
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
 	inset.add_child(content)
-	if not draft.is_empty():
-		var step := "ability" if category == "heroine" else category
-		var progress: Array[String] = []
-		for item in ["ability", "house", "class", "confirm"]:
-			progress.append(item.to_upper() if item == step else item.capitalize())
-		_entry_label("   ›   ".join(progress), 17, content)
-		if category != "ability" and category != "confirm":
-			var steps := _setup_steps(draft)
-			_entry_button("Back", _setup_navigate.bind(game, draft, steps[steps.find(category) - 1]), content, true)
-	if category == "confirm":
-		_setup_review(content, game, draft)
-	elif category == "ready":
+	if picker:
+		if category == "heroine":
+			_setup_focus_choices(content, game, actions, draft)
+		else:
+			_setup_profile(content, game, draft)
+		status.add_theme_color_override("font_color", Color("#893328"))
+		status.reparent(content)
+		screen.reparent(content)
+		var fit := func():
+			var compact := login_surface.size.y < 900
+			content.add_theme_constant_override("separation", 2 if compact else 10)
+			for side in ["top", "bottom"]:
+				inset.add_theme_constant_override("margin_" + side, 3 if compact else 14)
+		login_surface.resized.connect(fit)
+		fit.call()
+		return
+	if category == "ready":
 		_entry_label("Setup complete", 27, content)
-		_setup_selection_summary(content, game, actor, true)
+		_setup_selection_summary(content, game, actor)
 		_entry_label("Waiting for the other seats", 19, content)
 		for seat in game.Players.size():
 			var row := HBoxContainer.new()
@@ -749,61 +741,10 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String, d
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if not waiting:
 				_setup_ready_check(row)
-	elif category == "heroine":
-		_entry_label("Choose your focus", 27, content)
-		if draft.is_empty():
-			_setup_selection_summary(content, game, actor)
-		_entry_label("One and Only increases your chances of meeting her. Only she can become your partner.", 18, content)
-		var cards := GridContainer.new()
-		cards.columns = 2
-		cards.add_theme_constant_override("h_separation", 10)
-		cards.add_theme_constant_override("v_separation", 10)
-		content.add_child(cards)
-		for action in actions:
-			if str(action.ID).begins_with("select:heroine:"):
-				var id := str(action.ID).get_slice(":", 2)
-				var pick := _entry_button(_buff_name(game, id), action.callback, cards)
-				pick.accessibility_name = action.Label
-				pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				pick.custom_minimum_size.y = 158
-				pick.icon = Art.texture(id, "portrait")
-				pick.expand_icon = true
-				pick.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				pick.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-				pick.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	elif category in ["house", "class"]:
-		_entry_label("Choose your " + category, 27, content)
-		var selected_names: Array[String] = []
-		for previous in (["ability"] if category == "house" else ["ability", "house"]):
-			var selected: String = draft.get(previous, game.Players[actor].get(previous.capitalize(), ""))
-			for option in game.get("PlayerChoices", []):
-				if option.Category == previous and option.ID == selected:
-					selected_names.append(previous.capitalize() + ": " + str(option.Name))
-					break
-		_entry_label("  •  ".join(selected_names), 16, content)
-		var contest := "Compete together at Sports Day." if category == "house" else "Compete together in the final exam."
-		_entry_label(contest + " You can share a %s and change it before rolling." % category, 18, content)
-		for action in actions:
-			var prefix := "select:" + category + ":"
-			if str(action.ID).begins_with(prefix):
-				var choice_id := str(action.ID).trim_prefix(prefix)
-				var choice_name := str(action.Label)
-				for option in game.get("PlayerChoices", []):
-					if option.Category == category and option.ID == choice_id:
-						choice_name = str(option.Name)
-						break
-				var matches: Array[String] = []
-				for heroine in (game.Heroines if game.Heroines else []):
-					var modifiers = heroine.Config.get(category.capitalize() + "Modifiers")
-					if modifiers and modifiers.get(choice_id, 0) > 0:
-						matches.append(heroine.Config.Name)
-				var hint := "Meet %s more often" % ", ".join(matches) if matches else ""
-				_setup_school_tile(content, action, category, choice_id, choice_name, hint)
 	else:
-		_entry_label("Choose your ability", 27, content)
-		_entry_label("New here? Try Rich Kid for extra reputation or High Roller for better rolls.", 18, content)
+		_entry_label("Choose your " + category, 27, content)
 		for action in actions:
-			_setup_ability_tile(content, str(action.ID).get_slice(":", 2), action)
+			_entry_button(action.Label, action.callback, content)
 
 	var backing := PanelContainer.new()
 	var dark_face := _style(Color("#103932"))
@@ -817,7 +758,32 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String, d
 	screen.reparent(existing)
 
 
-func _setup_selection_summary(content: VBoxContainer, game: Dictionary, actor: int, complete: bool = false) -> void:
+func _setup_focus_choices(content: VBoxContainer, game: Dictionary, actions: Array, draft: Dictionary) -> void:
+	var cards := GridContainer.new()
+	cards.columns = 2
+	cards.add_theme_constant_override("h_separation", 10)
+	cards.add_theme_constant_override("v_separation", 10)
+	content.add_child(cards)
+	for action in actions:
+		if str(action.ID).begins_with("select:heroine:"):
+			var id := str(action.ID).get_slice(":", 2)
+			var pick := _entry_button(_buff_name(game, id), action.callback, cards)
+			pick.accessibility_name = action.Label
+			pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pick.custom_minimum_size.y = 158
+			pick.icon = Art.texture(id, "portrait")
+			pick.expand_icon = true
+			pick.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			pick.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			pick.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if not draft.is_empty():
+		_entry_button("Back to setup", func():
+			_clear()
+			_setup_screen(game, false, draft)
+		, content, true)
+
+
+func _setup_selection_summary(content: VBoxContainer, game: Dictionary, actor: int) -> void:
 	var panel := PanelContainer.new()
 	var face := _style(Color("#fffdf6"))
 	face.set_border_width_all(1)
@@ -838,34 +804,30 @@ func _setup_selection_summary(content: VBoxContainer, game: Dictionary, actor: i
 			break
 	var selected := _entry_label("Ability: " + ability_name, 18, details)
 	selected.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	if complete:
-		for category in ["house", "class"]:
-			var choice_id := str(game.Players[actor].get(category.capitalize(), ""))
-			var choice_name := choice_id
-			for option in game.get("PlayerChoices", []):
-				if option.Category == category and option.ID == choice_id:
-					choice_name = str(option.Name)
-					break
-			var choice := _entry_label(category.capitalize() + ": " + choice_name, 16, details)
-			choice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var focus_id := str(game.Players[actor].get("PreferredHeroine", ""))
-		if focus_id != "":
-			var focus_name := focus_id.capitalize()
-			for heroine in game.get("Heroines", []):
-				if heroine.ID == focus_id:
-					focus_name = str(heroine.Config.Name)
-					break
-			var focus := _entry_label("Focus: " + focus_name, 16, details)
-			focus.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var ready_row := HBoxContainer.new()
-		details.add_child(ready_row)
-		_setup_ready_check(ready_row)
-		var ready := _entry_label("Ready", 17, ready_row)
-		ready.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	else:
-		var next := _entry_label("Focus now  ·  House and class next", 15, details)
-		next.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for category in ["house", "class"]:
+		var choice_id := str(game.Players[actor].get(category.capitalize(), ""))
+		var choice_name := choice_id
+		for option in game.get("PlayerChoices", []):
+			if option.Category == category and option.ID == choice_id:
+				choice_name = str(option.Name)
+				break
+		var choice := _entry_label(category.capitalize() + ": " + choice_name, 16, details)
+		choice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var focus_id := str(game.Players[actor].get("PreferredHeroine", ""))
+	if focus_id != "":
+		var focus_name := focus_id.capitalize()
+		for heroine in game.get("Heroines", []):
+			if heroine.ID == focus_id:
+				focus_name = str(heroine.Config.Name)
+				break
+		var focus := _entry_label("Focus: " + focus_name, 16, details)
+		focus.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var ready_row := HBoxContainer.new()
+	details.add_child(ready_row)
+	_setup_ready_check(ready_row)
+	var ready := _entry_label("Ready", 17, ready_row)
+	ready.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lock := Control.new()
 	lock.custom_minimum_size = Vector2(28, 32)
 	lock.draw.connect(func():
@@ -885,118 +847,162 @@ func _setup_ready_check(parent: Node) -> void:
 	parent.add_child(check)
 
 
-func _setup_school_tile(content: VBoxContainer, action: Dictionary, category_id: String, choice_id: String, choice_name: String, effect: String) -> void:
-	var tile := PanelContainer.new()
-	var face := _style(Color("#fffdf6"))
-	face.set_border_width_all(1)
-	face.border_color = Color("#93b4a4")
-	face.set_content_margin_all(16)
-	tile.add_theme_stylebox_override("panel", face)
-	content.add_child(tile)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	tile.add_child(body)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	body.add_child(row)
-	var roof := Control.new()
-	roof.custom_minimum_size = Vector2(78, 78)
-	roof.draw.connect(func():
-		roof.draw_rect(Rect2(0, 0, 78, 78), Color("#dcece2"))
-		var ink := Color("#174d43")
-		if category_id == "class":
-			roof.draw_colored_polygon(PackedVector2Array([Vector2(10, 35), Vector2(63, 35), Vector2(70, 43), Vector2(16, 43)]), Color("#ba7957"))
-			roof.draw_polyline(PackedVector2Array([Vector2(10, 35), Vector2(63, 35), Vector2(70, 43), Vector2(16, 43), Vector2(10, 35)]), ink, 2, true)
-			roof.draw_line(Vector2(18, 43), Vector2(18, 66), ink, 2)
-			roof.draw_line(Vector2(64, 43), Vector2(64, 66), ink, 2)
-			roof.draw_colored_polygon(PackedVector2Array([Vector2(23, 25), Vector2(38, 22), Vector2(51, 27), Vector2(36, 30)]), Color("#fff7e5"))
-			return
-		roof.draw_colored_polygon(PackedVector2Array([Vector2(9, 32), Vector2(39, 10), Vector2(69, 32)]), Color("#ba6049"))
-		roof.draw_polyline(PackedVector2Array([Vector2(9, 32), Vector2(39, 10), Vector2(69, 32)]), ink, 2, true)
-		roof.draw_rect(Rect2(16, 32, 46, 32), Color("#fff7e5"))
-		roof.draw_rect(Rect2(16, 32, 46, 32), ink, false, 2)
-		roof.draw_line(Vector2(39, 35), Vector2(39, 64), ink, 2))
-	row.add_child(roof)
-	var details := VBoxContainer.new()
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(details)
-	var category := _entry_label(category_id.to_upper(), 14, details)
-	category.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var name_label := _entry_label(choice_name, 23, details)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var hint := _entry_label(effect, 15, details)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+func _school_mark(category_id: String, choice_id: String, choice_name: String) -> Control:
 	var shield := Control.new()
-	shield.custom_minimum_size = Vector2(90, 78) if category_id == "class" else Vector2(55, 78)
+	shield.custom_minimum_size = Vector2(90, 68) if category_id == "class" else Vector2(49, 68)
 	shield.draw.connect(func():
 		var ink := Color("#174d43")
 		if category_id == "class":
-			var plaque_color := Color("#d2ac69")
-			if choice_id == "usaha":
-				plaque_color = Color("#a9bfa8")
-			elif choice_id == "jaya":
-				plaque_color = Color("#b7c8ca")
-			elif choice_id == "maju":
-				plaque_color = Color("#cba99d")
-			shield.draw_rect(Rect2(0, 12, 90, 44), plaque_color)
+			shield.draw_rect(Rect2(0, 12, 90, 44), Color("#b7c8ca"))
 			shield.draw_rect(Rect2(0, 12, 90, 44), ink, false, 2)
 			shield.draw_rect(Rect2(5, 20, 80, 28), Color("#fff7e5"))
-			if choice_id == "usaha":
-				for x in [12, 24, 36, 48, 60, 72]:
-					shield.draw_line(Vector2(x, 15), Vector2(x + 4, 19), ink, 1)
-			elif choice_id == "jaya":
-				for x in [14, 30, 46, 62, 78]:
-					shield.draw_circle(Vector2(x, 17), 2, ink)
-			elif choice_id == "maju":
-				shield.draw_line(Vector2(8, 16), Vector2(82, 16), ink, 1)
-				shield.draw_line(Vector2(8, 52), Vector2(82, 52), ink, 1)
-			shield.draw_string(ThemeDB.fallback_font, Vector2(5, 40), choice_name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 80, 18, ink)
+			shield.draw_string(ThemeDB.fallback_font, Vector2(5, 40), choice_name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 80, 17, ink)
 			return
+		shield.draw_set_transform(Vector2.ZERO, 0, Vector2(0.9, 0.9))
 		var outer := PackedVector2Array([Vector2(5, 7), Vector2(50, 7), Vector2(50, 40), Vector2(45, 54), Vector2(27, 69), Vector2(10, 54), Vector2(5, 40)])
 		var shield_color := Color("#d2ac69")
-		if choice_id == "panglima":
+		if choice_id == "pewira":
 			shield_color = Color("#9bbac4")
 		elif choice_id == "pendekar":
 			shield_color = Color("#b5c6a1")
-		elif choice_id == "pewira":
+		elif choice_id == "pahlawan":
 			shield_color = Color("#d2b3a5")
 		shield.draw_colored_polygon(outer, shield_color)
 		shield.draw_polyline(outer + PackedVector2Array([outer[0]]), ink, 2, true)
-		if choice_id == "panglima":
+		if choice_id == "pewira":
 			for x in [18, 27, 36]:
 				shield.draw_line(Vector2(x, 18), Vector2(x, 49), ink, 3)
 		elif choice_id == "pendekar":
 			shield.draw_circle(Vector2(27, 34), 13, Color("#5c8069"))
 			shield.draw_circle(Vector2(27, 34), 6, Color("#e3ebd9"))
-		elif choice_id == "pewira":
+		elif choice_id == "pahlawan":
 			shield.draw_colored_polygon(PackedVector2Array([Vector2(27, 18), Vector2(40, 34), Vector2(27, 50), Vector2(14, 34)]), Color("#946a68"))
 			shield.draw_line(Vector2(20, 34), Vector2(34, 34), Color("#fff7e5"), 3)
 		else:
 			shield.draw_polyline(PackedVector2Array([Vector2(13, 25), Vector2(27, 36), Vector2(42, 25)]), Color("#ba6049"), 4, true)
 			shield.draw_polyline(PackedVector2Array([Vector2(13, 37), Vector2(27, 48), Vector2(42, 37)]), Color("#ba6049"), 4, true))
-	row.add_child(shield)
-	_entry_button(action.Label, action.callback, body)
+	return shield
 
 
-func _setup_ability_tile(content: VBoxContainer, ability_id: String, action: Dictionary) -> void:
-	var tile := PanelContainer.new()
-	var face := _style(Color("#fffdf6"))
-	face.set_border_width_all(1)
-	face.border_color = Color("#93b4a4")
-	face.set_content_margin_all(16)
-	tile.add_theme_stylebox_override("panel", face)
-	content.add_child(tile)
-	var tile_body := VBoxContainer.new()
-	tile_body.add_theme_constant_override("separation", 12)
-	tile.add_child(tile_body)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	tile_body.add_child(row)
+func _setup_school_choice(icon: Button, category: String, choice_id: String, choice_name: String) -> void:
+	var badge := _school_mark(category, choice_id, choice_name)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.add_child(badge)
+	badge.set_anchors_preset(Control.PRESET_CENTER)
+	badge.position = (icon.size - badge.custom_minimum_size) / 2
+	if category == "class":
+		return
+	badge.position.y -= 13
+	var name_label := _entry_label(choice_name, 17, icon)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	name_label.offset_top = -31
+	icon.toggled.connect(func(active: bool):
+		name_label.add_theme_color_override("font_color", Color.WHITE if active else Color("#174d43")))
+
+
+func _school_hint(game: Dictionary, category: String, choice_id: String) -> String:
+	var matches: Array[String] = []
+	for heroine in (game.Heroines if game.Heroines else []):
+		var modifiers = heroine.Config.get(category.capitalize() + "Modifiers")
+		if modifiers and modifiers.get(choice_id, 0) > 0:
+			matches.append(heroine.Config.Name)
+	return "Meet %s more often." % ", ".join(matches) if matches else ""
+
+
+func _setup_picker(content: VBoxContainer, game: Dictionary, category: String, draft: Dictionary, update: Callable) -> void:
+	var ability := category == "ability"
+	if not ability:
+		var line := ColorRect.new()
+		line.color = Color("#c7cbb6")
+		line.custom_minimum_size.y = 2
+		content.add_child(line)
+	var heading := HBoxContainer.new()
+	content.add_child(heading)
+	var title := _entry_label(category.capitalize(), 21, heading)
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var summary := _entry_label("", 21 if ability else 18, heading)
+	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var grid := GridContainer.new()
+	grid.columns = 5 if ability else 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	content.add_child(grid)
+	var effect: Label
+	if ability:
+		effect = _entry_label("", 18, content)
+		# Reserve both lines so changing abilities never shifts the choices below.
+		effect.custom_minimum_size.y = 2 * effect.get_line_height() + effect.get_theme_constant("line_spacing")
+	var group := ButtonGroup.new()
+	var selected := 0
+	var choices: Array = game.PlayerChoices.filter(func(choice): return choice.Category == category)
+	var order: Array = {
+		"house": ["pahlawan", "pewira", "pendekar", "panglima"],
+		"class": ["budi", "maju", "jaya", "usaha"],
+	}.get(category, [])
+	# Leave any extra catalog choices in their original order after the named ones.
+	var position := 0
+	for id in order:
+		var index := choices.find_custom(func(choice): return choice.ID == id)
+		if index >= 0:
+			choices.insert(position, choices.pop_at(index))
+			position += 1
+	for choice in choices:
+		var choice_id := str(choice.ID)
+		var choice_name := str(choice.Name)
+		if choice_id == draft.get(category, ""):
+			selected = grid.get_child_count()
+		var icon := Button.new()
+		icon.accessibility_name = choice_name
+		icon.toggle_mode = true
+		icon.button_group = group
+		icon.custom_minimum_size = Vector2(80, 100 if category == "house" else 80)
+		icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var face := _style(Color("#fffdf6"))
+		face.set_border_width_all(2)
+		face.border_color = Color("#adc7b9")
+		icon.add_theme_stylebox_override("normal", face)
+		icon.add_theme_stylebox_override("hover", _style(Color("#dcece2")))
+		icon.add_theme_stylebox_override("pressed", _style(Color("#00695f")))
+		icon.add_theme_stylebox_override("hover_pressed", _style(Color("#00695f")))
+		grid.add_child(icon)
+		if ability:
+			_setup_ability_mark(icon, choice_id)
+		else:
+			_setup_school_choice(icon, category, choice_id, choice_name)
+		icon.toggled.connect(func(active: bool):
+			if not active:
+				return
+			draft[category] = choice_id
+			if ability:
+				summary.text = choice_name
+				effect.text = ABILITY_DESCRIPTIONS.get(choice_id, "")
+			else:
+				summary.text = _school_hint(game, category, choice_id))
+		icon.pressed.connect(func():
+			update.call()
+			_save_setup_draft(draft))
+	grid.get_child(selected).button_pressed = true
+	if category != "house":
+		var fit_tiles := func():
+			for tile in grid.get_children():
+				tile.custom_minimum_size.y = 66 if login_surface.size.y < 900 else 80
+		login_surface.resized.connect(fit_tiles)
+		fit_tiles.call()
+
+
+func _setup_ability_mark(icon: Control, ability_id: String) -> Control:
 	var mark := Control.new()
-	mark.custom_minimum_size = Vector2(78, 78)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.add_child(mark)
+	mark.size = Vector2(78, 78)
+	if icon is Button:
+		mark.set_anchors_preset(Control.PRESET_CENTER)
+		mark.position = (icon.size - mark.size) / 2
+		icon.toggled.connect(func(_active: bool): mark.queue_redraw())
 	mark.draw.connect(func():
-		mark.draw_rect(Rect2(0, 0, 78, 78), Color("#dcece2"))
-		var ink := Color("#174d43")
+		var ink := Color.WHITE if icon is Button and icon.button_pressed else Color("#174d43")
 		if ability_id == "the-scholar":
 			mark.draw_polyline(PackedVector2Array([Vector2(14, 55), Vector2(14, 22), Vector2(29, 18), Vector2(39, 23), Vector2(49, 18), Vector2(64, 22), Vector2(64, 55), Vector2(49, 51), Vector2(39, 56), Vector2(29, 51), Vector2(14, 55)]), ink, 2.5, true)
 			mark.draw_line(Vector2(39, 23), Vector2(39, 56), ink, 2.5)
@@ -1037,15 +1043,7 @@ func _setup_ability_tile(content: VBoxContainer, ability_id: String, action: Dic
 			mark.draw_circle(Vector2(50, 29), 8, ink, false, 3)
 			mark.draw_arc(Vector2(29, 54), 14, PI, TAU, 20, ink, 3, true)
 			mark.draw_arc(Vector2(50, 54), 14, PI, TAU, 20, ink, 3, true))
-	row.add_child(mark)
-	var details := VBoxContainer.new()
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(details)
-	var name_label := _entry_label(str(action.Label).trim_prefix("Choose ability: "), 23, details)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var description := _entry_label(ABILITY_DESCRIPTIONS.get(ability_id, ""), 17, details)
-	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_entry_button(action.Label, action.callback, tile_body)
+	return mark
 
 
 func _entry_paper_style() -> StyleBoxFlat:
@@ -1101,7 +1099,6 @@ func _main_menu() -> void:
 	for play in [solo, friends]:
 		play.custom_minimum_size.y = 75
 		play.add_theme_font_size_override("font_size", 22)
-	_entry_label("Play solo against three bots.", 18).custom_minimum_size.y = 56
 	continue_button = _entry_button("Continue Game", _menu_action.bind("games"))
 	continue_button.visible = not saved_games.is_empty()
 	var links := HBoxContainer.new()
@@ -1194,17 +1191,8 @@ func _menu_action(action: String) -> void:
 			else:
 				_entry_label(account_name, 22)
 				_entry_button("Change nickname", _menu_action.bind("rename"))
-				var prefs := ConfigFile.new()
-				prefs.load(_guide_path())
-				var skip := bool(prefs.get_value("display", "skip_intro", false))
-				_entry_button("Match introduction  ·  " + ("Off" if skip else "On"), func():
-					prefs.set_value("display", "skip_intro", not skip)
-					prefs.save(_guide_path())
-					_menu_action("settings")
-				, screen, true)
 				_entry_label("Your games are saved automatically. To keep access on another device, create a private link before clearing site data.")
 				_entry_button("Create recovery link", _post.bind("/recovery", {}))
-			_entry_button("Replay tutorial", _replay_guide, screen, true)
 		"legacy":
 			_entry_label("Restore an existing account", 24)
 			_entry_label("Only for returning players with a private Paizin Land account token. Never enter a room code here.")
@@ -1234,12 +1222,9 @@ func _show_guide() -> void:
 	_entry_label("How to Play", 26)
 	for lesson in [
 		[preload("res://piece-p1.svg"), "Goal", "Finish the school year with the most reputation."],
-		[preload("res://command.svg"), "Movement", "Roll two dice. Doubles add another throw. Pass Gate to gain 200 reputation."],
 		[preload("res://canteen.svg"), "Locations", "Conquer open spaces. On a rival’s property, pay or fight if eligible."],
-		[preload("res://bas-sekolah.svg"), "Actions", "Cards can take effect immediately, trigger later or stay in your hand for you to use."],
-		[preload("res://flower.svg"), "Friendships", "Meet heroines to gain hearts, reputation and special abilities."],
-		[preload("res://calendar.svg"), "School calendar", "Global events advance the school year. Event 25 ends the game."],
-		[preload("res://history.svg"), "Final score", "Add usable, claimable and non-usable reputation. Tied leaders share the win."]
+		[preload("res://bas-sekolah.svg"), "Actions", "Use cards to help yourself or hinder rivals."],
+		[preload("res://flower.svg"), "Friendships", "Meet heroines to gain hearts, reputation and special abilities."]
 	]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
@@ -1255,13 +1240,6 @@ func _show_guide() -> void:
 		row.add_child(copy)
 		_entry_label(lesson[1], 21, copy).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_entry_label(lesson[2], 18, copy).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_entry_button("Replay tutorial", _replay_guide)
-
-
-func _replay_guide() -> void:
-	_enable_tutorial()
-	_lobby()
-	status.text = "Guidance will appear on your next turn."
 
 
 func _copy(text: String) -> void:
@@ -1299,29 +1277,16 @@ func _show_games(games: Array) -> void:
 		games_list.remove_child(child)
 		child.queue_free()
 	if games.is_empty():
-		_entry_label("Create a room or join with a code to get started.", 16, games_list)
+		_entry_label("No games in progress.", 16, games_list)
 		return
-	var sections := ["Your turn", "Waiting for others", "Waiting rooms", "Completed", "Abandoned"]
-	for section in sections:
+	for section in ["Your turn", "Waiting for others"]:
 		var heading := false
 		for game in games:
-			var group := "Your turn" if game.YourTurn else "Waiting for others"
-			var detail := str(game.Phase).replace("-", " ").capitalize()
-			match game.Phase:
-				"waiting":
-					group = "Waiting rooms"
-					detail = "%d/4  •  Host %s" % [game.Names.size(), game.Names[0]]
-				"finished":
-					group = "Completed"
-					detail = "Won by " + _seat_names(game.Names, game.Winners)
-				"abandoned":
-					group = "Abandoned"
-					detail = "Ended without a winner"
-				_:
-					if not game.YourTurn and game.DecisionMakers:
-						detail += "  •  Waiting for " + _seat_names(game.Names, game.DecisionMakers)
-			if group != section:
+			if game.YourTurn != (section == "Your turn"):
 				continue
+			var detail := str(game.Phase).replace("-", " ").capitalize()
+			if not game.YourTurn and game.DecisionMakers:
+				detail += "  •  Waiting for " + _seat_names(game.Names, game.DecisionMakers)
 			if not heading:
 				_entry_label(section, 19, games_list)
 				heading = true
@@ -1408,19 +1373,21 @@ func _center_entry_confirmation() -> void:
 		confirmation.popup_centered(confirmation.size)
 
 
-func _vote_controls(game: Dictionary) -> void:
+func _vote_controls(game: Dictionary, footer: Control = null) -> void:
 	var voters: Array = game.Voters
 	var voted := voters.has(game.Players[int(game.Actor)].Name)
 	var path := "/rooms/" + room + "/abandon"
 	var required := int(game.VotesRequired)
-	var progress := _label(screen, "%d/%d votes to abandon" % [voters.size(), required], 19, CREAM)
-	progress.draw.connect(func():
-		for i in required:
-			var point := Vector2(18 + i * 17, progress.size.y / 2)
-			progress.draw_circle(point, 6, MINT, i < voters.size(), 2, true))
+	var compact := footer != null and footer != screen
+	if not compact:
+		var progress := _label(screen, "%d/%d votes to abandon" % [voters.size(), required], 19, CREAM)
+		progress.draw.connect(func():
+			for i in required:
+				var point := Vector2(18 + i * 17, progress.size.y / 2)
+				progress.draw_circle(point, 6, MINT, i < voters.size(), 2, true))
 	if not voters.is_empty():
-		_label(screen, ", ".join(voters), 17, MINT)
-		_label(screen, "A game action clears all votes.", 16)
+		_label(screen, ", ".join(voters), 17, DARK if compact else MINT)
+		_label(screen, "A game action clears all votes.", 16, DARK if compact else CREAM)
 	var vote: Button
 	if voted:
 		vote = _button("Withdraw my vote", _post.bind(path, {"Version": version, "Approve": false}))
@@ -1428,6 +1395,12 @@ func _vote_controls(game: Dictionary) -> void:
 		var message := "End this game without a winner?" if required == 1 else "%d votes end this game without a winner.\nThe next game action clears all votes." % required
 		vote = _button("Vote to abandon", _confirm_action.bind("Vote to abandon", message, path, {"Version": version, "Approve": true}))
 	_style_command(vote)
+	if compact:
+		vote.text += "\n%d/%d votes" % [voters.size(), required]
+		vote.reparent(footer)
+		vote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vote.add_theme_stylebox_override("normal", _style(Color("#e2e9db")))
+		return
 	vote.draw.connect(func():
 		var box := Rect2(18, vote.size.y / 2 - 9, 19, 19)
 		vote.draw_rect(box, DARK, false, 2)
@@ -1519,7 +1492,7 @@ func _response(result: int, code: int, _headers: PackedStringArray, body: Packed
 		recovery_code = payload.code
 		_menu_action("recovery")
 	elif pending_path == "/games":
-		saved_games = payload.Games
+		saved_games = payload.Games.filter(func(game): return game.Phase not in ["waiting", "finished", "abandoned"])
 		if menu_page == "home":
 			continue_button.visible = not saved_games.is_empty()
 		elif menu_page == "games":
@@ -1592,6 +1565,7 @@ func _disconnected() -> void:
 
 
 func _connect_room() -> void:
+	_reset_bot_steps()
 	if rejoin:
 		rejoin.disabled = true
 		rejoin.text = "Rejoining…"
@@ -1599,6 +1573,19 @@ func _connect_room() -> void:
 	socket = WebSocketPeer.new()
 	socket.inbound_buffer_size = 1048576
 	socket.connect_to_url("wss://" + origin.trim_prefix("https://") + "/api/watch")
+
+
+func _reset_bot_steps() -> void:
+	bot_steps.clear()
+	bot_pause = 0.0
+	bot_motion = null
+
+
+func _display_view(data: Dictionary) -> void:
+	finished = data.get("Phase", "") in ["finished", "abandoned"]
+	if finished:
+		scroll.scroll_vertical = 0
+	_render(data)
 
 
 func _process(delta: float) -> void:
@@ -1630,13 +1617,32 @@ func _process(delta: float) -> void:
 			_clear_outage()
 			if not busy:
 				status.text = ""
-			finished = data.get("Phase", "") in ["finished", "abandoned"]
-			if finished:
-				scroll.scroll_vertical = 0
-			_render(data)
-			if finished:
+			# The last packet is the committed, playable view. A refresh of that
+			# version can update votes without cutting a moving piece short.
+			if not bot_steps.is_empty() and not bot_steps.back().get("BotStep", false):
+				if data.get("Version") == bot_steps.back().get("Version") and data.get("Phase") == bot_steps.back().get("Phase"):
+					bot_steps[-1] = data
+					continue
+				_reset_bot_steps()
+			if data.get("BotStep", false) or not bot_steps.is_empty():
+				bot_steps.append(data)
+			else:
+				_display_view(data)
+				if finished:
+					return
+	if not bot_steps.is_empty() and not bot_steps.back().get("BotStep", false):
+		if socket.get_ready_state() != WebSocketPeer.STATE_CLOSED or bot_steps.back().get("Phase") == "finished":
+			if is_instance_valid(global_dialog) or (bot_motion and bot_motion.is_running()):
 				return
+			if bot_pause > 0:
+				if not scroll.visible:
+					bot_pause -= delta
+				return
+			bot_motion = null
+			_display_view(bot_steps.pop_front())
+			return
 	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		_reset_bot_steps()
 		authorized = false
 		if socket.get_close_code() == 1008:
 			if socket.get_close_reason() == "Invalid token":
@@ -1856,8 +1862,10 @@ func _render(game: Dictionary) -> void:
 		_entry_label(" · ".join(game.Names), 19)
 		_entry_button("Return to menu", _lobby)
 		return
-	if setup_room == room and FileAccess.file_exists(_setup_path()):
-		DirAccess.remove_absolute(_setup_path())
+	if setup_room == room:
+		setup_room = ""
+		if FileAccess.file_exists(_setup_path()):
+			DirAccess.remove_absolute(_setup_path())
 	var scored: bool = game.Phase == "finished"
 	var playing: bool = game.Phase not in ["setup", "finished"]
 	if playing:
@@ -1892,7 +1900,10 @@ func _render(game: Dictionary) -> void:
 			if int(global_event.Number) > last_global_announcement:
 				last_global_announcement = int(global_event.Number)
 				pending_global_announcements.append(global_event.merged({"Total": game.GlobalTotal, "Players": game.Players, "Heroines": game.get("Heroines", [])}))
-		_show_next_global_announcement()
+		if bot_motion and bot_motion.is_running():
+			bot_motion.finished.connect(_show_next_global_announcement, CONNECT_ONE_SHOT)
+		else:
+			_show_next_global_announcement()
 		if not scored:
 			_label(screen, "GLOBAL %d  •  %s" % [latest.Number, latest.Title], 18, GOLD)
 			_label(screen, str(latest.get("Description", "")), 15, MINT)
@@ -1978,54 +1989,9 @@ func _render(game: Dictionary) -> void:
 			player_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		else:
 			_label(screen, who, 17, GOLD)
-		var stats := [
-			["Usable", p.Reputation, 0], ["Claimable", game.ClaimableReputation[i], 1],
-			["Non-usable", p.get("NonUsableReputation", 0), 2], ["Total", game.TotalReputation[i], 3],
-			["Strength", p.Strength, 4], ["Intelligence", p.Intelligent, 5],
-		]
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 8)
-		grid.add_theme_constant_override("v_separation", 2)
-		screen.add_child(grid)
+		var stats := _player_stats(screen, game, i, playing)
 		if i == 0:
-			first_player = grid
-		for stat in stats:
-			var row := HBoxContainer.new()
-			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_theme_constant_override("separation", 4)
-			grid.add_child(row)
-			var icon := Control.new()
-			icon.custom_minimum_size = Vector2(22, 22)
-			icon.draw.connect(_draw_stat_icon.bind(icon, int(stat[2])))
-			row.add_child(icon)
-			var caption := _label(row, "%s: %s" % [stat[0], int(stat[1])], 15, Campus.NAVY if playing else CREAM)
-			caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-		var public_passives: Array = game.get("PublicPassives", [])
-		if i < public_passives.size():
-			for passive in public_passives[i]:
-				_label(screen, "%s × %d" % [passive, public_passives[i][passive]], 15, MINT)
-		var armed_keys: Array = game.get("ArmedKeys", [])
-		if i < armed_keys.size() and armed_keys[i]:
-			_label(screen, "Kunci Pendua armed", 15, MINT)
-		var counts: Array = game.get("UsableCardCounts", [])
-		if i < counts.size():
-			_label(screen, "%d usable Action cards" % counts[i], 15, MINT)
-		var selections := PackedStringArray()
-		for category in ["Ability", "House", "Class"]:
-			var selected: String = p.get(category, "")
-			for option in game.get("PlayerChoices", []):
-				if option.Category == category.to_lower() and option.ID == selected:
-					selections.append(category + ": " + option.Name)
-					break
-		if not selections.is_empty():
-			_label(screen, "   •   ".join(selections), 16, MINT)
-		if p.get("PreferredHeroine", "") != "":
-			_label(screen, "Preferred heroine: " + str(p.PreferredHeroine), 15, MINT)
-		if p.get("Ability", "") == "comeback-kid":
-			_label(screen, "Comeback Kid: %d/5" % int(p.get("ComebackCount", 0)), 15, MINT)
+			first_player = stats
 	var heroines: Array = game.get("Heroines", [])
 	game_heroines = heroines
 	var heroine_panel: VBoxContainer
@@ -2118,8 +2084,8 @@ func _render(game: Dictionary) -> void:
 		var income: Dictionary = game.PropertyIncomeResult
 		_perk_line(screen, "roze", "%s · Property Empire +%d" % [game.Players[int(income.Player)].Name, income.Amount])
 	var fight = game.get("FightPreview")
-	if fight != null and not (pages.has("Actions") and pages.Actions.has_meta("fight_sheet")):
-		_label(_category("Actions") if playing and game.Actions else screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: pay %d and take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.WinCost, fight.LossCost], 16, DARK if playing and game.Actions else CREAM)
+	if fight != null and not playing:
+		_label(screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: pay %d and take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.WinCost, fight.LossCost], 16, CREAM)
 	if game.Phase != "finished":
 		if playing:
 			screen.move_child(code, -1)
@@ -2127,7 +2093,8 @@ func _render(game: Dictionary) -> void:
 		if playing:
 			back.icon = preload("res://back.svg")
 			_style_command(back)
-		_vote_controls(game)
+		if not game.get("BotStep", false):
+			_vote_controls(game)
 
 
 	if playing:
@@ -2150,124 +2117,276 @@ func _render(game: Dictionary) -> void:
 			scroll.show()
 			menu.text = "Close"
 			_section("Room")
-		if revision != previous_version:
-			_first_day(game)
 
 
-func _guide_path() -> String:
-	return "user://guide-%s.cfg" % account_id
+func _player_choice(game: Dictionary, player: Dictionary, category: String) -> String:
+	var id := str(player.get(category, ""))
+	for option in game.get("PlayerChoices", []):
+		if option.Category == category.to_lower() and option.ID == id:
+			return option.Name
+	return id
 
 
-func _enable_tutorial() -> void:
-	var guide := ConfigFile.new()
-	guide.load(_guide_path())
-	if guide.has_section("tips"):
-		guide.erase_section("tips")
-	guide.set_value("tips", "replay", true)
-	guide.save(_guide_path())
-
-
-func _opening_card() -> VBoxContainer:
-	var shade := ColorRect.new()
-	shade.color = Color("#aa092c29")
-	tray.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	shade.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := PanelContainer.new()
-	center.add_child(card)
-	card.custom_minimum_size.x = 478
-	var face := _style(Color("#fff7e5"))
-	face.set_content_margin_all(20)
-	card.add_theme_stylebox_override("panel", face)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
-	card.add_child(content)
-	content.set_meta("shade", shade)
-	return content
-
-
-func _first_day(game: Dictionary) -> void:
-	if setup_room != room or game.Phase != "roll" or int(game.Round) != 1:
-		_turn_tip(game)
-		return
-	setup_room = ""
-	var prefs := ConfigFile.new()
-	prefs.load(_guide_path())
-	if prefs.get_value("display", "skip_intro", false):
-		_turn_tip(game)
-		return
-	var content := _opening_card()
-	var shade: Control = content.get_meta("shade")
-	_entry_label("First day of school", 29, content)
-	_entry_label("Turn order  ·  The host rolls first", 18, content)
-	var names := {}
-	for option in game.PlayerChoices:
-		names[option.Category + ":" + option.ID] = option.Name
-	for i in game.Players.size():
+func _player_stats(parent: Control, game: Dictionary, i: int, playing: bool) -> GridContainer:
+	var p: Dictionary = game.Players[i]
+	var ink := Campus.NAVY if playing else MINT
+	var font_size := 15
+	var stats := [
+		["Usable", p.Reputation, 0], ["Claimable", game.ClaimableReputation[i], 1],
+		["Non-usable", p.get("NonUsableReputation", 0), 2], ["Total", game.TotalReputation[i], 3],
+		["Strength", p.Strength, 4], ["Intelligence", p.Intelligent, 5],
+	]
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 2)
+	parent.add_child(grid)
+	for stat in stats:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		content.add_child(row)
-		var mark := _seat_mark(i)
-		mark.custom_minimum_size = Vector2(44, 44)
-		row.add_child(mark)
-		var p: Dictionary = game.Players[i]
-		var profile := "%d. %s%s\n%s  ·  %s  ·  %s" % [i+1, p.Name, " (you)" if i == int(game.Actor) else "", names.get("ability:"+p.Ability,p.Ability), names.get("house:"+p.House,p.House), names.get("class:"+p.Class,p.Class)]
-		var info := _entry_label(profile, 18, row)
-		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_entry_label("Most reputation at Habis Sekolah wins.\nWatch the calendar for Global event 25.", 19, content)
-	var finish := func():
-		if is_instance_valid(shade) and not shade.is_queued_for_deletion():
-			shade.queue_free()
-			_turn_tip(game)
-	_entry_button("Skip to board", finish, content)
-	shade.create_tween().tween_interval(5.0).finished.connect(finish)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 4)
+		grid.add_child(row)
+		var icon := Control.new()
+		icon.custom_minimum_size = Vector2(22, 22)
+		icon.draw.connect(_draw_stat_icon.bind(icon, int(stat[2])))
+		row.add_child(icon)
+		var caption := _label(row, "%s: %s" % [stat[0], int(stat[1])], font_size, ink if playing else CREAM)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var counts: Array = game.get("UsableCardCounts", [])
+	if i < counts.size():
+		_label(parent, "%d usable Action cards" % counts[i], font_size, ink)
+	var selections := PackedStringArray()
+	for category in ["Ability", "House", "Class"]:
+		var selected := _player_choice(game, p, category)
+		if selected != "":
+			selections.append(category + ": " + selected)
+	if not selections.is_empty():
+		_label(parent, "   •   ".join(selections), 16, ink)
+	_player_effects(parent, game, i, font_size, ink)
+	return grid
 
 
-func _turn_tip(game: Dictionary) -> void:
-	if not game.Actions or is_instance_valid(global_dialog):
-		return
-	var tips := {
-		"roll": "Find your seat mark on the board. Tap Roll to move. Grow your reputation before the calendar reaches Global event 25.",
-		"choose": "Read the card, then pick one available outcome. Your choice takes effect immediately.",
-		"location": "Check the owner and price. Conquer an open location or skip it. At a rival’s location, compare the visit fee with any available fight.",
-		"end": "Review the outcome and any remaining actions. End turn passes play to the next student."
-	}
-	var phase := str(game.Phase)
-	var guide := ConfigFile.new()
-	guide.load(_guide_path())
-	if int(game.Round) != 1 and not guide.get_value("tips", "replay", false):
-		return
-	if not tips.has(phase) or guide.get_value("tips", "disabled", false) or guide.get_value("tips", phase, false):
-		return
-	guide.set_value("tips", phase, true)
-	guide.save(_guide_path())
-	var content := _opening_card()
-	var shade: Control = content.get_meta("shade")
-	var mark := _seat_mark(int(game.Actor))
-	mark.custom_minimum_size.y = 46
-	content.add_child(mark)
-	_entry_label("%s  ·  %d reputation" % [game.Players[int(game.Actor)].Name, game.Players[int(game.Actor)].Reputation], 23, content)
-	_entry_label(tips[phase], 20, content)
-	_entry_button("Got it", shade.queue_free, content)
-	_entry_button("Turn off tips", func():
-		guide.set_value("tips", "disabled", true)
-		guide.save(_guide_path())
-		shade.queue_free()
-	, content, true)
+func _player_effects(parent: Control, game: Dictionary, i: int, font_size: int, ink: Color) -> void:
+	var p: Dictionary = game.Players[i]
+	var public_passives: Array = game.get("PublicPassives", [])
+	if i < public_passives.size():
+		for passive in public_passives[i]:
+			_label(parent, "%s × %d" % [passive, public_passives[i][passive]], font_size, ink)
+	var armed_keys: Array = game.get("ArmedKeys", [])
+	if i < armed_keys.size() and armed_keys[i]:
+		_label(parent, "Kunci Pendua armed", font_size, ink)
+	if p.get("PreferredHeroine", "") != "":
+		_label(parent, "Preferred heroine: " + _buff_name(game, p.PreferredHeroine), font_size, ink)
+	if p.get("Ability", "") == "comeback-kid":
+		_label(parent, "Comeback Kid: %d/5" % int(p.get("ComebackCount", 0)), font_size, ink)
 
 
-func _seat_mark(seat: int, hud := false) -> TextureRect:
+func _profile_label(parent: Control, rect: Rect2, caption: String, font_size: int, alignment := HORIZONTAL_ALIGNMENT_LEFT, color := Campus.NAVY) -> Label:
+	var label := _label(parent, caption, font_size, color)
+	label.horizontal_alignment = alignment
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.position = rect.position
+	label.size = rect.size
+	return label
+
+
+func _profile_header(sheet: Control, game: Dictionary, seat: int) -> void:
+	var player: Dictionary = game.Players[seat]
+	var header := _style(Color("#174d48"))
+	header.set_corner_radius_all(26)
+	header.corner_radius_bottom_left = 0
+	header.corner_radius_bottom_right = 0
+	var badge := _style(Color("#fce9c3"))
+	badge.set_corner_radius_all(23)
+	sheet.draw.connect(func():
+		sheet.draw_style_box(header, Rect2(0, 0, 480, 166))
+		for x in range(30, 480, 30):
+			sheet.draw_line(Vector2(x, 0), Vector2(x, 166), Color("#8fdbc123"))
+		for y in range(30, 166, 30):
+			sheet.draw_line(Vector2(0, y), Vector2(480, y), Color("#8fdbc123"))
+		sheet.draw_circle(Vector2(87, 87), 66, Color("#a6d4b4"))
+		sheet.draw_texture_rect(Campus.PIECES[seat], Rect2(32, -7, 110, 176), false)
+		sheet.draw_texture_rect(Campus.SEAT_MARKS[seat], Rect2(18, 16, 40, 42), false)
+		sheet.draw_style_box(badge, Rect2(170, 102, 274, 46)))
+	var flag := _school_mark("house", player.House, "")
+	flag.position = Vector2(401, -6)
+	flag.scale = Vector2.ONE * 1.35
+	sheet.add_child(flag)
+	var name_text := str(player.Name) + (" (you)" if seat == int(game.Actor) else "")
+	var title := _profile_label(sheet, Rect2(173, 8, 222, 54), name_text, 36, HORIZONTAL_ALIGNMENT_LEFT, CREAM)
+	if title.get_theme_font("font").get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x > 222:
+		title.add_theme_font_size_override("font_size", 20)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.max_lines_visible = 2
+	_profile_label(sheet, Rect2(173, 61, 228, 32), "%s · %s" % [_player_choice(game, player, "Class"), _player_choice(game, player, "House")], 20, HORIZONTAL_ALIGNMENT_LEFT, CREAM)
+	var mark := _setup_ability_mark(sheet, player.Ability)
+	mark.position = Vector2(172, 102)
+	mark.scale = Vector2.ONE * 0.59
+	_profile_label(sheet, Rect2(221, 102, 215, 46), _player_choice(game, player, "Ability"), 21)
+
+
+func _profile_reputation(sheet: Control, game: Dictionary, seat: int) -> void:
+	var player: Dictionary = game.Players[seat]
+	var total := int(game.TotalReputation[seat])
+	var amounts := [player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)]
+	var captions := ["Usable", "Claimable", "Non-usable"]
+	var colors := [Color("#148574"), Color("#557cc1"), Color("#bd6044")]
+	_profile_label(sheet, Rect2(28, 177, 265, 53), "Total reputation", 24)
+	_profile_label(sheet, Rect2(290, 177, 162, 53), str(total), 36, HORIZONTAL_ALIGNMENT_RIGHT)
+	var bar := Control.new()
+	bar.position = Vector2(28, 239)
+	bar.size = Vector2(424, 18)
+	bar.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	sheet.add_child(bar)
+	var track := _style(Color("#dedacb"))
+	bar.draw.connect(func(): bar.draw_style_box(track, Rect2(Vector2.ZERO, bar.size)))
+	var x := 0.0
+	for i in 3:
+		if total > 0 and amounts[i] > 0:
+			var segment := ColorRect.new()
+			segment.color = colors[i]
+			segment.position.x = x
+			segment.size = Vector2(bar.size.x * amounts[i] / total, bar.size.y)
+			bar.add_child(segment)
+			x += segment.size.x
+		var center := 94 + i * 146
+		_profile_label(sheet, Rect2(center - 69, 265, 138, 38), str(int(amounts[i])), 25, HORIZONTAL_ALIGNMENT_CENTER)
+		_profile_label(sheet, Rect2(center - 52, 304, 125, 30), captions[i], 18, HORIZONTAL_ALIGNMENT_CENTER)
+		sheet.draw.connect(func():
+			sheet.draw_circle(Vector2(center - 55, 319), 7, colors[i])
+			if i > 0:
+				sheet.draw_line(Vector2(center - 73, 275), Vector2(center - 73, 334), Color("#dfd6bf"), 2))
+
+
+func _profile_attributes(sheet: Control, player: Dictionary) -> void:
+	var strength := _style(Color("#f7dfcd"))
+	var intelligence := _style(Color("#dce9ec"))
+	var weight := _style(Color("#d37450"))
+	weight.set_corner_radius_all(3)
+	weight.set_border_width_all(3)
+	weight.border_color = Color("#663f37")
+	sheet.draw.connect(func():
+		sheet.draw_style_box(strength, Rect2(24, 360, 208, 115))
+		sheet.draw_style_box(intelligence, Rect2(248, 360, 208, 115))
+		sheet.draw_texture_rect(preload("res://buku-nota.svg"), Rect2(254, 381, 72, 72), false)
+		sheet.draw_set_transform(Vector2(72, 417), deg_to_rad(-35))
+		sheet.draw_line(Vector2(-20, 0), Vector2(20, 0), weight.border_color, 12)
+		sheet.draw_line(Vector2(-20, 0), Vector2(20, 0), Color("#ffe8ad"), 6)
+		for side in [-1, 1]:
+			sheet.draw_style_box(weight, Rect2(side * 19 - 7, -21, 14, 42))
+			sheet.draw_style_box(weight, Rect2(side * 30 - 5, -14, 10, 28))
+		sheet.draw_set_transform(Vector2.ZERO))
+	_profile_label(sheet, Rect2(118, 372, 110, 50), str(int(player.Strength)), 36)
+	_profile_label(sheet, Rect2(118, 422, 110, 36), "Strength", 19)
+	_profile_label(sheet, Rect2(328, 372, 124, 50), str(int(player.Intelligent)), 36)
+	_profile_label(sheet, Rect2(328, 422, 124, 36), "Intelligence", 19)
+
+
+func _show_player(game: Dictionary, seat: int, origin_button: Button) -> void:
+	var popup := PopupPanel.new()
+	field.add_child(popup)
+	var face := _entry_paper_style()
+	face.bg_color = Color("#fff7e5")
+	face.set_corner_radius_all(26)
+	face.content_margin_bottom = 26
+	popup.add_theme_stylebox_override("panel", face)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 18)
+	popup.add_child(content)
+	var scroller := ScrollContainer.new()
+	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroller.custom_minimum_size.x = 480
+	content.add_child(scroller)
+	var details := VBoxContainer.new()
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 10)
+	scroller.add_child(details)
+	var sheet := Control.new()
+	sheet.custom_minimum_size.y = 554
+	details.add_child(sheet)
+	_profile_header(sheet, game, seat)
+	_profile_reputation(sheet, game, seat)
+	_profile_attributes(sheet, game.Players[seat])
+	var counts: Array = game.get("UsableCardCounts", [])
+	if seat < counts.size():
+		sheet.draw.connect(func(): sheet.draw_texture_rect(preload("res://instant.svg"), Rect2(24, 494, 50, 50), false))
+		_profile_label(sheet, Rect2(82, 494, 300, 50), "Usable action cards", 20)
+		_profile_label(sheet, Rect2(382, 494, 62, 50), str(int(counts[seat])), 25, HORIZONTAL_ALIGNMENT_RIGHT)
+	_player_effects(details, game, seat, 19, Campus.NAVY)
+	scroller.custom_minimum_size.y = clampf(details.get_combined_minimum_size().y, 562, get_viewport_rect().size.y - 140)
+	var close := _entry_button("Close", popup.hide, content)
+	close.custom_minimum_size.x = 432
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	popup.popup_hide.connect(func():
+		popup.queue_free()
+		if is_instance_valid(origin_button):
+			origin_button.grab_focus())
+	popup.popup_centered(Vector2i(480, int(scroller.custom_minimum_size.y) + 110))
+	close.grab_focus()
+
+
+func _player_corner(game: Dictionary, seat: int) -> Button:
+	var player: Dictionary = game.Players[seat]
+	var active := seat == int(game.Active)
+	var ink := CREAM if active else Campus.NAVY
+	var chip := Button.new()
+	tray.add_child(chip)
+	chip.size = Vector2(252, 99)
+	chip.pressed.connect(_show_player.bind(game, seat, chip))
+	var face := _style(Campus.NAVY if active else CREAM)
+	face.set_corner_radius_all(15)
+	face.shadow_color = Color(0, 0, 0, 0.22)
+	face.shadow_size = 3
+	face.shadow_offset = Vector2(0, 3)
+	if active:
+		face.set_border_width_all(3)
+		face.border_color = Color("#56cbb7")
+	for state in ["normal", "hover", "pressed"]:
+		var style := face.duplicate() as StyleBoxFlat
+		if state != "normal":
+			style.bg_color = face.bg_color.lightened(0.10) if active else Color("#e1f0df")
+		if state == "pressed":
+			style.shadow_size = 0
+		chip.add_theme_stylebox_override(state, style)
+	var emblem := _seat_mark(seat)
+	emblem.position = Vector2(9, 5)
+	emblem.size = Vector2(36, 38)
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(emblem)
+	var flag := _school_mark("house", player.House, "")
+	flag.position = Vector2(9, 44)
+	flag.scale = Vector2.ONE * 0.73
+	flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(flag)
+	var lines := [player.Name, _player_choice(game, player, "Class"), _player_choice(game, player, "Ability")]
+	var local := seat == int(game.Actor)
+	chip.accessibility_name = "%s, %s, %s, %s" % [player.Name, lines[1], _player_choice(game, player, "House"), lines[2]]
+	for row in lines.size():
+		var label := _label(chip, lines[row], 21 if row == 0 else 18, ink)
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.position = Vector2(53, 7 + row * 29)
+		label.size = Vector2((124 if local else 166) if row == 0 else 194, 29)
+	if local:
+		var you := _label(chip, "You", 16, MINT if active else Color("#00695f"))
+		you.position = Vector2(180, 10)
+		you.size = Vector2(42, 25)
+		you.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.draw.connect(func():
+		chip.draw_polyline(PackedVector2Array([Vector2(229, 18), Vector2(235, 24), Vector2(229, 30)]), ink, 3, true))
+	return chip
+
+
+func _seat_mark(seat: int) -> TextureRect:
 	var mark := TextureRect.new()
 	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if hud:
-		# Keep the original name slot and use the gap beside it for the round mark.
-		mark.draw.connect(func():
-			mark.draw_texture_rect(Campus.SEAT_MARKS[seat], Rect2(1, mark.size.y / 2 - 13, 25, 26), false))
-		return mark
 	mark.texture = Campus.SEAT_MARKS[seat]
 	return mark
 
@@ -2614,6 +2733,31 @@ const TARGET_CARDS := {
 }
 
 
+func _play_hand_card(item: String, actions: Array, observed: int) -> void:
+	if busy or observed != version:
+		return
+	if item in TARGET_CARDS and pages.has(item):
+		scroll.show()
+		menu.text = "Close"
+		_section(item)
+	elif actions.size() > 1:
+		# Distances and owned spaces are separate offers from the server.
+		if not pages.has(item):
+			var options := VBoxContainer.new()
+			screen.add_child(options)
+			pages[item] = options
+			for action in actions:
+				_style_command(_button(action.Label, _command.bind(action.ID, observed), options))
+		scroll.show()
+		menu.text = "Close"
+		_section(item)
+	elif pages.has("Actions") and last_roll_phase in ["reconcile", "card-reveal"]:
+		# Keep the debt and card reviews.
+		_choices()
+	else:
+		_command(actions[0].ID, observed)
+
+
 func _target_picker(game: Dictionary, item: String, title: String, origin: Button) -> void:
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 0)
@@ -2880,11 +3024,11 @@ func _watch_drawer(control: Control, update: Callable) -> void:
 
 
 func _roll_note_panel(plate: Panel) -> VBoxContainer:
-	var note := _float(plate, Rect2(-35, 100, 380, 0), CREAM)
+	var note := _float(plate, Rect2(80 - plate.position.x, 100, 380, 0), CREAM)
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note.visible = not scroll.visible
 	_watch_drawer(note, func(): note.visible = not scroll.visible)
-	plate.resized.connect(func(): note.position.y = plate.size.y + 14)
+	plate.resized.connect(func(): note.position = Vector2(80 - plate.position.x, plate.size.y + 14))
 	var lines := VBoxContainer.new()
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.size.x = note.size.x - 4
@@ -3111,6 +3255,7 @@ func _fit_drawer() -> void:
 		# The side drawer is centered between the 540-unit board and the edge.
 		var available := (field.size.x - 540) / 2 - 16
 		zoom = minf(zoom, available / scroll.size.x)
+	zoom = minf(zoom, (field.size.y - 236) / scroll.size.y)
 	scroll.scale = Vector2.ONE * zoom
 
 
@@ -3144,7 +3289,6 @@ func _section(key: String) -> void:
 	scroll.offset_left = center - half_width
 	scroll.offset_right = center + half_width
 	scroll.pivot_offset.x = half_width
-	_fit_drawer()
 	if inventory_sheet:
 		height = 174 if property_sheet else 171
 		if property_sheet and pages[key].has_meta("fight_sheet"):
@@ -3154,6 +3298,7 @@ func _section(key: String) -> void:
 	scroll.offset_top = -height
 	scroll.offset_bottom = height
 	scroll.pivot_offset.y = height
+	_fit_drawer()
 	var card := romance or (key == "Actions" and card_frame)
 	var cover := _style(CREAM if card else Color("#426554f5"))
 	if card:
@@ -3256,6 +3401,9 @@ func _category(key: String) -> VBoxContainer:
 
 
 func _field(game: Dictionary, live_transition: bool) -> void:
+	var bot_step := bool(game.get("BotStep", false))
+	if bot_step:
+		bot_pause = 0.65 if game.Phase == "roll" else (2.0 if game.has("EncounterResult") else 1.15)
 	field = Control.new()
 	add_child(field)
 	move_child(field, scroll.get_index())
@@ -3359,6 +3507,8 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			campus.effect_target = target
 			campus.effect_amount = amount
 			var property_motion := create_tween().bind_node(campus)
+			if bot_step and (effect != "" or not campus.fight_result.is_empty()):
+				bot_pause = 2.1 if not campus.fight_result.is_empty() else 1.65
 			property_motion.tween_property(campus, "effect_progress", 1.0, 1.6)
 			property_motion.tween_callback(func(): campus.property_effect = ""; campus.handoff_from = -1; campus.queue_redraw())
 	if exchange:
@@ -3386,7 +3536,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		skip_motion.tween_interval(1.2)
 		skip_motion.tween_callback(skip_label.queue_free)
 	var focus := Button.new()
-	tray.add_child(focus)
+	board_view.add_child(focus)
 	focus.visible = not scroll.visible
 	_watch_drawer(focus, func(): focus.visible = not scroll.visible)
 	var settled := game.has("FightResult") or game.has("BlockedFight")
@@ -3414,7 +3564,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			if bool(incoming_roll.get("Jailed", false)) or not _roll_notes(game).is_empty():
 				overview_focus = Vector2(330, 480)
 			break
-	focus.position = overview_focus
+	focus.position = overview_focus - Vector2(0, 139)
 	focus.size = Vector2(68, 68)
 	focus.tooltip_text = "Zoom to active player or return to overview"
 	var focus_style := _style(CREAM)
@@ -3439,39 +3589,23 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			focus.draw_line(center + direction * 11, center + direction * 17, ink, 2, true))
 	focus.pressed.connect(func():
 		if campus.scale.x == 1.0:
-			focus.position = Vector2(402, 201)
+			focus.position = Vector2(402, 62)
 			campus.scale = Vector2.ONE * 1.6
 			var active_position := int(game.Players[int(game.Active)].Position)
 			var point := campus._point(active_position) * campus.size / Vector2(540, 504)
 			campus.position = board_view.size / 2 - point * campus.scale
 		else:
-			focus.position = overview_focus
+			focus.position = overview_focus - Vector2(0, 139)
 			campus.scale = Vector2.ONE
 			campus.position = Vector2.ZERO
 		campus.queue_redraw())
-	var names: Array[Label] = []
+	var chips: Array[Button] = []
 	for seat in game.Players.size():
-		var x := [8, 86, 377, 455][seat] as int
-		var chip := _float(tray, Rect2(x, 74, 77, 44), CREAM if seat != int(game.Active) else Campus.NAVY)
-		if seat == int(game.Active):
-			var active_face := chip.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-			active_face.set_border_width_all(3)
-			active_face.border_color = Color("#56cbb7")
-			chip.add_theme_stylebox_override("panel", active_face)
-		var group := HBoxContainer.new()
-		chip.add_child(group)
-		var emblem := _seat_mark(seat, true)
-		emblem.custom_minimum_size.x = 18
-		group.add_child(emblem)
-		var tag := "You" if seat == int(game.Actor) else "P%d" % [seat + 1]
-		var name_label := _label(group, "%s\n%s" % [tag, game.Players[seat].Name], 14, CREAM if seat == int(game.Active) else Campus.NAVY)
-		name_label.max_lines_visible = 2
-		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var chip := _player_corner(game, seat)
+		chips.append(chip)
 		if game.get("ArmedKeys") and seat < game.ArmedKeys.size() and game.ArmedKeys[seat]:
 			chip.draw.connect(func():
-				var center := Vector2(chip.size.x - 11, -5)
+				var center := Vector2(chip.size.x - 18, 53)
 				chip.draw_circle(center, 14, Campus.NAVY)
 				for side in [-1, 1]:
 					var start := center + Vector2(side * 5, -6)
@@ -3480,13 +3614,12 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					chip.draw_line(start.lerp(end, 0.2), end, CREAM, 2.6, true)
 					chip.draw_line(end, end + Vector2(side * 3, 2), CREAM, 2.6, true))
 		if live_transition and int(game.get("GlobalProgress", 0)) > last_global_announcement:
-			var glow := chip.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+			var glow := chip.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
 			glow.shadow_color = Color("#72ffdd")
-			chip.add_theme_stylebox_override("panel", glow)
+			chip.add_theme_stylebox_override("normal", glow)
 			var wave := chip.create_tween()
 			wave.tween_property(glow, "shadow_size", 13, 0.35)
 			wave.tween_property(glow, "shadow_size", 0, 0.55)
-		names.append(name_label)
 	# Seat-directed effects must be outside the clipped board and follow the HUD.
 	if campus.property_effect in ["pay", "income"] or campus.handoff_from >= 0:
 		var overlay := Control.new()
@@ -3498,16 +3631,16 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			var progress := campus.effect_progress
 			var fade := sin(PI * progress)
 			if campus.handoff_from >= 0 and campus.handoff_to >= 0:
-				var from_chip := names[campus.handoff_from].get_parent().get_parent() as Control
-				var to_chip := names[campus.handoff_to].get_parent().get_parent() as Control
+				var from_chip := chips[campus.handoff_from]
+				var to_chip := chips[campus.handoff_to]
 				var a: Vector2 = inverse * (from_chip.get_global_transform_with_canvas() * Vector2(from_chip.size.x / 2, 0))
 				var b: Vector2 = inverse * (to_chip.get_global_transform_with_canvas() * Vector2(to_chip.size.x / 2, 0))
 				var p := a.lerp(b, progress)
 				overlay.draw_line(a, p, Color(0.1, 0.65, 0.54, 0.8 * fade), 4, true)
 				overlay.draw_circle(p, 6, Color(0.1, 0.65, 0.54, fade))
 			if campus.property_effect in ["pay", "income"] and campus.effect_target >= 0:
-				var chip := names[campus.effect_target].get_parent().get_parent() as Control
-				var target: Vector2 = inverse * (chip.get_global_transform_with_canvas() * Vector2(chip.size.x / 2, chip.size.y))
+				var chip := chips[campus.effect_target]
+				var target: Vector2 = inverse * (chip.get_global_transform_with_canvas() * Vector2(chip.size.x / 2, 0 if campus.effect_target in [0, 3] else chip.size.y))
 				var origin: Vector2 = inverse * (campus.get_global_transform_with_canvas() * (campus._point(campus.effect_position) * campus.size / Vector2(540, 504)))
 				for n in 5:
 					var t := clampf(progress * 1.5 - n * 0.1, 0.0, 1.0)
@@ -3519,20 +3652,27 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		campus.draw.connect(func(): overlay.queue_redraw())
 	if last_active_seat != int(game.Active):
 		last_active_seat = int(game.Active)
-		var active_chip := names[last_active_seat].get_parent().get_parent() as Control
+		var active_chip := chips[last_active_seat]
 		active_chip.modulate = Color(0.72, 1.0, 0.91)
 		create_tween().tween_property(active_chip, "modulate", Color.WHITE, 0.25)
-	var active_chip := names[int(game.Active)].get_parent().get_parent() as Control
-	active_chip.draw.connect(func():
-		var p := Vector2(active_chip.size.x / 2, active_chip.size.y)
-		var pointer := PackedVector2Array([p + Vector2(-7, 0), p + Vector2(7, 0), p + Vector2(0, 9)])
-		active_chip.draw_colored_polygon(pointer, Color("#b4fff0"))
-		active_chip.draw_polyline(PackedVector2Array([pointer[0], pointer[2], pointer[1]]), Campus.NAVY, 2, true))
 	var active: Dictionary = game.Players[int(game.Active)]
-	var turn := _ink(Rect2(163, 72, 214, 27), "%s’s turn" % active.Name, 21)
+	var turn_text := "Your turn" if game.Active == game.Actor else "%s’s turn" % active.Name
+	var turn := _ink(Rect2(80, 45, 380, 34), turn_text, 22)
+	var turn_face := _style(CREAM)
+	turn_face.set_content_margin_all(0)
+	turn_face.set_corner_radius_all(14)
+	turn_face.corner_radius_bottom_left = 0
+	turn_face.corner_radius_bottom_right = 0
+	turn.add_theme_stylebox_override("normal", turn_face)
+	turn.add_theme_color_override("font_color", Color("#00695f"))
 	var round_text := "Round %d" % game.Round
 	round_text += "  ·  Global %d/%d" % [game.GlobalProgress, game.GlobalTotal]
-	var progress := _ink(Rect2(163, 99, 214, 22), round_text, 15)
+	var progress := _ink(Rect2(80, 78, 380, 30), round_text, 18)
+	var round_face := turn_face.duplicate() as StyleBoxFlat
+	round_face.set_corner_radius_all(14)
+	round_face.corner_radius_top_left = 0
+	round_face.corner_radius_top_right = 0
+	progress.add_theme_stylebox_override("normal", round_face)
 	var next: Label
 	if int(game.get("NextScheduledOrder", 0)) > 0:
 		next = _ink(Rect2(10, 121, 520, 22), "Next %d · %s" % [game.NextScheduledOrder, game.NextScheduledGlobal], 15)
@@ -3542,7 +3682,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	if (animate_roll or animate_travel) and int(game.Actor) == int(game.Active) and last_roll_reputation >= 0:
 		shown_rep = last_roll_reputation
 		location = game.Locations[last_roll_position].Name
-	var balance := _ink(Rect2(35, 628, 470, 31), "You  •  %d usable rep  •  %s  •  %s" % [shown_rep, location, me.Name], 16)
+	var balance := _ink(Rect2(35, 628, 470, 31), "%d usable rep  •  %s" % [shown_rep, location], 16)
 	balance.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	balance.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var paper := _style(CREAM)
@@ -3554,9 +3694,11 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var throws := incoming_throws
 	var signature := incoming_signature
 	var result_plate: Panel
+	var roll_sequence: Tween
 	var fixed_settled := [false]
 	var request_choices: Callable = _choices
-	if not throws.is_empty() or animate_travel:
+	# The engine retains the previous turn's dice until the next roll.
+	if (not throws.is_empty() and game.Phase != "roll") or animate_travel:
 		var dice: Array = roll.get("Final", throws.back()) if not throws.is_empty() else []
 		var single := bool(roll.get("SingleDie", false))
 		var plate := Panel.new()
@@ -3601,7 +3743,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				for point in points:
 					die.draw_circle(point, 4, Color("#285d50")))
 		var previous: bool = game.Phase in ["roll", "inspection"]
-		var caption_text := "Choose" if game.Phase == "first-throw" else ("Last %d" if previous else "Total %d") % int(roll.get("Distance", 0))
+		var caption_text := ""
 		if roll.Jailed and previous:
 			caption_text = "Last · jailed"
 		var discipline: bool = bool(roll.get("Jailed", false)) and game.Phase == "end"
@@ -3660,7 +3802,11 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		var update_plate := func():
 			if is_instance_valid(plate):
 				var compact := scroll.visible
-				plate.size = Vector2(220, 42) if compact else Vector2(280, 86)
+				var extent := Vector2(220, 42) if compact else Vector2(280, 86)
+				if caption.text.is_empty() and not dice_controls.is_empty() and not reward_label.visible:
+					extent.x = 7 + 39 * dice_controls.size() if compact else 17 + 67 * dice_controls.size()
+				plate.position.x = 270 - extent.x / 2
+				plate.size = extent
 				for index in dice_controls.size():
 					var die: Control = dice_controls[index]
 					die.position = Vector2(6 + index * 39, 4) if compact else Vector2(12 + index * 67, 12)
@@ -3673,6 +3819,10 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		update_plate.call()
 		if animate_roll or animate_travel:
 			var sequence := create_tween().bind_node(plate)
+			roll_sequence = sequence
+			if bot_step:
+				bot_motion = sequence
+				bot_pause = 1.65 if game.has("EncounterResult") or game.get("Prompt", "") != "" else 0.45
 			if rerolled:
 				sequence.tween_callback(func(): effect.set_meta("kind", "reroll"); effect.queue_redraw())
 				sequence.tween_interval(0.2)
@@ -3709,6 +3859,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				effect.set_meta("kind", "")
 				effect.queue_redraw()
 				caption.text = caption_text
+				update_plate.call()
 				for index in dice_controls.size():
 					dice_controls[index].set_meta("value", int(dice[index]))
 					dice_controls[index].queue_redraw())
@@ -3731,7 +3882,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 						campus.travel_effect = 4 if str(game.Locations[position].ID) == "gate" else (1 if forward else 3)
 						campus.queue_redraw()
 						if int(game.Actor) == int(game.Active):
-							balance.text = "You  •  %d usable rep  •  %s  •  %s" % [shown_rep, game.Locations[position].Name, me.Name])
+							balance.text = "%d usable rep  •  %s" % [shown_rep, game.Locations[position].Name])
 					sequence.tween_property(campus, "step_progress", 1.0, 0.27 if step == distance else 0.12).from(0.0)
 			var arrived := [false]
 			var arrive := func():
@@ -3747,7 +3898,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					campus.step_progress = 0
 					create_tween().bind_node(campus).tween_property(campus, "step_progress", 1.0, 0.28)
 				campus.queue_redraw()
-				balance.text = "You  •  %d usable rep  •  %s  •  %s" % [me.Reputation, game.Locations[int(me.Position)].Name, me.Name]
+				balance.text = "%d usable rep  •  %s" % [me.Reputation, game.Locations[int(me.Position)].Name]
 				if int(game.Actor) == int(game.Active) and prior_strength >= 0:
 					var strength_delta := int(me.Strength) - prior_strength
 					var rep_delta := int(me.Reputation) - shown_rep
@@ -3775,6 +3926,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 							create_tween().bind_node(balance).tween_property(balance, "modulate", Color.WHITE, 0.8)
 						var reward_top := 96.0 if not dice_controls.is_empty() else 34.0
 						effect.set_meta("icon_y", reward_top - 14.0)
+						plate.position.x = 130
 						plate.size = Vector2(280, reward_top + 4)
 						caption.visible = not dice_controls.is_empty()
 						reward_label.position = Vector2(10, reward_top)
@@ -3784,6 +3936,8 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 						reward_label.size.y = text_height + 4
 						plate.size.y = reward_top + text_height + 8
 						reward_label.show()
+			var start_input := input_serial
+			var start_version := version
 			var settle := func():
 				campus.travel_effect = 0
 				campus.queue_redraw()
@@ -3798,6 +3952,10 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				update_plate.call()
 				if game.has("EncounterResult") and game.Phase != "reconcile":
 					_encounter_receipt(game, campus, true)
+				elif (start_version == version and start_input == input_serial
+						and not scroll.visible and not is_instance_valid(global_dialog)
+						and pages.has("Actions") and game.Actions and game.Phase not in ["end", "roll", "location"]):
+					_choices()
 			sequence.tween_callback(arrive)
 			if route_ok:
 				sequence.tween_interval(0.8)
@@ -3840,7 +3998,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					break
 		if game.has("TargetResult"):
 			_target_feedback(game)
-		elif not (animate_roll and roll.has("SuratDoktor")):
+		elif not (animate_roll and roll.has("SuratDoktor")) and not (bot_step and game.GlobalProgress > last_global_announcement):
 			_inventory_feedback(game)
 	last_inventory_modes = game.get("InventoryModes", {})
 	last_inventory_names = game.get("InventoryNames", {})
@@ -3912,10 +4070,28 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	screen.add_child(categories)
 	if live_transition and game.get("PromptHeroine", "") != "":
 		tray.set_meta("entrance", true)
-	_decisions(game)
-	if not roll_button:
+	var waiting_label: Label
+	var landing: VBoxContainer
+	var deed: Control
+	var hand: CardHand
+	if game.Phase in ["location", "fight-loss"] and game.Actions:
+		card_frame = false
+		if _offers_conquest(game):
+			deed = _location_card(game, game.Locations[int(me.Position)])
+		landing = _landing_controls(game, deed)
+	else:
+		_decisions(game)
+	if landing or (game.Phase == "end" and game.Actions):
+		overview_focus = Vector2(436 if deed else 401, 207)
+		focus.position = overview_focus - Vector2(0, 139)
+	if not roll_button and not landing:
 		if game.Actions:
 			roll_button = _primary("Cover debt" if game.Phase == "reconcile" else "Your choices", request_choices)
+			var choices_button := roll_button
+			var action_page: Control = pages.Actions
+			action_page.visibility_changed.connect(func():
+				if is_instance_valid(choices_button):
+					choices_button.visible = not action_page.is_visible_in_tree())
 			if card_frame:
 				roll_button.draw.connect(func():
 					var p := Vector2(roll_button.size.x - 27, roll_button.size.y / 2 - 3)
@@ -3928,13 +4104,33 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			for seat in game.DecisionMakers if game.DecisionMakers else []:
 				actors.append(game.Players[int(seat)].Name)
 			var waiting: String = "Waiting for " + (", ".join(actors) if actors else active.Name)
+			if waiting.length() > 27 and actors.size() <= 1 and (actors.is_empty() or actors[0] == active.Name):
+				waiting = "Waiting for player " + str(int(game.Active) + 1)
 			if game.Phase == "reconcile":
 				waiting += " · %d rep owed" % game.ReconciliationDebt
-			var waiting_label := _ink(Rect2(40, 686, 325, 35), waiting, 20)
+			if bot_step:
+				var destination_name: String = game.Locations[int(active.Position)].Name
+				if game.Phase == "roll":
+					waiting = "Rolling dice"
+				elif campus.property_effect == "conquer":
+					waiting = "Conquered " + destination_name
+				elif campus.property_effect == "pay":
+					waiting = "Paid %d rep" % campus.effect_amount
+				elif game.get("Prompt", "") != "":
+					waiting = game.Prompt
+				elif game.Phase in ["location", "end"]:
+					waiting = destination_name
+			waiting_label = _ink(Rect2(40, 686, 325, 35), waiting, 20)
+			if bot_step:
+				waiting_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+				waiting_label.clip_text = true
+				if bot_motion:
+					waiting_label.hide()
+					bot_motion.finished.connect(waiting_label.show, CONNECT_ONE_SHOT)
 			waiting_label.draw.connect(func():
 				var p := Vector2(-16, 17)
 				waiting_label.draw_polyline([p + Vector2(-5, -7), p + Vector2(5, -7), p + Vector2(-5, 7), p + Vector2(5, 7), p + Vector2(-5, -7)], DARK, 2, true))
-	if game.has("FightOffers") or (game.Phase == "reconcile" and game.Actions):
+	if game.Phase == "reconcile" and game.Actions:
 		var sheet: Control = pages.Actions
 		var update_balance := func():
 			if is_instance_valid(balance):
@@ -3942,11 +4138,32 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		sheet.visibility_changed.connect(update_balance)
 		field.resized.connect(update_balance)
 		update_balance.call()
+	if game.Actions and game.InventoryModes.values().has("usable"):
+		hand = CardHand.new(game, ACTION_ART, roll_button, result_plate)
+		field.add_child(hand)
+		hand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hand.play.connect(_play_hand_card.bind(version))
+		hand.visible = not scroll.visible and not roll_sequence
+		if roll_sequence:
+			roll_sequence.finished.connect(func(): hand.visible = not scroll.visible, CONNECT_ONE_SHOT)
+	if landing:
+		var show_landing := func():
+			if is_instance_valid(landing) and landing.get_parent() == tray:
+				landing.visible = not scroll.visible and not (hand and hand.strip.visible) and not (roll_sequence and roll_sequence.is_running())
+		_watch_drawer(landing, show_landing)
+		if deed and result_plate:
+			landing.visibility_changed.connect(func():
+				result_plate.visible = not landing.visible and not notebook.visible and not fixed_settled[0])
+			if landing.visible:
+				result_plate.hide()
+		if hand:
+			hand.strip.visibility_changed.connect(show_landing)
+		landing.visible = not scroll.visible and not roll_sequence
+		if roll_sequence:
+			roll_sequence.finished.connect(func(): landing.visible = not scroll.visible, CONNECT_ONE_SHOT)
 	var fit := func():
-		var extra := clampf((field.size.y - 760) / 2, 0, 75)
-		var spread := minf(240, (field.size.x - 540) / 2)
-		var zoom := 1 + spread / 480
-		var landscape := field.size.x >= 1500
+		var margin := (field.size - tray.size) / 2
+		var wide := field.size.x >= 1080
 		var side_drawer := field.size.x >= 1210
 		if game.Phase == "adjust" and result_plate:
 			result_plate.visible = not notebook.visible and (side_drawer or not scroll.visible)
@@ -3958,43 +4175,77 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		_fit_drawer()
 		notebook.position = field.size / 2 - notebook.pivot_offset + Vector2(offset, 0)
 		notebook.scale = Vector2.ONE * minf(1.3, (field.size.x - 540 - 32) / (2 * notebook.size.x)) if side_drawer else Vector2.ONE
-		menu.position.x = (offset - 75 if landscape and card_frame else 228 + offset) if side_drawer else 374
-		if landscape and (game.has("FightOffers") or game.Phase == "reconcile"):
-			menu.position.x = 438
-		for i in names.size():
-			var label := names[i]
-			var chip := label.get_parent().get_parent() as Control
-			chip.scale = Vector2.ONE * zoom
-			chip.position.x = 8 - spread + i * 78 * zoom if i < 2 else 532 + spread - (4 - i) * 78 * zoom
-			chip.position.y = 74 - extra
-			if landscape and (card_frame or game.has("PendingFight") or game.Phase == "reconcile"):
-				chip.position.x = 8 - spread + (i - 2) * 78 * zoom
-			chip.set_deferred("size", Vector2(77, 44))
-			label.add_theme_font_size_override("font_size", 14 + int(extra / 15))
-		turn.position = Vector2(4, 69) if landscape else Vector2(163, 72 - extra)
-		turn.add_theme_font_size_override("font_size", 26 if landscape else 21)
-		var turn_text: String = "%s’s turn" % active.Name
-		if turn.get_theme_font("font").get_string_size(turn_text, HORIZONTAL_ALIGNMENT_LEFT, -1, turn.get_theme_font_size("font_size")).x > turn.size.x:
-			turn_text = "Turn: %s" % active.Name
-		turn.text = turn_text
-		progress.position.x = 220 if landscape else 163
-		progress.size.x = 330 if landscape else 214
-		progress.position.y = 72 if landscape else 99 - extra * 0.75
-		progress.add_theme_font_size_override("font_size", 23 if landscape else 15 + int(extra / 20))
-		while progress.get_theme_font("font").get_string_size(progress.text, HORIZONTAL_ALIGNMENT_LEFT, -1, progress.get_theme_font_size("font_size")).x > progress.size.x - 4 and progress.get_theme_font_size("font_size") > 14:
-			progress.add_theme_font_size_override("font_size", progress.get_theme_font_size("font_size") - 1)
+		menu.position.x = 374
+		for i in chips.size():
+			var chip := chips[i]
+			var right := i >= 2
+			var bottom := i == 0 or i == 3
+			chip.position.x = 540 + margin.x - 264 if right else 12 - margin.x
+			chip.position.y = 760 + margin.y - 111 if bottom else 12 - margin.y
+		# Without side margins, reserve the corner rows and the turn/action controls.
+		var board_scale := 1.0 if wide else minf(1.0, (field.size.y - 448) / board_view.size.y)
+		board_view.scale = Vector2.ONE * board_scale
+		board_view.position = (tray.size - board_view.size * board_scale) / 2
+		var top := board_view.position.y
+		turn.position.y = top - 100
+		progress.position.y = top - 67
 		if next:
-			next.position.y = 106 if landscape else 118 - extra * 0.55
-			next.add_theme_font_size_override("font_size", 21 if landscape else 15 + int(extra / 15))
-		balance.add_theme_font_size_override("font_size", 21 if landscape else 16 + int(extra / 15))
-		while balance.get_theme_font("font").get_string_size(balance.text, HORIZONTAL_ALIGNMENT_LEFT, -1, balance.get_theme_font_size("font_size")).x > 462 and balance.get_theme_font_size("font_size") > 13:
-			balance.add_theme_font_size_override("font_size", balance.get_theme_font_size("font_size") - 1)
-		menu.position.y = 670 + extra * 0.45
+			next.position.y = top - 32
+			next.add_theme_font_size_override("font_size", 18)
+		balance.position = Vector2(35, 760 - top)
+		balance.size.x = 470
+		balance.add_theme_font_size_override("font_size", 18)
+		var controls_y := balance.position.y + 37
+		menu.position.y = controls_y
 		menu.pivot_offset = Vector2(42, 62)
-		menu.scale = Vector2.ONE * (1.3 if landscape else 1.0)
+		menu.scale = Vector2.ONE
+		if landing:
+			var comparison: bool = game.has("PendingFight") or game.get("FightOffers", {}).has("fight")
+			if deed:
+				var short := not wide and field.size.y < 944
+				var reward := game.has("EncounterResult")
+				turn.visible = not short and not reward
+				progress.visible = not (short and reward)
+				progress.position.y = 119 - margin.y if short else (top - 100 if reward else top - 67)
+				if next:
+					next.visible = not short and not reward
+				deed.custom_minimum_size = Vector2(262, 350) if wide else (Vector2(183, 236) if short else Vector2(209, 272))
+				landing.position.y = 165 if wide else (158 if short else 127)
+			else:
+				landing.position.y = (302 if wide else 244) if comparison else 344
+			if is_instance_valid(result_plate) and comparison:
+				result_plate.position.y = 210 if wide else 152
+			menu.position = Vector2(-margin.x + 280, 22 - margin.y) if wide else Vector2(374, controls_y)
+			if deed and not wide and field.size.y < 944:
+				menu.position = Vector2(446, 577 + margin.y)
+				balance.position = Vector2(15, 599 + margin.y)
+				balance.size.x = 416
+			if wide:
+				balance.position = Vector2(17 - margin.x, 540)
+				balance.size.x = 232
 		if is_instance_valid(roll_button):
-			roll_button.position.x = 133 if side_drawer else 82
-			roll_button.position.y = 665 + extra * 0.45
+			var inset := (274 - roll_button.custom_minimum_size.x) / 2
+			roll_button.position.x = 82 + inset
+			menu.position.x -= inset
+			roll_button.position.y = controls_y
+			if game.Phase == "end" and wide:
+				var has_receipt := settled or game.has("EncounterResult") or game.has("DebtResult") or game.has("PropertyIncomeResult")
+				roll_button.position = Vector2(133, 545 if has_receipt else 346)
+				menu.position = Vector2(-margin.x + 280, 22 - margin.y)
+				balance.position = Vector2(17 - margin.x, 540)
+				balance.size.x = 232
+			elif hand and wide and not scroll.visible:
+				balance.position = Vector2(17 - margin.x, 540)
+				balance.size.x = 232
+				roll_button.position = Vector2(540 + margin.x - roll_button.size.x - 28, 246)
+				menu.position = Vector2(540 + margin.x - 175, 136)
+		if is_instance_valid(waiting_label):
+			waiting_label.position.y = controls_y + 14
+	if hand:
+		_watch_drawer(hand, func():
+			if is_instance_valid(field) and hand.get_parent() == field:
+				hand.visible = not scroll.visible
+				fit.call())
 	field.resized.connect(fit)
 	fit.call()
 
@@ -4014,10 +4265,10 @@ func _choices() -> void:
 		var tween := create_tween()
 		tween.tween_property(glint, "modulate:a", 0.0, 0.18)
 		tween.tween_callback(glint.queue_free)
-		_card_feedback(false)
+		_card_feedback()
 
 
-func _card_feedback(flipping: bool) -> void:
+func _card_feedback() -> void:
 	# These short, nonblocking accents never cover input or delay a decision.
 	var accent := Control.new()
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4026,15 +4277,11 @@ func _card_feedback(flipping: bool) -> void:
 	accent.size = scroll.size * scroll.scale
 	accent.draw.connect(func():
 		var bounds := Rect2(Vector2.ZERO, accent.size)
-		if flipping:
-			var center := Vector2(bounds.size.x - 18, bounds.size.y / 2)
-			accent.draw_arc(center, 14, -1.15, 1.15, 24, Color("#b4fff0"), 3.0, true)
-		else:
-			accent.draw_rect(bounds.grow(-3), Color("#c8fff21c"), true)
-			accent.draw_rect(bounds.grow(-3), Color("#a8f5d988"), false, 5.0)
+		accent.draw_rect(bounds.grow(-3), Color("#c8fff21c"), true)
+		accent.draw_rect(bounds.grow(-3), Color("#a8f5d988"), false, 5.0)
 	)
 	var tween := create_tween()
-	tween.tween_property(accent, "modulate:a", 0.0, 0.16 if flipping else 0.18)
+	tween.tween_property(accent, "modulate:a", 0.0, 0.18)
 	tween.tween_callback(accent.queue_free)
 
 
@@ -4060,6 +4307,18 @@ func _primary(caption: String, callback: Callable) -> Button:
 	primary.position = Vector2(82, 665)
 	primary.custom_minimum_size = Vector2(274, 66)
 	primary.add_theme_font_size_override("font_size", 28)
+	_primary_face(primary)
+	spinner = TextureRect.new()
+	spinner.texture = preload("res://spinner.svg")
+	spinner.position = Vector2(10, 15)
+	spinner.pivot_offset = Vector2(18, 18)
+	spinner.visible = busy
+	primary.disabled = busy
+	primary.add_child(spinner)
+	return primary
+
+
+func _primary_face(primary: Button) -> void:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var face := _style(Color("#00695f") if state == "normal" else Color("#09544c"))
 		face.set_border_width_all(2)
@@ -4073,50 +4332,147 @@ func _primary(caption: String, callback: Callable) -> Button:
 		primary.add_theme_stylebox_override(state, face)
 	primary.add_theme_color_override("font_color", Color.WHITE)
 	primary.add_theme_color_override("font_hover_color", Color.WHITE)
-	spinner = TextureRect.new()
-	spinner.texture = preload("res://spinner.svg")
-	spinner.position = Vector2(10, 15)
-	spinner.pivot_offset = Vector2(18, 18)
-	spinner.visible = busy
-	primary.disabled = busy
-	primary.add_child(spinner)
-	return primary
 
 
-func _location_mark(mark: Control, kind: String) -> void:
-	var c := mark.size / 2
-	var ink := Color("#79533b")
-	match kind:
-		"academic":
-			mark.draw_colored_polygon(PackedVector2Array([c + Vector2(-23, -7), c + Vector2(0, -17), c + Vector2(23, -7), c + Vector2(0, 3)]), ink)
-			mark.draw_line(c + Vector2(-13, 0), c + Vector2(-13, 11), ink, 3)
-			mark.draw_line(c + Vector2(-13, 11), c + Vector2(13, 11), ink, 3)
-		"sports":
-			for radius in [22, 16, 10]:
-				var points := PackedVector2Array()
-				for i in 33:
-					var angle := TAU * i / 32
-					points.append(c + Vector2(cos(angle) * radius, sin(angle) * radius * 0.55))
-				mark.draw_polyline(points, ink, 2, true)
-		"special":
-			mark.draw_arc(c, 19, 0, TAU, 32, ink, 2, true)
-			mark.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -17), c + Vector2(4, -4), c + Vector2(17, 0), c + Vector2(4, 4), c + Vector2(0, 17), c + Vector2(-4, 4), c + Vector2(-17, 0), c + Vector2(-4, -4)]), ink)
-		_:
-			for stone in [Vector2(-14, 11), Vector2(0, 2), Vector2(14, -8)]:
-				mark.draw_circle(c + stone, 7, ink)
-				mark.draw_circle(c + stone + Vector2(-1, -2), 5, Color("#c5a077"))
+func _offers_conquest(game: Dictionary) -> bool:
+	# A base price alone does not mean the server offers conquest.
+	var costs: Dictionary = game.get("ConquestCosts", {})
+	return game.Actions.any(func(action): return costs.has(action.ID))
 
 
-func _location_action_mark(button: Button, action: String) -> void:
-	var c := Vector2(23, button.size.y / 2)
-	if action == "pay":
-		button.draw_line(c + Vector2(-10, 0), c + Vector2(10, 0), CREAM, 3)
-		button.draw_polyline(PackedVector2Array([c + Vector2(3, -7), c + Vector2(10, 0), c + Vector2(3, 7)]), CREAM, 3, true)
-	else:
-		button.draw_circle(c + Vector2(0, 5), 7, DARK)
-		button.draw_line(c + Vector2(-5, 7), c + Vector2(-12, 1), DARK, 4)
-		for x in [-6, -2, 2, 6]:
-			button.draw_line(c + Vector2(x, 2), c + Vector2(x, -8 + absi(x) / 2), DARK, 3)
+func _location_card(game: Dictionary, location: Dictionary) -> Control:
+	var card := Control.new()
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	card.accessibility_name = "%s · %s · Unowned" % [location.Name, location.Kind]
+	var discounts := PackedStringArray()
+	for action in game.Actions:
+		if action.ID == "conquer":
+			discounts.clear()
+			break
+		if game.ConquestCosts.has(action.ID):
+			var item := "action-" + str(action.ID).trim_prefix("basic:")
+			discounts.append("%s · %d rep" % [game.InventoryNames[item], game.ConquestCosts[action.ID]])
+	card.draw.connect(_draw_location_card.bind(card, location, discounts))
+	return card
+
+
+func _draw_location_card(card: Control, location: Dictionary, discounts: PackedStringArray) -> void:
+	var font := card.get_theme_default_font()
+	var shadow := _style(Color("#bb925c"))
+	shadow.set_corner_radius_all(13)
+	shadow.shadow_size = 6
+	shadow.shadow_color = Color("#20334555")
+	card.draw_set_transform(Vector2.ZERO, 0, card.size / Vector2(164, 219))
+	card.draw_style_box(shadow, Rect2(1, 4, 162, 218))
+	card.draw_texture_rect(preload("res://location-card.svg"), Rect2(0, 0, 164, 219), false)
+	var art := Campus.location_art(location.ID)
+	if art:
+		var region := Campus.location_region(location.ID, art)
+		var extent := region.size
+		extent *= 104.0 / maxf(extent.x, extent.y)
+		card.draw_texture_rect_region(art, Rect2(Vector2(82, 78) - extent / 2, extent), region)
+	card.draw_string(font, Vector2(0, 22), str(location.Kind).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 164, 11, CREAM)
+	var title_size := 20
+	while title_size > 10 and font.get_string_size(location.Name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > 150:
+		title_size -= 1
+	card.draw_string(font, Vector2(7, 152), location.Name, HORIZONTAL_ALIGNMENT_CENTER, 150, title_size, Campus.NAVY)
+	for i in discounts.size():
+		var y := 189 if discounts.size() == 1 else 180 + i * 18
+		card.draw_string(font, Vector2(0, y), discounts[i], HORIZONTAL_ALIGNMENT_CENTER, 164, 11, DARK)
+
+
+func _landing_controls(game: Dictionary, deed: Control) -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	tray.add_child(stack)
+	stack.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	stack.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	stack.grow_vertical = Control.GROW_DIRECTION_END
+	var position_index := int(game.Players[int(game.Actor)].Position)
+	var owner := int(game.Owners[position_index])
+	var offers: Dictionary = game.get("FightOffers", {})
+	if deed:
+		stack.add_child(deed)
+	elif offers.has("fight") or game.has("PendingFight"):
+		var panel := Panel.new()
+		stack.add_child(panel)
+		var face := _style(CREAM)
+		face.set_corner_radius_all(32)
+		face.shadow_color = Color("#21493b55")
+		face.shadow_offset = Vector2(0, 4)
+		face.shadow_size = 2
+		panel.add_theme_stylebox_override("panel", face)
+		var loss := game.has("PendingFight")
+		var preview: Dictionary = game.PendingFight.Preview if loss else offers.fight
+		panel.custom_minimum_size = Vector2(516, 144)
+		panel.draw.connect(_fight_comparison.bind(panel, preview, game.Players[owner].Name, int(game.get("GengDormBonus", 0))))
+		var armed: bool = game.get("ArmedKeys") and owner < game.ArmedKeys.size() and game.ArmedKeys[owner]
+		var win := "Blocked · No takeover" if armed else "Take over for %d rep" % preview.WinCost
+		var result := "Win · %s    Lose · Pay %d rep" % [win, preview.LossCost]
+		if loss:
+			result = "Rolled %d · Needed %d or less" % [game.PendingFight.Roll, preview.Chance]
+		var outcomes := _label(panel, result, 20, Campus.NAVY)
+		outcomes.position = Vector2(4, 108)
+		outcomes.size = Vector2(508, 32)
+	stack.add_theme_constant_override("separation", 14)
+	var row := HBoxContainer.new()
+	stack.add_child(row)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	for action in game.Actions:
+		var id: String = action.ID
+		if id.begins_with("romance:"):
+			_romance_action(game, action)
+		elif id == "conquer":
+			var buy := _button("Conquer · %d rep" % game.ConquestCosts[id], _command.bind(id, version), deed)
+			_primary_face(buy)
+			buy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+			buy.offset_left = 10
+			buy.offset_right = -10
+			buy.custom_minimum_size.y = 54
+			buy.anchor_top = 0.77
+			buy.offset_top = -5
+			buy.offset_bottom = -10
+			buy.resized.connect(func():
+				var size := 23 if buy.size.x > 210 else 18
+				buy.add_theme_font_size_override("font_size", size))
+			for state in ["normal", "hover", "pressed", "disabled"]:
+				var face := buy.get_theme_stylebox(state) as StyleBoxFlat
+				face.content_margin_left = 3
+				face.content_margin_right = 3
+				face.set_corner_radius_all(14)
+		elif id == "skip-location":
+			_landing_button(row, "End turn", id, false)
+		elif id == "pay":
+			var name_tag: String = game.Players[owner].Name
+			if name_tag.length() > 8:
+				name_tag = "P%d" % (owner + 1)
+			_landing_button(row, "Pay %s · %d rep" % [name_tag, game.VisitCost], id, not offers.has("fight"))
+		elif id == "fight":
+			_landing_button(row, "Fight", id, true)
+		elif id == "fight:accept-loss":
+			_landing_button(row, "Accept loss · Pay %d rep" % game.PendingFight.Preview.LossCost, id, true)
+	return stack
+
+
+func _landing_button(row: HBoxContainer, title: String, id: String, primary: bool) -> void:
+	var button := _button(title, _command.bind(id, version), row)
+	_primary_face(button)
+	var width := 190 if id in ["skip-location", "fight"] else 300
+	if id == "fight:accept-loss":
+		width = 460
+	button.custom_minimum_size = Vector2(width, 72)
+	button.add_theme_font_size_override("font_size", 23 if id == "pay" else 25)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var face := button.get_theme_stylebox(state) as StyleBoxFlat
+		face.content_margin_left = 8
+		face.content_margin_right = 8
+		if not primary:
+			face.bg_color = CREAM if state == "normal" else Color("#e5d6b8")
+			face.shadow_color = Color("#976e48")
+			face.set_border_width_all(0)
+	if not primary:
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			button.add_theme_color_override(key, DARK)
 
 
 func _property_notes(game: Dictionary, index: int) -> PackedStringArray:
@@ -4132,83 +4488,6 @@ func _property_notes(game: Dictionary, index: int) -> PackedStringArray:
 	if not game.has("FightOffers") and owner >= 0 and game.get("ArmedKeys") and owner < game.ArmedKeys.size() and game.ArmedKeys[owner]:
 		notes.append("Kunci Pendua armed · blocks takeover")
 	return notes
-
-
-func _property_header(page: VBoxContainer, game: Dictionary, notes: PackedStringArray) -> void:
-	page.set_meta("property_sheet", true)
-	page.add_theme_constant_override("separation", 7)
-	var back: Button = page.get_child(0)
-	var row := HBoxContainer.new()
-	page.add_child(row)
-	var player: Dictionary = game.Players[int(game.Actor)]
-	var location: Dictionary = game.Locations[int(player.Position)]
-	var owner := int(game.Owners[int(player.Position)])
-	var perk_id := "roze" if game.get("RozeDiscount", false) else ("alyaa" if game.get("AlyaaBonus", 0) else "")
-	if perk_id:
-		Art.picture(row, Art.texture(perk_id, "chibi"), Vector2(50, 72))
-	elif location.Name.length() <= 14:
-		var book := TextureRect.new()
-		var book_crop := AtlasTexture.new()
-		book_crop.atlas = preload("res://tertinggal-buku.svg")
-		book_crop.region = Rect2(75, 14, 150, 78)
-		book.texture = book_crop if str(location.Name) == "Library" else null
-		if book.texture == null:
-			book.draw.connect(_location_mark.bind(book, str(location.Kind)))
-		book.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		book.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		book.custom_minimum_size = Vector2(50, 58)
-		row.add_child(book)
-	var details := VBoxContainer.new()
-	row.add_child(details)
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	details.add_theme_constant_override("separation", 1)
-	var compact: bool = game.get("ConquestCosts", {}).size() > 2 or notes.size() > 2
-	page.set_meta("compact", compact)
-	page.set_meta("discount", game.get("Discounted", false))
-	if compact:
-		page.add_theme_constant_override("separation", 4)
-	_label(details, location.Name, 19 if location.Name.length() > 12 or compact else 24, Campus.NAVY)
-	var ownership: String = ("     Owner · " + game.Players[owner].Name) if owner >= 0 else "Unowned · " + str(location.Kind).capitalize()
-	var subtitle := _label(details, ownership, 17, DARK)
-	if game.has("FightOffers") or game.has("PendingFight"):
-		subtitle.autowrap_mode = TextServer.AUTOWRAP_OFF
-		subtitle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if owner >= 0:
-		subtitle.draw.connect(func():
-			var seal := Vector2(8, subtitle.size.y / 2)
-			subtitle.draw_circle(seal, 8, Campus.NAVY)
-			subtitle.draw_circle(seal, 5, Campus.SEATS[owner]))
-	if perk_id:
-		var effect := "Discount" if perk_id == "roze" else "+%d attack" % game.AlyaaBonus
-		_label(details, "%s · %s" % [_buff_name(game, perk_id), effect], 15, Color("#00695f"))
-	_label(details, "%d usable rep" % player.Reputation, 19, DARK)
-	for line in details.get_children():
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	back.reparent(row)
-	back.text = "‹ Menu"
-	back.custom_minimum_size.x = 108
-	back.size_flags_horizontal = Control.SIZE_SHRINK_END
-	back.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	back.add_theme_stylebox_override("normal", _style(Color("#d6eee3")))
-	if not notes.is_empty():
-		var info := _label(page, "\n".join(notes), 17, Campus.NAVY)
-		info.add_theme_stylebox_override("normal", _style(Color("#d6eee3")))
-	var reason: String = game.get("ConquestReason", "")
-	if reason:
-		var warning := PanelContainer.new()
-		page.add_child(warning)
-		var surface := _style(Color("#f3dac5"))
-		if compact:
-			surface.content_margin_top = 1
-			surface.content_margin_bottom = 1
-		warning.add_theme_stylebox_override("panel", surface)
-		var caption := "Conquer · %d rep" % game.ConquestCosts.conquer if owner < 0 else "Fight unavailable"
-		_label(warning, caption + "\n" + reason, 16 if compact else 18, Color("#733628"))
-		warning.draw.connect(func():
-			var c := Vector2(20, warning.size.y / 2)
-			warning.draw_arc(c, 7, PI, TAU, 12, DARK, 3, true)
-			warning.draw_rect(Rect2(c - Vector2(10, 0), Vector2(20, 14)), DARK)
-			warning.draw_circle(c + Vector2(0, 6), 2, CREAM))
 
 
 func _fight_receipt(game: Dictionary, campus: Campus, has_dice: bool) -> void:
@@ -4284,26 +4563,6 @@ func _fight_receipt(game: Dictionary, campus: Campus, has_dice: bool) -> void:
 	update.call()
 
 
-func _loss_choices(page: VBoxContainer, game: Dictionary) -> void:
-	var pending: Dictionary = game.PendingFight
-	var preview: Dictionary = pending.Preview
-	var notes := PackedStringArray(["Rolled %d · Needed %d or less" % [pending.Roll, preview.Chance], "No payment yet"])
-	_property_header(page, game, notes)
-	page.set_meta("fight_sheet", 95 + 38 * game.Actions.size())
-	for action in game.Actions:
-		var caption := "Accept loss · Pay %d rep" % preview.LossCost
-		if action.ID == "fight:retry":
-			caption = "Semangat Membara · Retry once\n%d%% · Win costs %d / Loss costs %d" % [preview.Chance, preview.WinCost, preview.LossCost]
-			if game.get("ArmedKeys") and int(pending.Owner) < game.ArmedKeys.size() and game.ArmedKeys[int(pending.Owner)]:
-				caption = "Semangat Membara · Retry once\n%d%% · Blocked win / Loss pays %d" % [preview.Chance, preview.LossCost]
-		elif action.ID == "fight:reduce-loss":
-			caption = "Bendera Putih · Pay %d rep" % game.ReducedLoss
-		var button := _button(caption, _command.bind(action.ID, version), page)
-		button.custom_minimum_size.y = 68
-		button.add_theme_font_size_override("font_size", 19)
-		_property_face(button, 6)
-
-
 func _fight_comparison(panel: Control, fight: Dictionary, owner: String, defense: int) -> void:
 	var font := panel.get_theme_default_font()
 	var mid := panel.size.x / 2
@@ -4311,16 +4570,7 @@ func _fight_comparison(panel: Control, fight: Dictionary, owner: String, defense
 	var teal := Color("#00695f")
 	panel.draw_string(font, Vector2(0, 21), "Strength ×%d · Intelligence ×%d" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier], HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 18, Campus.NAVY)
 	for side in [-1, 1]:
-		var x: float = mid + side * 115
-		var slash := dial + Vector2(side * 43, 0)
-		var sweep := float(panel.get_meta("sweep", 1.0))
-		var start := slash + Vector2(12, -31)
-		panel.draw_line(start, start.lerp(slash + Vector2(-12, 31), sweep), Color("#b6d4c8"), 7, true)
-		if side < 0:
-			var surge := float(panel.get_meta("surge", 0.0))
-			for ray in range(3):
-				var tip := Vector2(16 + ray * 16, 97 - surge * 5)
-				panel.draw_line(tip, tip + Vector2(18, -44) * surge, Color(0.05, 0.68, 0.49, surge * 0.65), 6, true)
+		var x: float = mid + side * 150
 		var role := "Your power" if side < 0 else owner + "’s power"
 		if role.length() > 13:
 			role = "Owner power"
@@ -4337,114 +4587,6 @@ func _fight_comparison(panel: Control, fight: Dictionary, owner: String, defense
 	panel.draw_string(font, dial + Vector2(-32, 20), "WIN", HORIZONTAL_ALIGNMENT_CENTER, 64, 15, Campus.NAVY)
 
 
-func _fight_sheet(page: VBoxContainer, game: Dictionary, pos: int) -> void:
-	page.add_theme_constant_override("separation", 5)
-	var owner: String = game.Players[int(game.Owners[pos])].Name
-	var offers: Dictionary = game.FightOffers
-	var costs: Dictionary = game.FightEntryCosts
-	var ids: Array = game.Actions.map(func(action): return action.ID)
-	var bypass := ids.has("basic:surat-kebenaran")
-	var initial := "fight" if offers.has("fight") else "basic:hak-istimewa"
-	var fight: Dictionary = offers[initial].duplicate()
-	var many := costs.size() > 2
-	var short_owner := owner if owner.length() <= 8 else "Owner"
-	var seat := int(game.Owners[pos])
-	var armed: bool = game.get("ArmedKeys") and seat < game.ArmedKeys.size() and game.ArmedKeys[seat]
-	if many:
-		page.add_theme_constant_override("separation", 3)
-	var height := 276 if costs.size() == 5 else 250 if many else 242
-	page.set_meta("fight_sheet", height + 19 * (page.get_child_count() - 1))
-	var panel := Panel.new()
-	panel.custom_minimum_size.y = 106
-	panel.add_theme_stylebox_override("panel", _style(Color("#e1ede3")))
-	page.add_child(panel)
-	panel.draw.connect(_fight_comparison.bind(panel, fight, owner, int(game.get("GengDormBonus", 0))))
-	panel.create_tween().tween_method(func(t: float):
-		panel.set_meta("sweep", t)
-		panel.queue_redraw(), 0.0, 1.0, 0.4)
-	var outcomes := GridContainer.new()
-	outcomes.columns = 2
-	outcomes.add_theme_constant_override("h_separation", 20)
-	outcomes.add_theme_constant_override("v_separation", 1)
-	page.add_child(outcomes)
-	_label(outcomes, "Win", 19, Color("#00695f"))
-	var prize: String = game.Locations[pos].Name if game.Locations[pos].Name.length() <= 12 else "ownership"
-	_label(outcomes, "Kunci Pendua · Pay 0 · No gain" if armed else "Pay %d rep · Take %s" % [fight.WinCost, prize], 18, Campus.NAVY)
-	_label(outcomes, "Lose", 19, Color("#8d392a"))
-	_label(outcomes, "Pay %d rep · %s keeps it" % [fight.LossCost, short_owner], 18, Campus.NAVY)
-	for line in outcomes.get_children():
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL if line.get_index() % 2 else Control.SIZE_FILL
-		line.custom_minimum_size.x = 50
-	_label(page, "Required rep · No fee  /  +Power" if many else "Rep required to enter · No fee", 17, Color("#405663"))
-	var selector := GridContainer.new()
-	selector.columns = mini(2, costs.size())
-	selector.add_theme_constant_override("h_separation", 8)
-	var commands := HBoxContainer.new()
-	for row in [selector, commands]:
-		row.add_theme_constant_override("separation", 10)
-		page.add_child(row)
-	var group := ButtonGroup.new()
-	var observed := version
-	var payment := "Pay\n%d rep" % game.VisitCost if bypass else "Pay %s\n%d rep" % [short_owner, game.VisitCost]
-	_button(payment, _command.bind("pay", observed), commands)
-	if bypass:
-		_button("Surat Kebenaran\nSkip pay", _command.bind("basic:surat-kebenaran", observed), commands).size_flags_stretch_ratio = 1.5
-	var confirm := _button("Confirm fight\nNo card", func():
-		_command(group.get_pressed_button().get_meta("action"), observed), commands)
-	confirm.size_flags_stretch_ratio = 1.9 if bypass else 1.3
-	for button in commands.get_children():
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 74
-		button.add_theme_font_size_override("font_size", 16 if bypass else 18)
-		_property_face(button, 6)
-	for id in ["fight", "basic:hak-istimewa", "basic:senior-backup", "basic:energy-drink", "basic:nota-bocor"]:
-		if not costs.has(id):
-			continue
-		var title: String = "No card" if id == "fight" else game.InventoryNames["action-" + id.trim_prefix("basic:")]
-		var offer: Dictionary = offers.get(id, {})
-		var summary := "%s\n%d rep" % [title, costs[id]]
-		if many:
-			summary = "%s  %d" % [title, costs[id]] if offer.Bonus == 0 else "%s +%d" % [title, offer.Bonus]
-		elif offer.is_empty():
-			summary = "No card\nNeed %d rep" % costs[id]
-		elif offer.Bonus > 0:
-			summary = "%s\n%d rep · +%d" % [title, costs[id], offer.Bonus]
-		var caption := "Confirm fight\n" + (title if id == "fight" or bypass else "Use " + title)
-		var option := _button(summary, func():
-			confirm.text = caption
-			if offer.AttackerPower > fight.AttackerPower:
-				panel.create_tween().tween_method(func(t: float):
-					panel.set_meta("surge", sin(PI * t))
-					panel.queue_redraw(), 0.0, 1.0, 0.65)
-			fight.merge(offer, true)
-			panel.queue_redraw(), selector)
-		option.set_meta("action", id)
-		option.toggle_mode = true
-		option.button_group = group
-		option.disabled = offer.is_empty()
-		option.button_pressed = id == initial
-		if option.button_pressed:
-			confirm.text = caption
-		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		option.custom_minimum_size.y = 48 if many else 66
-		option.add_theme_font_size_override("font_size", 16 if many else 18)
-		option.add_theme_stylebox_override("disabled", _style(Color("#ebdfd4")))
-		option.add_theme_color_override("font_disabled_color", Color("#733628"))
-		for state in ["normal", "hover", "pressed", "hover_pressed"]:
-			var selected: bool = state.ends_with("pressed")
-			var face := _style(Color("#d2f0e2") if selected else Color("#f2e6ce"))
-			face.content_margin_left = 20
-			face.set_border_width_all(3 if selected else 2)
-			face.border_color = Color("#00695f") if selected or state == "hover" else Color("#a79f89")
-			option.add_theme_stylebox_override(state, face)
-			option.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", Campus.NAVY)
-		option.add_theme_color_override("font_focus_color", Campus.NAVY)
-		option.draw.connect(func():
-			if option.button_pressed:
-				option.draw_polyline([Vector2(10, 22), Vector2(16, 28), Vector2(24, 16)], Color("#00695f"), 4, true))
-
-
 func _property_face(button: Button, inset: int) -> void:
 	for state in ["normal", "hover", "pressed"]:
 		var face := _style(Color("#00695f") if state == "normal" else Color("#008578") if state == "hover" else Color("#00443e"))
@@ -4456,47 +4598,6 @@ func _property_face(button: Button, inset: int) -> void:
 		button.add_theme_stylebox_override(state, face)
 	for ink in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		button.add_theme_color_override(ink, Color.WHITE)
-
-
-func _property_button(page: VBoxContainer, action: Dictionary, price: int) -> void:
-	var card: bool = action.ID.begins_with("basic:")
-	var tag: bool = card or (action.ID == "conquer" and page.get_meta("discount"))
-	var compact: bool = page.get_meta("compact")
-	var title := "Conquer"
-	match action.ID:
-		"basic:sijil-penyertaan":
-			title = "Sijil Penyertaan" if compact else "Conquer with\nSijil Penyertaan"
-		"basic:kabel-kuat":
-			title = "Kabel Kuat" if compact else "Conquer with\nKabel Kuat"
-		"pay":
-			title = "Pay owner"
-		"basic:surat-kebenaran":
-			title = "Bypass payment\nSurat Kebenaran"
-	var button := _button(title, _command.bind(action.ID, version), page)
-	button.custom_minimum_size.y = 55 if compact else (79 if card else 70)
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.tooltip_text = action.Label
-	if action.ID == "pay":
-		button.draw.connect(_location_action_mark.bind(button, action.ID))
-	_property_face(button, 45 if action.ID == "pay" else 18)
-	button.draw.connect(func():
-		var font := button.get_theme_font("font")
-		var caption := "%d rep" % price if price >= 0 else "Free"
-		var w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-		var x := button.size.x - 21 - w
-		var y := button.size.y / 2 - 2
-		if tag:
-			var edge := button.size.x - 12
-			button.draw_colored_polygon(PackedVector2Array([Vector2(x - 36, y), Vector2(x - 18, y - 20), Vector2(edge, y - 20), Vector2(edge, y + 20), Vector2(x - 18, y + 20)]), Color("#d6f2df"))
-			button.draw_circle(Vector2(x - 19, y), 3.5, Color("#00695f"))
-			var t := float(button.get_meta("shimmer", 1.0))
-			var glint := Vector2(lerpf(x - 15, edge - 10, t), y - 15)
-			button.draw_line(glint, glint + Vector2(-10, 30), Color(1, 1, 1, 0.8 * sin(PI * t)), 8, true)
-		button.draw_string(font, Vector2(x, y + 8), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, DARK if tag else Color.WHITE))
-	if tag:
-		button.create_tween().tween_method(func(t: float):
-			button.set_meta("shimmer", t)
-			button.queue_redraw(), 0.0, 1.0, 0.85)
 
 
 func _friendship(game: Dictionary, id: String) -> Dictionary:
@@ -4554,6 +4655,21 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	var count := int(heroine.Hearts[int(result.Player)])
 	var earned := int(result.Amount) > 0
 	var romance: bool = result.Mode == "romantic"
+	if game.Phase == "location" and game.Actions:
+		var purchase := _offers_conquest(game)
+		var summary := _label(tray, str(result.Reward) if purchase else "%s · %s" % [_buff_name(game, result.Heroine), result.Reward], 18, Campus.NAVY)
+		summary.add_theme_stylebox_override("normal", _style(CREAM))
+		summary.size = Vector2(490, 42)
+		var fit_summary := func():
+			if purchase:
+				var margin_y := (field.size.y - tray.size.y) / 2
+				summary.position = Vector2(25, 114 - margin_y if field.size.x < 1080 and field.size.y < 944 else 76)
+				return
+			var compact: bool = field.size.x < 1080 and game.get("FightOffers", {}).has("fight")
+			summary.position = Vector2(25, 107 if compact else 162)
+		field.resized.connect(fit_summary)
+		fit_summary.call()
+		return
 	var panel := _float(tray, Rect2(55, 294, 430, 244), CREAM)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var face := panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -4639,8 +4755,11 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	perk.add_theme_stylebox_override("normal", strip)
 	if animate:
 		_friendship_effect(hearts, earned)
-	panel.visible = campus.scale == Vector2.ONE
-	campus.draw.connect(func(): panel.visible = campus.scale == Vector2.ONE)
+	var update_receipt := func():
+		panel.visible = campus.scale == Vector2.ONE and (not scroll.visible or get_viewport_rect().size.x >= 1210)
+	campus.draw.connect(update_receipt)
+	_watch_drawer(panel, update_receipt)
+	update_receipt.call()
 
 
 func _heart_requirement(heroine: Dictionary, player: Dictionary, count: int) -> String:
@@ -4664,7 +4783,7 @@ func _friendship_effect(hearts: Label, earned: bool) -> void:
 		hearts.queue_redraw(), 0.0, 1.0, 1.5 if earned else 0.95)
 
 
-func _encounter_front(front: VBoxContainer, game: Dictionary, footer: HBoxContainer) -> Button:
+func _encounter_front(front: VBoxContainer, game: Dictionary) -> void:
 	var heroine := _friendship(game, prompt_heroine)
 	var count := int(heroine.Hearts[int(game.Actor)])
 	var mode: String = game.PromptHeroineMode
@@ -4684,7 +4803,7 @@ func _encounter_front(front: VBoxContainer, game: Dictionary, footer: HBoxContai
 	var confirm := _button("Select one", func():
 		var selected := group.get_pressed_button()
 		if selected:
-			_command(selected.get_meta("command"), observed), footer)
+			_command(selected.get_meta("command"), observed), front)
 	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	confirm.add_theme_font_size_override("font_size", 18)
 	_property_face(confirm, 6)
@@ -4697,13 +4816,21 @@ func _encounter_front(front: VBoxContainer, game: Dictionary, footer: HBoxContai
 			confirm.text = "Confirm choice", front)
 		choice.add_theme_font_size_override("font_size", 17)
 		_checked_choice(choice, group, action.ID)
-	return confirm
+	front.move_child(confirm, -1)
 
 
 func _confession_stats(config: Dictionary, player: Dictionary) -> String:
 	if config.Heart5Strength:
 		return "%d/%d Strength" % [player.Strength, config.Heart5Strength]
 	return "%d/%d Intelligence" % [player.Intelligent, config.Heart5Intelligence]
+
+
+func _romance_action(game: Dictionary, action: Dictionary) -> void:
+	var partners := _category("Actions")
+	partners.set_meta("partners", true)
+	var invite := _button(action.Label, _section.bind(action.ID), partners)
+	_style_command(invite)
+	_romance_review(game, action.ID, invite)
 
 
 func _romance_review(game: Dictionary, command: String, origin: Button) -> void:
@@ -4765,21 +4892,9 @@ func _romance_review(game: Dictionary, command: String, origin: Button) -> void:
 	choice.button_pressed = true
 	choice.add_theme_font_size_override("font_size", 19)
 	_label(front, commitment, 18, Color("#874b68"))
-	var reverse := _card_back("heroine")
-	reverse.custom_minimum_size.y = 230
-	page.add_child(reverse)
-	reverse.hide()
 	page.add_child(footer)
 	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_property_face(confirm, 6)
-	var flip := _button("Card back", func():
-		_card_feedback(true)
-		front.visible = not front.visible
-		reverse.visible = not front.visible
-		confirm.visible = front.visible, footer)
-	_style_command(flip)
-	flip.custom_minimum_size.x = 110
-	flip.pressed.connect(func(): flip.text = "Card back" if front.visible else "Card front")
 
 
 func _debt_change(game: Dictionary) -> String:
@@ -4958,11 +5073,17 @@ func _decisions(game: Dictionary) -> void:
 		if game.Actions:
 			_debt_sheet(_category("Actions"), game)
 		return
-	var card_actions: Array[Button] = []
 	card_category = str(game.get("PromptCategory", ""))
 	prompt_heroine = str(game.get("PromptHeroine", ""))
 	card_frame = field != null and card_category in ["action", "heroine"] and game.get("Prompt", "") != "" and not game.Actions.is_empty()
 	var context := screen
+	if field and game.Actions and game.Phase in ["first-throw", "movement"]:
+		for action in game.Actions:
+			if action.ID in ["roll:keep", "move:continue"]:
+				roll_button = _primary("Keep roll" if action.ID == "roll:keep" else "Move", _command.bind(action.ID, version))
+				roll_button.custom_minimum_size.x = 210
+				roll_button.reset_size()
+				return
 	if field and game.Actions and game.Phase not in ["roll", "end"]:
 		context = _category("Actions")
 	if field and game.Phase == "adjust" and game.Actions:
@@ -4971,49 +5092,14 @@ func _decisions(game: Dictionary) -> void:
 		context.add_child(natural)
 		Art.picture(natural, Art.texture("yaz", "portrait"), Vector2(46, 46))
 		_label(natural, "%s  ·  Natural %s" % [_buff_name(game, "yaz"), _roll_pair(game.Roll.Throws.back(), game.Roll.SingleDie)], 20, CREAM).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var costs: Dictionary = game.get("ConquestCosts", {})
-	var property_sheet: bool = field != null and (not costs.is_empty() or game.has("VisitCost"))
-	if property_sheet:
-		var pos := int(game.Players[int(game.Actor)].Position)
-		var notes := _property_notes(game, pos)
-		var entry: Dictionary = game.get("FightEntryCosts", {})
-		if not game.has("FightOffers") and not entry.is_empty():
-			var need := "Fight requires %d usable rep" % entry.fight
-			if entry.has("basic:hak-istimewa"):
-				need += "\nWith Hak Istimewa · %d rep" % entry["basic:hak-istimewa"]
-			notes.append(need)
-		_property_header(context, game, notes)
-		if game.has("FightOffers"):
-			_fight_sheet(context, game, pos)
-
 	if game.get("Prompt", "") != "":
 		if card_frame:
 			var front := VBoxContainer.new()
 			context.add_child(front)
-			var footer: Container = context
 			if prompt_heroine != "":
-				footer = HBoxContainer.new()
-				context.add_child(footer)
-				card_actions.append(_encounter_front(front, game, footer))
+				_encounter_front(front, game)
 			else:
 				_card_front(front, context, game)
-			var reverse := _card_back(card_category)
-			context.add_child(reverse)
-			reverse.hide()
-			var flip_title := "Card back" if prompt_heroine != "" else "Show card back"
-			var flip := _button(flip_title, func():
-				_card_feedback(true)
-				front.visible = not front.visible
-				reverse.visible = not front.visible
-				for button in card_actions:
-					button.visible = front.visible
-			, footer)
-			_style_command(flip)
-			if prompt_heroine != "":
-				flip.custom_minimum_size.x = 105
-				flip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				flip.size_flags_stretch_ratio = 0.65
-			flip.pressed.connect(func(): flip.text = "Show card front" if reverse.visible else flip_title)
 		else:
 			_label(context, game.Prompt, 19, GOLD)
 			if game.get("PromptDescription", "") != "":
@@ -5025,42 +5111,36 @@ func _decisions(game: Dictionary) -> void:
 			_label(context, "No usable Action cards", 19, Color.WHITE)
 		for card in inspected:
 			_label(context, "%s × %d" % [card, inspected[card]], 19)
-	if game.Actions:
-		var actions: Array = game.Actions.duplicate()
-		if card_frame and prompt_heroine != "":
-			actions.clear()
-		elif game.has("PendingFight"):
-			_loss_choices(context, game)
-			actions.clear()
-		elif property_sheet and context.has_meta("fight_sheet"):
-			for action in game.Actions:
-				if game.FightOffers.has(action.ID) or action.ID in ["pay", "basic:surat-kebenaran"]:
-					actions.erase(action)
-		elif property_sheet:
-			for action in game.Actions:
-				if costs.has(action.ID):
-					_property_button(context, action, int(costs[action.ID]))
-				elif action.ID == "pay":
-					_property_button(context, action, int(game.VisitCost))
-				elif action.ID == "basic:surat-kebenaran":
-					_property_button(context, action, -1)
-				else:
-					continue
-				actions.erase(action)
-		for action in actions:
+	if game.Actions and not (card_frame and prompt_heroine != ""):
+		for action in game.Actions:
 			var action_id: String = action.ID
 			if action_id == "end":
 				roll_button = _primary(action.Label, _command.bind(action.ID, version))
 			elif action_id == "roll":
 				roll_button = _primary(action.Label, _command.bind(action.ID, version))
+				roll_button.custom_minimum_size.x = 174
+				roll_button.add_theme_font_size_override("font_size", 26)
+				roll_button.autowrap_mode = TextServer.AUTOWRAP_OFF
+				for state in ["normal", "hover", "pressed", "disabled"]:
+					var face := roll_button.get_theme_stylebox(state) as StyleBoxFlat
+					face.content_margin_left = 18
+					face.content_margin_right = 18
+					if state == "pressed" or state == "disabled":
+						continue
+					face.border_color = Color("#9bf3cf")
+					face.shadow_color = Color("#adffddbc")
+					face.shadow_size = 13
+					face.shadow_offset = Vector2.ZERO
 				var dice := AtlasTexture.new()
 				dice.atlas = Campus.KIT
 				dice.region = Campus.DICE
 				roll_button.icon = dice
 				spinner.position.x = 1
-				roll_button.add_theme_constant_override("icon_max_width", 68)
-				roll_button.add_theme_constant_override("h_separation", 12)
+				roll_button.add_theme_constant_override("icon_max_width", 50)
+				roll_button.add_theme_constant_override("h_separation", 8)
 				roll_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+				roll_button.reset_size()
+				roll_button.custom_minimum_size.x = roll_button.size.x
 			else:
 				var parent := context
 				if field and action_id.begins_with("select:class:"):
@@ -5070,28 +5150,15 @@ func _decisions(game: Dictionary) -> void:
 				elif field:
 					parent = _category("Actions")
 				if field and action_id.begins_with("romance:"):
-					parent.set_meta("partners", true)
-					var invite := _button(action.Label, _section.bind(action_id), parent)
-					_style_command(invite)
-					_romance_review(game, action_id, invite)
+					_romance_action(game, action)
 					continue
 				var button := _button(action.Label, _command.bind(action.ID, version), parent)
-				if property_sheet and action_id == "skip-location":
-					button.draw.connect(_location_action_mark.bind(button, action_id))
-					_style_command(button)
-					button.add_theme_stylebox_override("normal", _style(Color("#ebe4cb")))
-					button.add_theme_font_size_override("font_size", 20)
-					if context.get_meta("compact"):
-						button.custom_minimum_size.y = 55
-					continue
 				if action_id == "roll:reroll":
 					button.draw.connect(func():
 						var c := Vector2(20, button.size.y / 2)
 						button.draw_arc(c, 12, -2.4, 2.4, 20, DARK, 2.0, true)
 						button.draw_rect(Rect2(c - Vector2(5, 5), Vector2(10, 10)), DARK, false, 1.5)
 						button.draw_circle(c, 1.5, DARK))
-				if card_frame and parent == context:
-					card_actions.append(button)
 				if not masthead.visible:
 					_style_command(button)
 					if card_frame:
