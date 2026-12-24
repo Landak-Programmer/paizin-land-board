@@ -1,5 +1,7 @@
 # Character artwork pipeline
 
+> The editable Experiment 2 files referenced below are external to Git. Follow the [archive workflow](docs/artwork/README.md) to restore the relevant character before editing.
+
 **Experiment 2 · `ui-work-exp-2` · Fresh start**
 
 All four heroines started Experiment 2 with **zero approved references, drawings, frames or poses**. A C number identifies a brief. It carries no artwork, file path or approval from another experiment. Start each heroine independently with a new owner-supplied reference and identity study.

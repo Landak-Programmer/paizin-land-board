@@ -1,5 +1,7 @@
 # Correcting character poses and anatomy
 
+> Artwork evidence and master paths below are available via the [archive workflow](docs/artwork/README.md), not in the default checkout.
+
 **Paizin Land · Character Artwork Experiment 2**
 
 Use this guide with the [character artwork pipeline](CHARACTER_ARTWORK_PIPELINE.md) when a pose feels wrong or a gesture is hard to read. It applies to individual illustrations and one-shot batches. Keep all studies and proofs outside the game.
@@ -57,7 +59,7 @@ For other gestures, change what you test. In Alyaa’s C017 basketball handoff, 
 
 ### What changed for Yaz
 
-[Compare v01 and v02 side by side](https://github.com/Landak-Programmer/paizin-land-board/blob/8c28848683c40c75a3e7fc081a323e6b02da0b9e/docs/artwork/experiment-2/yaz/shortcut-v02/proofs/Compare.png). In v01 the feet faced the player while the upper body twisted away. The v02 torso patch brought the shoulders forward but preserved the pointing hand and shoes. The turn lost its purpose. The patch passed its pixel checks and still failed visual review.
+[Compare v01 and v02 side by side](docs/artwork/experiment-2/yaz/shortcut-v02/proofs/Compare.png). In v01 the feet faced the player while the upper body twisted away. The v02 torso patch brought the shoulders forward but preserved the pointing hand and shoes. The turn lost its purpose. The patch passed its pixel checks and still failed visual review.
 
 For v03 the owner agreed to try a new composition. We used the full-body study, approved C001 v02 identity, approved C002 v01 turnaround and hand study as distinct references in the [generation prompt](docs/artwork/experiment-2/yaz/shortcut-v03/records/prompt.txt).
 

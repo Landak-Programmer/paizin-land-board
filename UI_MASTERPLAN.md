@@ -1,5 +1,7 @@
 # Paizin Land UI master plan
 
+> Historical screenshots and artwork references may point to pre-cleanup commits. If those links are no longer visible on GitHub, retrieve the archived evidence following [the artwork archive workflow](docs/artwork/README.md). Runtime assets and the screen map are still in this repository.
+
 Use this plan for progressive UI development. Start with the board, prove a complete turn, then expand the art as the game needs it. The plan covers the 720 workbook briefs at revision `4c29698`, including the 191 named assets. The [heroine revamp](#heroine-artwork-by-screen) adds 12 cast briefs beyond that workbook. Agents can work entirely from this repository.
 
 ## Current handoff

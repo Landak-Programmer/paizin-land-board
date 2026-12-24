@@ -77,4 +77,4 @@ Check the staged file list and `git diff --cached --check`. Exclude generated ex
 
 Keep new captures with the review or in a separate archive. Link to the evidence from the handoff. PNG and MP4 captures under this directory are ignored locally.
 
-The [original UI reviews](https://github.com/Landak-Programmer/paizin-land-board/tree/8c28848683c40c75a3e7fc081a323e6b02da0b9e/docs/ui) and [earlier artwork revisions](https://github.com/Landak-Programmer/paizin-land-board/tree/8c28848683c40c75a3e7fc081a323e6b02da0b9e/docs/artwork/experiment-2) remain on the original experiment branch. Preserve that history while these links are in use.
+The original UI reviews and earlier artwork revisions at former commit `8c28848683c40c75a3e7fc081a323e6b02da0b9e` are preserved in the private Git history backup. See [the artwork archive workflow](../artwork/README.md) for retrieval.

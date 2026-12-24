@@ -12,3 +12,6 @@
 /docs/ui/**/*.png
 /docs/ui/**/*.mp4
 /docs/artwork/**/reexport/
+
+# Editable artwork is restored from the private archive only when needed.
+/docs/artwork/experiment-2/
