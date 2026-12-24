@@ -2,7 +2,7 @@
 
 ## Turn rules
 
-The host can explicitly fill every open seat with a bot when starting a waiting room. Humans keep their seats in join order. Bots complete setup and make decisions under the same rules as human players. The same seat view gives the same bot decision. Dice and card draws still use the game's seed.
+Solo play fills three seats with bots. A multiplayer host can add or remove bots in open seats and explicitly starts setup when all four seats are full. Players can edit their new student profile until they confirm it. Humans keep their seats in join order. Bots complete setup and make decisions under the same rules as human players. The same seat view gives the same bot decision. Dice and card draws still use the game's seed.
 
 Play is asynchronous. Players can take turns at different times. If a player disconnects, any decision that requires their input waits until they return. There is no turn timeout, automatic skip or player replacement. From setup onward, three human participants can vote to abandon the game without a winner. **Provisional for bot games** — if fewer than three humans are playing, all humans must approve. Bots never vote. Players may withdraw approval. The next accepted gameplay command clears all outstanding approvals.
 

@@ -16,6 +16,7 @@ func activeRoom(t *testing.T) (*store.Store, string, store.Room) {
 	}
 	t.Cleanup(func() { db.Close() })
 	var id string
+	var host int64
 	for seat, name := range []string{"Ada", "Bea", "Cam", "Dee"} {
 		token, err := db.Account("create", name)
 		if err != nil {
@@ -25,17 +26,18 @@ func activeRoom(t *testing.T) (*store.Store, string, store.Room) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		switch seat {
-		case 0:
+		if seat == 0 {
+			host = user.ID
 			id, err = db.Create(user.ID)
-		case 3:
-			err = db.Join(id, user.ID, seat, []byte("initial"))
-		default:
-			err = db.Join(id, user.ID, seat, nil)
+		} else {
+			err = db.Join(id, user.ID, seat)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := db.Start(id, host, 4, []byte("initial")); err != nil {
+		t.Fatal(err)
 	}
 	room, err := db.Room(id)
 	if err != nil {

@@ -181,6 +181,7 @@ func testPrivateSession(t *testing.T, withCard bool) {
 	if code, _ := post(d, join, ""); code == 403 {
 		d, outsider = outsider, d
 	}
+	expect(a, "/rooms/"+id+"/start", "", 200)
 	other := watch(outsider)
 	if _, _, err = other.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatal("unauthorized subscription", err)

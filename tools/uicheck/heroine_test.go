@@ -48,7 +48,7 @@ func TestHeroineArt(t *testing.T) {
 		if err != nil {
 			return
 		}
-		source, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(origin.URL, "https")+"/api/watch", &websocket.DialOptions{HTTPClient: origin.Client()})
+		source, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(origin.URL, "https")+"/api/watch", &websocket.DialOptions{HTTPClient: origin.Client(), HTTPHeader: http.Header{"Cookie": r.Header.Values("Cookie")}})
 		if err != nil {
 			return
 		}
@@ -91,6 +91,7 @@ func TestHeroineArt(t *testing.T) {
 	}
 	show("focus")
 	v.Phase = "choose"
+	v.Round = 2 // Inspect the encounter without first-turn guidance.
 	v.DecisionMakers = []int{0}
 	v.Players[0].Ability = ""
 	for _, h := range v.Heroines {

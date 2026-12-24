@@ -81,14 +81,27 @@ func TestRoomLifecycle(t *testing.T) {
 		t.Fatal("cancelled room still listed")
 	}
 	post(1, room+"join", "", 200)
-	// A configuration failure on the last join must not consume a seat.
+	post(3, room+"join", "", 200)
+	if list(0)[0].Phase != "waiting" {
+		t.Fatal("fourth join started the game")
+	}
+	post(1, room+"start", "", 403)
+	// A configuration failure preserves all four waiting seats.
 	handler = Handler(db, engine.Rules{RequireGlobalCalendar: true})
-	post(3, room+"join", "", 409)
-	if len(list(3)) != 0 || len(list(0)[0].Names) != 3 {
-		t.Fatal("failed start reserved a seat")
+	post(0, room+"start", "", 409)
+	if len(list(3)) != 1 || len(list(0)[0].Names) != 4 {
+		t.Fatal("lost seats")
 	}
 	handler = Handler(db, rules)
+	post(1, room+"leave", "", 200)
+	if !slices.Equal(list(0)[0].Names, []string{"Ada", "Cam", "Dee"}) {
+		t.Fatal("seat compaction")
+	}
+	post(0, room+"start", "", 409)
+	post(3, room+"leave", "", 200)
+	post(1, room+"join", "", 200)
 	post(3, room+"join", "", 200)
+	post(0, room+"start", "", 200)
 	post(1, room+"leave", "", 409)
 	post(0, room+"cancel", "", 409)
 	if g := list(1)[0]; g.Phase != "setup" || !g.YourTurn || !slices.Equal(g.Names, []string{"Ada", "Cam", "Bea", "Dee"}) {
@@ -149,6 +162,11 @@ func TestRoomLifecycle(t *testing.T) {
 			t.Fatal("started without host approval")
 		}
 		post(0, room+"bots", `{"Bots":2}`, 200)
+		post(2, room+"join", "", 403)
+		post(0, room+"bots", `{"Bots":0}`, 200)
+		post(0, room+"start", "", 409)
+		post(0, room+"bots", `{"Bots":2}`, 200)
+		post(0, room+"start", "", 200)
 		post(0, room+"bots", `{"Bots":2}`, 409)
 		post(2, room+"join", "", 403)
 		g := summary(1)

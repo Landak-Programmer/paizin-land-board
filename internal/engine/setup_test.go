@@ -53,3 +53,26 @@ func TestPlayerSetupAndChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConfirmStudent(t *testing.T) {
+	r := gameRules()
+	r.PlayerChoices = []engine.PlayerChoice{{Category: "ability", ID: "rich-kid", Name: "Rich Kid"}, {Category: "house", ID: "h", Name: "H"}, {Category: "class", ID: "c", Name: "C"}}
+	initial := start(t, r)
+	v := initial.View(0)
+	if v.SetupStats["rich-kid"].Reputation != initial.Players[0].Reputation+300 {
+		t.Fatal("wrong preview")
+	}
+	for _, bad := range []string{`setup:["rich-kid","","h","missing"]`, `setup:["rich-kid","yaz","h","c"]`, `setup:[]`} {
+		if _, err := engine.Execute(initial, 0, initial.Version, bad); err != engine.ErrInvalid {
+			t.Fatal("accepted invalid student")
+		}
+	}
+	const command = `setup:["rich-kid","","h","c"]`
+	next, err := engine.Execute(initial, 0, initial.Version, command)
+	if err != nil || next.Version != initial.Version+1 || next.Players[0].Reputation != v.SetupStats["rich-kid"].Reputation || initial.Players[0].Ability != "" {
+		t.Fatal("setup was not atomic", err)
+	}
+	if _, err := engine.Execute(next, 0, next.Version, command); err != engine.ErrInvalid {
+		t.Fatal("accepted second confirmation")
+	}
+}

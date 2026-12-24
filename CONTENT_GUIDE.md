@@ -1,6 +1,6 @@
 # Authoring game content
 
-New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when the fourth player joins.
+New rooms snapshot the SQLite location and card catalogs. Use stable, unique IDs. Catalog edits apply to rooms when a match starts.
 
 ## Locations
 
@@ -18,7 +18,7 @@ See `GAME_RULES.md` for landing, conquest and payment timing. Keep authoritative
 
 ## Player choices
 
-Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Run `paizin provision-player-choices` to add the houses and classes defined for the shipped heroines without replacing existing choices. The shipped choices include the ten supported abilities. Each category needs at least one row. New games snapshot these options when the fourth player joins.
+Before starting rooms, populate the SQLite `player_choices` table with the intended options. Each row has a `category` (`ability`, `house`, or `class`), a stable nonempty `id`, and a nonempty display `name`. Run `paizin provision-player-choices` to add the houses and classes defined for the shipped heroines without replacing existing choices. The shipped choices include the ten supported abilities. Each category needs at least one row. New games snapshot these options when a match starts.
 
 ## Heroine progression framework
 

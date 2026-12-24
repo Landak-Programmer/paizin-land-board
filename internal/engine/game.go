@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -678,8 +679,47 @@ func (s *State) locationReward(actor int) error {
 	return nil
 }
 
+func applyAbility(p *Player, ability string) {
+	switch ability {
+	case "the-scholar":
+		p.Strength, p.Intelligent = 5, 15
+	case "the-athlete":
+		p.Strength, p.Intelligent = 15, 5
+	case "rich-kid":
+		p.Reputation += 300
+	}
+}
+
+// Validate every selection against the same choices as a single step.
+// Only publish the complete draft, with one version change.
+func submitSetup(current State, actor, version int, raw string) (State, error) {
+	var picks []string
+	if current.Phase != "setup" || current.Version != version || actor < 0 || actor >= len(current.Players) || current.Players[actor].Ability != "" {
+		return State{}, ErrInvalid
+	}
+	if json.Unmarshal([]byte(raw), &picks) != nil || len(picks) != 4 || (picks[0] == "one-and-only") != (picks[1] != "") {
+		return State{}, ErrInvalid
+	}
+	draft := current
+	for i, key := range []string{"ability", "heroine", "house", "class"} {
+		if key == "heroine" && picks[i] == "" {
+			continue
+		}
+		var err error
+		draft, err = Execute(draft, actor, draft.Version, "select:"+key+":"+picks[i])
+		if err != nil {
+			return State{}, err
+		}
+	}
+	draft.Version = version + 1
+	return draft, nil
+}
+
 // Execute validates intent before touching a private draft. Pending targets are immutable.
 func Execute(current State, actor, version int, command string) (State, error) {
+	if raw, ok := strings.CutPrefix(command, "setup:"); ok {
+		return submitSetup(current, actor, version, raw)
+	}
 	if current.Version != version || !slices.ContainsFunc(current.actions(actor), func(a Action) bool { return a.ID == command }) {
 		return State{}, ErrInvalid
 	}
@@ -732,14 +772,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 		switch parts[1] {
 		case "ability":
 			s.Players[actor].Ability = parts[2]
-			switch parts[2] {
-			case "the-scholar":
-				s.Players[actor].Strength, s.Players[actor].Intelligent = 5, 15
-			case "the-athlete":
-				s.Players[actor].Strength, s.Players[actor].Intelligent = 15, 5
-			case "rich-kid":
-				s.Players[actor].Reputation += 300
-			}
+			applyAbility(&s.Players[actor], parts[2])
 		case "heroine":
 			s.Players[actor].PreferredHeroine = parts[2]
 		case "house":
@@ -1325,7 +1358,9 @@ type PropertyStatus struct {
 	Protected, Flooded, CompletedBlock bool
 }
 
+type StartingStats struct{ Reputation, Strength, Intelligent int }
 type View struct {
+	SetupStats map[string]StartingStats `json:",omitempty"`
 	// Only choices offered to this seat, with one effect list per alternative.
 	OfferedEffects       map[string][][]Effect  `json:",omitempty"`
 	Anticlockwise        bool                   `json:",omitempty"`
@@ -1398,6 +1433,17 @@ func (s State) View(actor int) View {
 		v.SurrenderOffers = make(map[string]SurrenderOffer)
 	}
 	v.Actions = s.actionsWithClaims(actor, v.SurrenderOffers)
+	if s.Phase == "setup" && actor >= 0 && actor < len(s.Players) && s.Players[actor].Ability == "" {
+		v.SetupStats = make(map[string]StartingStats)
+		for _, c := range s.PlayerChoices {
+			if c.Category != "ability" {
+				continue
+			}
+			p := s.Players[actor]
+			applyAbility(&p, c.ID)
+			v.SetupStats[c.ID] = StartingStats{p.Reputation, p.Strength, p.Intelligent}
+		}
+	}
 	if len(v.Actions) > 0 && (s.Phase == "choose" || s.Phase == "card-select") {
 		v.OfferedEffects = make(map[string][][]Effect)
 		for _, a := range v.Actions {

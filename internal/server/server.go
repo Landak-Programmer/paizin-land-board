@@ -29,12 +29,19 @@ type service struct {
 	mu       sync.Mutex
 	stateMu  sync.Mutex
 	watchers map[chan struct{}]string
+	presence map[chan struct{}]int64
+	requests map[string]attempts
+	cleanup  time.Time
 }
 
 func Handler(db *store.Store, rules engine.Rules) http.Handler {
-	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string)}
+	s := &service{db: db, rules: rules, watchers: make(map[chan struct{}]string), presence: make(map[chan struct{}]int64), requests: make(map[string]attempts)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/login", s.rest)
+	for _, route := range []string{"POST /api/login", "POST /api/guest", "GET /api/session", "PATCH /api/profile", "POST /api/recovery", "POST /api/recovery/claim"} {
+		mux.HandleFunc(route, s.identity)
+	}
+	mux.HandleFunc("POST /api/rooms/solo", s.rest)
+	mux.HandleFunc("POST /api/rooms/{room}/start", s.rest)
 	mux.HandleFunc("POST /api/games", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/leave", s.rest)
 	mux.HandleFunc("POST /api/rooms/{room}/cancel", s.rest)
@@ -50,6 +57,22 @@ func Handler(db *store.Store, rules engine.Rules) http.Handler {
 		if r.TLS == nil && (r.RemoteAddr != "@" || r.Header.Get("X-Forwarded-Proto") != "https") {
 			http.Error(w, "TLS required", 403)
 			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "https://"+r.Host {
+			http.Error(w, "Invalid origin", 403)
+			return
+		}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "Same origin required", 403)
+			return
+		}
+		_, r.Pattern = mux.Handler(r)
+		switch r.Pattern {
+		case "POST /api/rooms", "POST /api/rooms/solo", "POST /api/rooms/{room}/join", "POST /api/guest", "POST /api/recovery", "POST /api/recovery/claim", "POST /api/login":
+			if !s.allow(r) {
+				reply(w, 429, "Please wait a minute before trying again.")
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -68,19 +91,24 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func (s *service) rest(w http.ResponseWriter, r *http.Request) {
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	raw := credential(r)
 	u, err := s.db.Authenticate(raw)
-	if !ok || err != nil {
+	if err != nil {
 		reply(w, 401, "Invalid or revoked token")
 		return
 	}
 	id := r.PathValue("room")
 	switch r.Pattern {
-	case "POST /api/login":
-		reply(w, 200, map[string]string{"name": u.Name})
-		return
+	case "POST /api/rooms/solo":
+		var snapshot []byte
+		snapshot, err = s.initialSnapshot([]string{u.Name})
+		if err == nil {
+			id, err = s.db.CreateMatch(u.ID, snapshot)
+		}
 	case "POST /api/rooms":
 		id, err = s.create(u)
+	case "POST /api/rooms/{room}/start":
+		err = s.configureRoom(id, u, 0, true)
 	case "POST /api/games":
 		games, e := s.games(u)
 		if e == nil {
@@ -101,12 +129,12 @@ func (s *service) rest(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.vote(id, u, *input.Version, *input.Approve)
 	case "POST /api/rooms/{room}/bots":
-		var input struct{ Bots int }
-		if !decode(w, r, &input) || input.Bots < 1 || input.Bots >= engine.PlayerCount {
+		var input struct{ Bots *int }
+		if !decode(w, r, &input) || input.Bots == nil || *input.Bots < 0 || *input.Bots >= engine.PlayerCount {
 			reply(w, 400, "Invalid bot count")
 			return
 		}
-		err = s.startWithBots(id, u, input.Bots)
+		err = s.configureRoom(id, u, *input.Bots, false)
 	case "POST /api/rooms/{room}/join":
 		err = s.join(id, u)
 	default:
@@ -155,20 +183,13 @@ func (s *service) join(id string, u store.User) error {
 		_, err = s.db.Result(id, u.ID)
 		return err
 	}
-	if seat >= engine.PlayerCount || room.Snapshot != nil {
+	if seat+room.Bots >= engine.PlayerCount || room.Snapshot != nil {
 		return sql.ErrNoRows
 	}
-	if seat < engine.PlayerCount-1 {
-		return s.db.Join(id, u.ID, seat, nil)
-	}
-	data, err := s.initialSnapshot(append(memberNames(room), u.Name))
-	if err != nil {
-		return err
-	}
-	return s.db.Join(id, u.ID, seat, data)
+	return s.db.Join(id, u.ID, seat)
 }
 
-func (s *service) startWithBots(id string, u store.User, bots int) error {
+func (s *service) configureRoom(id string, u store.User, bots int, start bool) error {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	room, _, seat, err := s.load(id, u)
@@ -178,6 +199,10 @@ func (s *service) startWithBots(id string, u store.User, bots int) error {
 	if seat != 0 {
 		return sql.ErrNoRows
 	}
+	if !start {
+		return s.db.SetBots(id, u.ID, bots)
+	}
+	bots = room.Bots
 	if room.Snapshot != nil || len(room.Members)+bots != engine.PlayerCount {
 		return store.ErrConflict
 	}
@@ -185,7 +210,7 @@ func (s *service) startWithBots(id string, u store.User, bots int) error {
 	if err != nil {
 		return err
 	}
-	return s.db.StartWithBots(id, u.ID, len(room.Members), data)
+	return s.db.Start(id, u.ID, len(room.Members), data)
 }
 
 func (s *service) initialSnapshot(names []string) ([]byte, error) {
@@ -458,15 +483,27 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if auth.Token == "" {
+		auth.Token = credential(r)
+	}
 	ctx = conn.CloseRead(r.Context())
+	wasWaiting := false
 	updates := make(chan struct{}, 1)
 	s.mu.Lock()
 	s.watchers[updates] = auth.Room
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.watchers, updates); s.mu.Unlock() }()
+	defer func() {
+		s.mu.Lock()
+		delete(s.watchers, updates)
+		delete(s.presence, updates)
+		s.mu.Unlock()
+		if wasWaiting {
+			s.notify(auth.Room)
+		}
+	}()
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
-	wasWaiting := false
+
 	for {
 		user, err := s.db.Authenticate(auth.Token)
 		if err != nil {
@@ -486,10 +523,27 @@ func (s *service) watch(w http.ResponseWriter, r *http.Request) {
 			if room.Snapshot != nil {
 				payload, err = s.liveView(auth.Room, room, game, actor)
 			} else {
-				wasWaiting = true
+				if !wasWaiting {
+					wasWaiting = true
+					s.mu.Lock()
+					s.presence[updates] = user.ID
+					s.mu.Unlock()
+					s.notify(auth.Room)
+				}
+				online := make([]bool, len(room.Members))
+				s.mu.Lock()
+				for i, m := range room.Members {
+					for ch, id := range s.presence {
+						if s.watchers[ch] == auth.Room && m.ID == id {
+							online[i] = true
+							break
+						}
+					}
+				}
+				s.mu.Unlock()
 				names := memberNames(room)
 				payload = map[string]any{"Waiting": true, "RequiredPlayers": engine.PlayerCount,
-					"JoinedPlayers": len(names), "Names": names, "Actor": actor}
+					"Online": online, "Bots": room.Bots, "JoinedPlayers": len(names), "Names": names, "Actor": actor}
 			}
 		}
 		s.stateMu.Unlock()

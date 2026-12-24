@@ -26,6 +26,8 @@ type User struct {
 type Room struct {
 	Members  []User
 	Snapshot []byte
+
+	Bots int
 }
 
 var ErrConflict = errors.New("room changed")
@@ -118,11 +120,15 @@ func (s *Store) Account(op, name string) (string, error) {
 
 func (s *Store) Authenticate(token string) (User, error) {
 	var u User
-	err := s.db.QueryRow("SELECT id,name FROM accounts WHERE token_hash=?", digest(token)).Scan(&u.ID, &u.Name)
+	err := s.db.QueryRow("SELECT id,COALESCE(display_name,name) FROM accounts WHERE token_hash=?", digest(token)).Scan(&u.ID, &u.Name)
 	return u, err
 }
 
 func (s *Store) Create(host int64) (string, error) {
+	return s.CreateMatch(host, nil)
+}
+
+func (s *Store) CreateMatch(host int64, state []byte) (string, error) {
 	id := RandomID(8)
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -130,8 +136,8 @@ func (s *Store) Create(host int64) (string, error) {
 	}
 	defer tx.Rollback()
 	// Retired room codes must keep resolving to the original private results.
-	if err = changed(tx.Exec(`INSERT INTO rooms(id)
- SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM game_results WHERE room_id=?1)`, id)); err != nil {
+	if err = changed(tx.Exec(`INSERT INTO rooms(id,snapshot)
+ SELECT ?1,?2 WHERE NOT EXISTS (SELECT 1 FROM game_results WHERE room_id=?1)`, id, state)); err != nil {
 		return "", err
 	}
 	if _, err = tx.Exec("INSERT INTO room_seats(room_id,seat,account_id) VALUES(?,0,?)", id, host); err != nil {
@@ -147,10 +153,10 @@ func (s *Store) Room(id string) (Room, error) {
 		return room, err
 	}
 	defer tx.Rollback()
-	if err = tx.QueryRow("SELECT snapshot FROM rooms WHERE id=?", id).Scan(&room.Snapshot); err != nil {
+	if err = tx.QueryRow("SELECT snapshot,bots FROM rooms WHERE id=?", id).Scan(&room.Snapshot, &room.Bots); err != nil {
 		return room, err
 	}
-	rows, err := tx.Query(`SELECT a.id,a.name FROM room_seats m JOIN accounts a ON a.id=m.account_id WHERE m.room_id=? ORDER BY m.seat`, id)
+	rows, err := tx.Query(`SELECT a.id,COALESCE(a.display_name,a.name) FROM room_seats m JOIN accounts a ON a.id=m.account_id WHERE m.room_id=? ORDER BY m.seat`, id)
 	if err != nil {
 		return room, err
 	}
@@ -182,36 +188,23 @@ func changed(result sql.Result, err error) error {
 	return nil
 }
 
-// Join claims the next seat only if the membership used to prepare the snapshot is current.
-func (s *Store) Join(id string, user int64, seat int, state []byte) error {
-	if seat < 1 || seat > 3 || (seat == 3) != (state != nil) {
+// Join reserves a human seat without starting setup.
+func (s *Store) Join(id string, user int64, seat int) error {
+	if seat < 1 || seat > 3 {
 		return ErrConflict
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = changed(tx.Exec(`INSERT INTO room_seats(room_id,seat,account_id)
+	return changed(s.db.Exec(`INSERT INTO room_seats(room_id,seat,account_id)
  SELECT id,?2,?3 FROM rooms WHERE id=?1 AND snapshot IS NULL
- AND (SELECT count(*) FROM room_seats WHERE room_id=?1)=?2
- ON CONFLICT DO NOTHING`, id, seat, user)); err != nil {
-		return err
-	}
-	if state != nil {
-		if err = changed(tx.Exec("UPDATE rooms SET snapshot=? WHERE id=?", state, id)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+ AND bots+?2<4 AND (SELECT count(*) FROM room_seats WHERE room_id=?1)=?2
+ ON CONFLICT DO NOTHING`, id, seat, user))
 }
 
 // Bot seats exist only in the snapshot. They have no credentials or membership.
-func (s *Store) StartWithBots(id string, host int64, humans int, state []byte) error {
-	if humans < 1 || humans >= 4 || state == nil {
+func (s *Store) Start(id string, host int64, humans int, state []byte) error {
+	if humans < 1 || humans > 4 || state == nil {
 		return ErrConflict
 	}
-	return changed(s.db.Exec(`UPDATE rooms SET snapshot=?1 WHERE id=?2 AND snapshot IS NULL
+	return changed(s.db.Exec(`UPDATE rooms SET snapshot=?1 WHERE id=?2 AND snapshot IS NULL AND bots+?4=4
  AND EXISTS (SELECT 1 FROM room_seats WHERE room_id=?2 AND seat=0 AND account_id=?3)
  AND (SELECT count(*) FROM room_seats WHERE room_id=?2)=?4`, state, id, host, humans))
 }
@@ -261,4 +254,10 @@ func (s *Store) Result(id string, account int64) ([]byte, error) {
 	var view []byte
 	err := s.db.QueryRow("SELECT final_view FROM game_results WHERE room_id=? AND account_id=?", id, account).Scan(&view)
 	return view, err
+}
+
+func (s *Store) SetBots(id string, host int64, bots int) error {
+	return changed(s.db.Exec(`UPDATE rooms SET bots=? WHERE id=? AND snapshot IS NULL
+ AND EXISTS (SELECT 1 FROM room_seats WHERE room_id=rooms.id AND seat=0 AND account_id=?)
+ AND (SELECT count(*) FROM room_seats WHERE room_id=rooms.id)+?<=4`, bots, id, host, bots))
 }

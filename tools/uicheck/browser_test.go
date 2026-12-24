@@ -31,7 +31,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-// The fourth join starts a real game through the same API as the lobby.
+// Use the same explicit host start as the lobby.
 func fixture(t *testing.T) (*httptest.Server, []string) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "game.sqlite"))
 	check(t, err)
@@ -66,6 +66,15 @@ func fixture(t *testing.T) (*httptest.Server, []string) {
 			t.Fatalf("fixture seat %d: %s", len(tokens), res.Status)
 		}
 		path = "/api/rooms/" + result.Room + "/join"
+	}
+	req, err := http.NewRequest("POST", ts.URL+strings.TrimSuffix(path, "join")+"start", nil)
+	check(t, err)
+	req.Header.Set("Authorization", "Bearer "+tokens[0])
+	res, err := ts.Client().Do(req)
+	check(t, err)
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatal("host start failed", res.Status)
 	}
 	return ts, tokens
 }
@@ -227,32 +236,93 @@ func TestExport(t *testing.T) {
 	}
 }
 
-// Call on a fresh profile for each additional seat. The first My Games
+func (b *browser) checkDisclosure(want bool) {
+	b.t.Helper()
+	r := b.call("Runtime.evaluate", params{"expression": "localStorage.getItem('paizin.aiAssets')"})
+	value := r["result"].(map[string]any)["value"]
+	if want && value != "1" || !want && value != nil {
+		b.t.Fatalf("unexpected AI disclosure preference, want accepted=%t", want)
+	}
+}
+
+// Call on a fresh profile for each additional seat. The first Continue Game
 // row is the only room in this fixture.
 func (b *browser) openRoom(origin, token string, seat int, dir string) {
 	b.size(360, 640)
+	b.call("Network.setCookie", params{"name": "__Host-paizin", "value": token, "url": origin + "/", "secure": true, "httpOnly": true, "path": "/"})
 	b.call("Page.navigate", params{"url": origin})
 	b.wait("Godot Web startup", func() bool {
 		r := b.call("Runtime.evaluate", params{"expression": "!!document.querySelector('canvas') && !document.getElementById('status')"})
 		return r["result"].(map[string]any)["value"] == true
 	})
-	b.capture(filepath.Join(dir, "login.png"))
-	// The first click may only focus the canvas.
-	b.click(150, 350)
-	time.Sleep(300 * time.Millisecond)
-	b.click(150, 350)
-	time.Sleep(400 * time.Millisecond)
-	for _, c := range token {
-		b.call("Input.dispatchKeyEvent", params{"type": "keyDown", "key": string(c), "text": string(c)})
-		b.call("Input.dispatchKeyEvent", params{"type": "keyUp", "key": string(c)})
-	}
-	time.Sleep(300 * time.Millisecond)
-	b.click(180, 434)
 	b.wait("authenticated lobby", func() bool { return b.lobby })
 	b.capture(filepath.Join(dir, "lobby.png"))
-	b.click(170, 441)
+	b.click(180, 462)
+	time.Sleep(600 * time.Millisecond)
+	b.capture(filepath.Join(dir, "disclosure.png"))
+	b.click(180, 408)
+	time.Sleep(600 * time.Millisecond)
+	b.checkDisclosure(true)
+	b.capture(filepath.Join(dir, "continue.png"))
+	b.click(180, 345)
 	b.wait("room projection", func() bool { return b.view.Phase != "" })
 	if b.view.Actor != seat || len(b.view.Players) != engine.PlayerCount || b.view.Phase != "setup" {
 		b.t.Fatalf("expected a four-seat setup projection for seat %d", seat+1)
 	}
+}
+
+// A fresh browser can create a profile, review a student, reload and
+// confirm that draft without ever entering a credential or room code.
+func TestSoloEntry(t *testing.T) {
+	ts, _ := fixture(t)
+	dir, err := os.MkdirTemp("", "paizin-solo-")
+	check(t, err)
+	t.Log("Review captures in", dir)
+	b := launch(t, ts)
+	b.size(360, 640)
+	b.call("Page.navigate", params{"url": ts.URL})
+	b.wait("startup", func() bool {
+		r := b.call("Runtime.evaluate", params{"expression": "!!document.querySelector('canvas') && !document.getElementById('status')"})
+		return r["result"].(map[string]any)["value"] == true
+	})
+	tap := func(x, y int, name string) {
+		b.click(x, y)
+		time.Sleep(650 * time.Millisecond)
+		b.capture(filepath.Join(dir, name+".png"))
+	}
+	b.capture(filepath.Join(dir, "menu.png"))
+	tap(180, 370, "friends-notice")
+	tap(180, 470, "back")
+	b.checkDisclosure(false)
+	tap(180, 310, "solo-notice")
+	tap(180, 408, "nickname")
+	b.checkDisclosure(true)
+	b.click(180, 325)
+	time.Sleep(400 * time.Millisecond)
+	for _, c := range "Mira" {
+		b.call("Input.dispatchKeyEvent", params{"type": "keyDown", "key": string(c), "text": string(c)})
+		b.call("Input.dispatchKeyEvent", params{"type": "keyUp", "key": string(c)})
+	}
+	time.Sleep(300 * time.Millisecond)
+	b.click(180, 410)
+	b.wait("solo setup", func() bool { return b.view.Phase == "setup" && len(b.view.Players) == 4 })
+	tap(180, 466, "house")
+	tap(180, 382, "class")
+	tap(180, 382, "review")
+	time.Sleep(1600 * time.Millisecond)
+	b.view.Phase = ""
+	b.call("Page.reload", params{})
+	b.wait("restored session", func() bool { return b.lobby })
+	b.checkDisclosure(true)
+	tap(180, 462, "saved")
+	b.click(180, 345)
+	b.wait("resumed setup", func() bool { return b.view.Phase == "setup" })
+	b.capture(filepath.Join(dir, "restored.png"))
+	b.click(180, 500)
+	b.wait("confirmed setup", func() bool { return b.view.Phase == "roll" })
+	b.capture(filepath.Join(dir, "intro.png"))
+	tap(180, 460, "tip")
+	tap(180, 410, "board")
+	b.click(144, 555)
+	b.wait("first roll", func() bool { return b.view.Phase != "roll" })
 }

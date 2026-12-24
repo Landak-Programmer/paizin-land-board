@@ -32,7 +32,10 @@ func (s *Store) LeaveWaiting(id string, account int64, cancel bool) error {
 		err = changed(tx.Exec(`DELETE FROM room_seats WHERE room_id=?1 AND account_id=?2 AND seat>0
  AND EXISTS (SELECT 1 FROM rooms WHERE id=?1 AND snapshot IS NULL)`, id, account))
 		if err == nil {
-			_, err = tx.Exec("UPDATE room_seats SET seat=1 WHERE room_id=? AND seat=2", id)
+			_, err = tx.Exec("UPDATE room_seats SET seat=1 WHERE room_id=?1 AND seat=2 AND NOT EXISTS(SELECT 1 FROM room_seats WHERE room_id=?1 AND seat=1)", id)
+		}
+		if err == nil {
+			_, err = tx.Exec("UPDATE room_seats SET seat=2 WHERE room_id=?1 AND seat=3 AND NOT EXISTS(SELECT 1 FROM room_seats WHERE room_id=?1 AND seat=2)", id)
 		}
 	}
 	if err != nil {

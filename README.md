@@ -23,9 +23,13 @@ echo "d3ee2f08cef0cf3cf6678a6355a92a8db48ccdd35cbd2e8bfd5f0e8a0b4032a0  $templat
 
 ## Rooms and saved games
 
-Log in with your private account token. Share only the room code. **My Games** shows all your waiting rooms, pending decisions and results. Choose an entry to open it or use **Refresh games** to update the list. You can play in several rooms. Returning to the lobby, logging out and closing the browser all keep your seats.
+After landing on the menu, choosing Solo, Friends or Continue Game for the first time opens the AI asset notice. Room invitations follow the same flow. **Go Back** returns to the menu without recording a choice. **I agree and continue** saves only the notice version under `paizin.aiAssets` in browser local storage and continues the selected action. This preference is shared by players in the same browser profile on that site. A new browser, cleared site data or a notice version change prompts again. If browser storage is unavailable, acceptance lasts for the current page.
 
-While waiting for players, the host can cancel the room and other players can leave to release a seat. The host can choose **Start with N bots** and confirm to fill all remaining seats. Bots make deterministic choices using their own legal actions. Setup starts automatically on the fourth human join, even if earlier players are offline. If configuration is incomplete, check the board, player choices and card provisioning below. Correct the configuration and retry. A failed start keeps the current seats.
+Choose **Play Solo** for three bots or **Play with Friends** to create or join a room. On first play choose a nickname. Anyone with access to the deployment can create a player account. Nicknames are public and do not grant access to saves. This browser remembers your player with a secure cookie on the same origin. Use a separate browser profile for each player on a shared device.
+
+**Settings** lets you rename your player for future matches and create a private, single-use recovery link before clearing site data or changing devices. Open the link in a browser without an existing profile within 15 minutes. Anyone with that link can access your games. Creating another link replaces the previous one. Clearing browser data without another signed-in device or a valid link can lose access. Existing token holders can use **Settings → Restore an existing account** before creating a new player.
+
+Share only the room code or invitation link with friends. The host can add or remove bots, then choose **Start Game** when all four seats are occupied. A host can cancel and other players can leave until setup starts. Returning to the menu keeps your seat. Review your ability, optional focus, house and class before **Confirm & Ready**. Unconfirmed choices stay on this device. Confirmed choices and game progress live on the server. **Continue Game** opens waiting rooms, decisions and final results.
 
 During setup or play, **Vote to abandon** at the bottom of the game ends the game without a winner once three humans approve, or all humans approve if fewer than three are playing. You can withdraw a vote before the deciding approval. Each accepted game action clears all votes. Votes and pending decisions survive restarts. There is no inactivity timeout. Completed games keep private final views and abandoned games keep a participant summary indefinitely. Cancelled waiting rooms leave no history.
 
@@ -60,10 +64,6 @@ Run the four-player balance simulation with `PAIZIN_BALANCE=1 go test ./internal
 ```sh
 docker compose config -q
 docker compose up -d --build
-docker compose exec game /paizin create Ada
-docker compose exec game /paizin create Bea
-docker compose exec game /paizin create Cam
-docker compose exec game /paizin create Dee
 docker compose exec game /paizin provision-location-kinds
 docker compose exec game /paizin provision-locations
 docker compose exec game /paizin provision-player-choices
@@ -74,11 +74,12 @@ docker compose exec game /paizin provision-global-cards
 
 Start with an empty SQLite database. The application creates the schema on first open. The commands above install the board, player choices, 50 Basic cards, 18 Heroine cards and 56 Global cards. See the [content guide](CONTENT_GUIDE.md) for catalog authoring.
 
-Each create prints a different secret once. Save each securely and share only with its account owner via an encrypted channel. To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
+To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 
-For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome, log in with the first token and create a room. Use three additional browser profiles to join with the other accounts and the room code. The game starts setup when the fourth player joins. Finish setup in each profile and play until Habis Sekolah. There is no turn timeout. Returning to the lobby or disconnecting keeps the seat reserved. After a reload, log in again and resume with the room code. When the game ends, the server removes the live room and snapshot. Each player can reopen their read-only final view with the same room code. Confirm the four screens agree on the final score. Use `docker compose down` to stop while retaining volumes.
+For local HTTPS, copy the local development root with `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./paizin-local.crt` and trust it in a dedicated test profile. Keep that trust local to development. Open https://localhost in Chrome. Create a room and use three additional browser profiles to join. Start from the host profile and confirm setup on each device. Reload and use Continue Game to check the saved seat. Play through Habis Sekolah and compare results. Use `docker compose down` to stop while retaining volumes.
 
-Revoke with `docker compose exec game /paizin revoke Ada`. Issue a replacement with `docker compose exec game /paizin rotate Ada`. There is no public signup or guest access.
+Operators can still provision an account with `docker compose exec game /paizin create Ada`, revoke with `docker compose exec game /paizin revoke Ada` or rotate with `docker compose exec game /paizin rotate Ada`. Keep issued credentials private. The operator name is stable even if the display name changes. Automatically provisioned accounts use a generated operator name in the accounts table.
+
 
 ## Existing Linux VPS
 
@@ -111,4 +112,4 @@ Reserve TCP 80 and 443 for Caddy. **For upgrades, use the existing project name 
 
 Choose **Actions → Deploy game → Run workflow** on `main`. The runner tests Go, vendors dependencies and exports Godot. The VPS builds the game image and recreates both containers, briefly interrupting play. The workflow checks the public HTML and expects HTTP 401 on an unauthenticated login. A failed check after startup does not roll back the deployment.
 
-For a **fresh database**, SSH in, change to `~/deployments/<DEPLOY_PROJECT>/current` and run the six `provision-*` commands under [Local play](#local-play) in order. Create accounts there with `docker compose exec game /paizin create NAME`. Keep tokens out of Actions logs. Deployments never issue tokens or re-provision catalogs.
+For a **fresh database**, SSH in, change to `~/deployments/<DEPLOY_PROJECT>/current` and run the six `provision-*` commands under [Local play](#local-play) in order. Players can register from the menu. Keep tokens out of Actions logs. Deployments never issue tokens or re-provision catalogs.

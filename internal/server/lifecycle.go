@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
+	"strings"
 
 	"paizin.land/board/internal/engine"
 	"paizin.land/board/internal/store"
@@ -71,6 +73,10 @@ func memberNames(room store.Room) []string {
 	names := make([]string, len(room.Members))
 	for i, m := range room.Members {
 		names[i] = m.Name
+		// Votes and the turn log use display names, which can coincide.
+		for n := 2; slices.ContainsFunc(names[:i], func(v string) bool { return strings.EqualFold(v, names[i]) }); n++ {
+			names[i] = fmt.Sprintf("%s (%d)", m.Name, n)
+		}
 	}
 	return names
 }
@@ -96,9 +102,9 @@ func (s *service) liveView(id string, room store.Room, game engine.State, actor 
 		return liveView{}, err
 	}
 	view := liveView{VotesRequired: room.VotesRequired(), View: game.View(actor), Voters: []string{}, DecisionMakers: game.DecisionMakers()}
-	for _, member := range room.Members {
+	for seat, member := range room.Members {
 		if slices.Contains(votes, member.ID) {
-			view.Voters = append(view.Voters, member.Name)
+			view.Voters = append(view.Voters, game.Players[seat].Name)
 		}
 	}
 	return view, nil
@@ -109,6 +115,7 @@ type gameSummary struct {
 	Names                   []string
 	DecisionMakers, Winners []int
 	YourTurn                bool
+	Round                   int
 }
 
 func (s *service) games(u store.User) ([]gameSummary, error) {
@@ -147,6 +154,7 @@ func (s *service) games(u store.User) ([]gameSummary, error) {
 		default:
 			item.Names = playerNames(game)
 			item.Phase = game.Phase
+			item.Round = game.Round
 			item.DecisionMakers = game.DecisionMakers()
 			item.YourTurn = slices.Contains(item.DecisionMakers, seat)
 		}

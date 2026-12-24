@@ -88,7 +88,7 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 	db := srv.db
 	var err error
 	var room string
-	var user store.User
+	var user, host store.User
 	for i, name := range []string{"Ada", "Bea", "Cam", "Dee"} {
 		token, err := db.Account("create", name)
 		if err != nil {
@@ -99,6 +99,7 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i == 0 {
+			host = user
 			room, err = db.Create(user.ID)
 		} else {
 			err = srv.join(room, user)
@@ -106,6 +107,9 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err = srv.configureRoom(room, host, 0, true); err != nil {
+		t.Fatal(err)
 	}
 	_, game, _, err := srv.load(room, user)
 	if err != nil {
@@ -131,7 +135,10 @@ func TestSoloMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.startWithBots(id, host, 3); err != nil {
+	if err = s.configureRoom(id, host, 3, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.configureRoom(id, host, 0, true); err != nil {
 		t.Fatal(err)
 	}
 	for range 1000 {

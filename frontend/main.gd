@@ -21,7 +21,15 @@ const ABILITY_DESCRIPTIONS := {
 }
 
 var origin := ""
-var token := ""
+var account_id := 0
+const AI_NOTICE_VERSION := "1"
+var ai_assets_accepted := false
+var menu_page := ""
+var after_name := ""
+var invitation := ""
+var recovery_code := ""
+var saved_games: Array = []
+var continue_button: Button
 var account_name := ""
 var finished := false
 var room := ""
@@ -58,7 +66,7 @@ var masthead := VBoxContainer.new()
 var status := Label.new()
 var screen := VBoxContainer.new()
 var login_surface: Control
-var setup_scroller: ScrollContainer
+var setup_room := ""
 var credential: LineEdit
 var invite: LineEdit
 var card_frame := false
@@ -126,7 +134,16 @@ func _ready() -> void:
 	status.add_theme_color_override("font_color", GOLD)
 	column.add_child(screen)
 	screen.add_theme_constant_override("separation", 9)
-	_logout()
+	_lobby()
+	if OS.has_feature("web"):
+		var fragment := str(JavaScriptBridge.get_interface("location").hash)
+		if fragment.begins_with("#room="):
+			invitation = fragment.trim_prefix("#room=")
+		elif fragment.begins_with("#recover="):
+			recovery_code = fragment.trim_prefix("#recover=")
+		if not invitation.is_empty() or not recovery_code.is_empty():
+			JavaScriptBridge.eval("history.replaceState(null, '', location.pathname + location.search)", true)
+		_post("/session", {})
 
 
 func _label(parent: Node, caption: String, size: int = 18, color: Color = CREAM) -> Label:
@@ -197,35 +214,21 @@ func _button(caption: String, callback: Callable, parent: Node = screen) -> Butt
 
 
 func _toggle_calendar(game: Dictionary) -> void:
-	var previous_scroll := setup_scroller.scroll_vertical if game.Phase == "setup" and is_instance_valid(setup_scroller) else -1
 	show_calendar = not show_calendar
 	if game.Phase == "finished":
 		show_global_history = false
 	version = -1
 	_render(game)
-	if previous_scroll >= 0:
-		_restore_setup_scroll(previous_scroll)
 
 
 func _toggle_global_history(game: Dictionary) -> void:
-	var previous_scroll := setup_scroller.scroll_vertical if game.Phase == "setup" and is_instance_valid(setup_scroller) else -1
 	show_global_history = not show_global_history
 	if game.Phase == "finished":
 		show_calendar = false
 	version = -1
 	_render(game)
-	if previous_scroll >= 0:
-		_restore_setup_scroll(previous_scroll)
 
 
-func _restore_setup_scroll(position: int) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_instance_valid(setup_scroller):
-		setup_scroller.scroll_vertical = position
-
-
-# Keep the seat-specific receipt and winning group readable after the bell fades.
 func _school_bell(art: Control) -> void:
 	var bell := Control.new()
 	bell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -476,7 +479,8 @@ func _clear() -> void:
 
 
 func _logout() -> void:
-	token = ""
+	account_id = 0
+	saved_games.clear()
 	account_name = ""
 	_lobby()
 
@@ -511,24 +515,10 @@ func _lobby() -> void:
 	socket.close()
 	socket = WebSocketPeer.new()
 	authorized = false
-	if account_name.is_empty():
-		_show_login()
-		return
-	_entry_surface()
-	_entry_label("Welcome, " + account_name, 24)
-	_entry_button("Create room", _enter.bind(false))
-	_entry_label("Join or resume with a shared room code", 17)
-	invite = LineEdit.new()
-	invite.placeholder_text = "Room code"
-	_entry_input(invite)
-	screen.add_child(invite)
-	_entry_button("Join or resume room", _enter.bind(true))
-	_entry_label("My Games", 23)
-	games_list = VBoxContainer.new()
-	games_list.add_theme_constant_override("separation", 6)
-	screen.add_child(games_list)
-	_entry_button("Refresh games", _refresh_games, screen, true)
-	_entry_button("Log out", _logout, screen, true)
+	invitation = ""
+	recovery_code = ""
+	after_name = ""
+	_main_menu()
 	_refresh_games()
 
 
@@ -551,8 +541,6 @@ func _entry_paper(with_scroll: bool, setup: bool = false) -> VBoxContainer:
 	var center := CenterContainer.new()
 	if with_scroll:
 		var scroller := ScrollContainer.new()
-		if setup:
-			setup_scroller = scroller
 		scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		scroller.follow_focus = true
 		login_surface.add_child(scroller)
@@ -612,9 +600,104 @@ func _entry_surface() -> VBoxContainer:
 
 
 
-# The first setup decision shares the entry campus and paper, while the
-# existing detailed controls retain their dark, high-contrast surface.
-func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -> void:
+# Before confirmation the choices belong to this browser, account and room.
+func _setup_path() -> String:
+	return "user://setup-%s-%s.cfg" % [account_id, room.validate_filename()]
+
+
+func _setup_steps(draft: Dictionary) -> Array:
+	var steps := ["ability", "house", "class", "confirm"]
+	if draft.get("ability") == "one-and-only":
+		steps.insert(1, "heroine")
+	return steps
+
+
+func _setup_navigate(game: Dictionary, draft: Dictionary, step: String) -> void:
+	if busy:
+		return
+	draft.step = step
+	var config := ConfigFile.new()
+	config.set_value("student", "draft", draft)
+	var saved := config.save(_setup_path())
+	_clear()
+	_setup_screen(game, draft)
+	if saved != OK:
+		status.text = "Keep this page open. Your choices couldn’t be saved on this device."
+
+
+func _setup_pick(game: Dictionary, draft: Dictionary, category: String, id: String) -> void:
+	draft[category] = id
+	if category == "ability" and id != "one-and-only":
+		draft.erase("heroine")
+	var steps := _setup_steps(draft)
+	_setup_navigate(game, draft, steps[steps.find(category) + 1])
+
+
+func _setup_screen(game: Dictionary, draft: Dictionary = {}) -> void:
+	var actor := int(game.Actor)
+	var player: Dictionary = game.Players[actor]
+	var actions: Array = game.Actions if game.Actions else []
+	var category := "ready"
+	if not actions.is_empty():
+		category = str(actions[0].ID).get_slice(":", 1)
+	if player.get("Ability", "") == "" and game.has("SetupStats"):
+		if draft.is_empty():
+			var config := ConfigFile.new()
+			if config.load(_setup_path()) == OK:
+				draft = config.get_value("student", "draft", {})
+		category = draft.get("step", "ability")
+		if category not in _setup_steps(draft):
+			category = "ability"
+		draft.step = category
+		actions = []
+		if category == "heroine":
+			for heroine in (game.Heroines if game.Heroines else []):
+				actions.append({"ID": "select:heroine:" + heroine.ID, "Label": heroine.Config.Name})
+		else:
+			for choice in game.PlayerChoices:
+				if choice.Category == category:
+					actions.append({"ID": "select:" + category + ":" + choice.ID, "Label": "Choose " + category + ": " + choice.Name})
+		for action in actions:
+			action.callback = _setup_pick.bind(game, draft, category, str(action.ID).get_slice(":", 2))
+	else:
+		# Existing partially selected seats finish their original server steps.
+		actions = actions.duplicate(true)
+		for action in actions:
+			action.callback = _command.bind(action.ID, version)
+	_setup_choice_surface(game, actions, category, draft)
+	_button("Return to menu", _lobby)
+	_vote_controls(game)
+
+
+func _setup_review(content: VBoxContainer, game: Dictionary, draft: Dictionary) -> void:
+	_entry_label("Review your student profile", 25, content)
+	var piece := TextureRect.new()
+	piece.texture = Campus.PIECES[int(game.Actor)]
+	piece.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	piece.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	piece.custom_minimum_size.y = 96
+	content.add_child(piece)
+	var stats: Dictionary = game.SetupStats[draft.ability]
+	_entry_label("%d reputation  ·  %d Strength  ·  %d Intelligence" % [stats.Reputation, stats.Strength, stats.Intelligent], 18, content)
+	_entry_label(ABILITY_DESCRIPTIONS.get(draft.ability, ""), 17, content)
+	for step in _setup_steps(draft):
+		if step == "confirm":
+			continue
+		var selected := str(draft[step])
+		if step == "heroine":
+			selected = _buff_name(game, selected)
+		else:
+			for choice in game.PlayerChoices:
+				if choice.Category == step and choice.ID == selected:
+					selected = choice.Name
+					break
+		_entry_button("Edit %s  ·  %s" % [step, selected], _setup_navigate.bind(game, draft, step), content, true)
+	_entry_label("Your ability and focus are locked once you confirm." if draft.has("heroine") else "Your ability is locked once you confirm.", 17, content)
+	var choices := [draft.ability, draft.get("heroine", ""), draft.house, draft["class"]]
+	_entry_button("Confirm & Ready", _command.bind("setup:" + JSON.stringify(choices), version), content)
+
+
+func _setup_choice_surface(game: Dictionary, actions: Array, category: String, draft: Dictionary) -> void:
 	masthead.hide()
 	var body := _entry_paper(true, true)
 	var brand: VBoxContainer = body.get_meta("brand")
@@ -634,7 +717,18 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
 	inset.add_child(content)
-	if category == "ready":
+	if not draft.is_empty():
+		var step := "ability" if category == "heroine" else category
+		var progress: Array[String] = []
+		for item in ["ability", "house", "class", "confirm"]:
+			progress.append(item.to_upper() if item == step else item.capitalize())
+		_entry_label("   ›   ".join(progress), 17, content)
+		if category != "ability" and category != "confirm":
+			var steps := _setup_steps(draft)
+			_entry_button("Back", _setup_navigate.bind(game, draft, steps[steps.find(category) - 1]), content, true)
+	if category == "confirm":
+		_setup_review(content, game, draft)
+	elif category == "ready":
 		_entry_label("Setup complete", 27, content)
 		_setup_selection_summary(content, game, actor, true)
 		_entry_label("Waiting for the other seats", 19, content)
@@ -657,8 +751,9 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -
 				_setup_ready_check(row)
 	elif category == "heroine":
 		_entry_label("Choose your focus", 27, content)
-		_setup_selection_summary(content, game, actor)
-		_entry_label("Choose one heroine", 19, content)
+		if draft.is_empty():
+			_setup_selection_summary(content, game, actor)
+		_entry_label("One and Only increases your chances of meeting her. Only she can become your partner.", 18, content)
 		var cards := GridContainer.new()
 		cards.columns = 2
 		cards.add_theme_constant_override("h_separation", 10)
@@ -667,7 +762,7 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -
 		for action in actions:
 			if str(action.ID).begins_with("select:heroine:"):
 				var id := str(action.ID).get_slice(":", 2)
-				var pick := _entry_button(_buff_name(game, id), _command.bind(action.ID, version), cards)
+				var pick := _entry_button(_buff_name(game, id), action.callback, cards)
 				pick.accessibility_name = action.Label
 				pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				pick.custom_minimum_size.y = 158
@@ -680,12 +775,14 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -
 		_entry_label("Choose your " + category, 27, content)
 		var selected_names: Array[String] = []
 		for previous in (["ability"] if category == "house" else ["ability", "house"]):
-			var selected: String = game.Players[actor].get(previous.capitalize(), "")
+			var selected: String = draft.get(previous, game.Players[actor].get(previous.capitalize(), ""))
 			for option in game.get("PlayerChoices", []):
 				if option.Category == previous and option.ID == selected:
 					selected_names.append(previous.capitalize() + ": " + str(option.Name))
 					break
 		_entry_label("  •  ".join(selected_names), 16, content)
+		var contest := "Compete together at Sports Day." if category == "house" else "Compete together in the final exam."
+		_entry_label(contest + " You can share a %s and change it before rolling." % category, 18, content)
 		for action in actions:
 			var prefix := "select:" + category + ":"
 			if str(action.ID).begins_with(prefix):
@@ -695,14 +792,18 @@ func _setup_choice_surface(game: Dictionary, actions: Array, category: String) -
 					if option.Category == category and option.ID == choice_id:
 						choice_name = str(option.Name)
 						break
-				_setup_school_tile(content, action, category, choice_id, choice_name)
+				var matches: Array[String] = []
+				for heroine in (game.Heroines if game.Heroines else []):
+					var modifiers = heroine.Config.get(category.capitalize() + "Modifiers")
+					if modifiers and modifiers.get(choice_id, 0) > 0:
+						matches.append(heroine.Config.Name)
+				var hint := "Meet %s more often" % ", ".join(matches) if matches else ""
+				_setup_school_tile(content, action, category, choice_id, choice_name, hint)
 	else:
 		_entry_label("Choose your ability", 27, content)
-		_entry_label("Your ability stays for the game.", 16, content)
-		for ability_id in ABILITY_DESCRIPTIONS:
-			for action in actions:
-				if action.ID == "select:ability:" + ability_id:
-					_setup_ability_tile(content, ability_id, action)
+		_entry_label("New here? Try Rich Kid for extra reputation or High Roller for better rolls.", 18, content)
+		for action in actions:
+			_setup_ability_tile(content, str(action.ID).get_slice(":", 2), action)
 
 	var backing := PanelContainer.new()
 	var dark_face := _style(Color("#103932"))
@@ -784,7 +885,7 @@ func _setup_ready_check(parent: Node) -> void:
 	parent.add_child(check)
 
 
-func _setup_school_tile(content: VBoxContainer, action: Dictionary, category_id: String, choice_id: String, choice_name: String) -> void:
+func _setup_school_tile(content: VBoxContainer, action: Dictionary, category_id: String, choice_id: String, choice_name: String, effect: String) -> void:
 	var tile := PanelContainer.new()
 	var face := _style(Color("#fffdf6"))
 	face.set_border_width_all(1)
@@ -823,7 +924,7 @@ func _setup_school_tile(content: VBoxContainer, action: Dictionary, category_id:
 	category.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var name_label := _entry_label(choice_name, 23, details)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var hint := _entry_label("Choose your school house" if category_id == "house" else "Choose your class", 15, details)
+	var hint := _entry_label(effect, 15, details)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var shield := Control.new()
 	shield.custom_minimum_size = Vector2(90, 78) if category_id == "class" else Vector2(55, 78)
@@ -874,7 +975,7 @@ func _setup_school_tile(content: VBoxContainer, action: Dictionary, category_id:
 			shield.draw_polyline(PackedVector2Array([Vector2(13, 25), Vector2(27, 36), Vector2(42, 25)]), Color("#ba6049"), 4, true)
 			shield.draw_polyline(PackedVector2Array([Vector2(13, 37), Vector2(27, 48), Vector2(42, 37)]), Color("#ba6049"), 4, true))
 	row.add_child(shield)
-	_entry_button(action.Label, _command.bind(action.ID, version), body)
+	_entry_button(action.Label, action.callback, body)
 
 
 func _setup_ability_tile(content: VBoxContainer, ability_id: String, action: Dictionary) -> void:
@@ -942,9 +1043,9 @@ func _setup_ability_tile(content: VBoxContainer, ability_id: String, action: Dic
 	row.add_child(details)
 	var name_label := _entry_label(str(action.Label).trim_prefix("Choose ability: "), 23, details)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var description := _entry_label(ABILITY_DESCRIPTIONS[ability_id], 17, details)
+	var description := _entry_label(ABILITY_DESCRIPTIONS.get(ability_id, ""), 17, details)
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_entry_button(action.Label, _command.bind(action.ID, version), tile_body)
+	_entry_button(action.Label, action.callback, tile_body)
 
 
 func _entry_paper_style() -> StyleBoxFlat:
@@ -988,49 +1089,192 @@ func _entry_button(caption: String, callback: Callable, parent: Node = screen, q
 	return button
 
 
-func _show_login() -> void:
-	var body := _entry_paper(false)
-	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left", 30)
-	inset.add_theme_constant_override("margin_right", 30)
-	inset.add_theme_constant_override("margin_top", 28)
-	body.add_child(inset)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
-	inset.add_child(content)
-	var heading := HBoxContainer.new()
-	heading.alignment = BoxContainer.ALIGNMENT_CENTER
-	heading.add_theme_constant_override("separation", 8)
-	content.add_child(heading)
-	var eye := TextureRect.new()
-	eye.texture = preload("res://private-eye.svg")
-	eye.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	eye.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	eye.custom_minimum_size = Vector2(30, 30)
-	heading.add_child(eye)
-	var heading_text := _label(heading, "Private account", 28, Color("#173d35"))
-	heading_text.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var explanation := _label(content, "Use your private account token
-to play. Keep it to yourself.", 20, Color("#31554a"))
-	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var spacer := Control.new()
-	spacer.custom_minimum_size.y = 18
-	content.add_child(spacer)
-	var field_label := _label(content, "Account token", 20, Color("#24493e"))
-	field_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	credential = LineEdit.new()
-	credential.secret = true
-	credential.placeholder_text = "Account token"
-	_entry_input(credential)
-	credential.custom_minimum_size.y = 75
-	content.add_child(credential)
-	status.reparent(content)
-	status.add_theme_color_override("font_color", Color("#a33b2e"))
-	status.add_theme_font_size_override("font_size", 18)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var login := _entry_button("Log in", _login, content)
-	login.custom_minimum_size.y = 75
-	_label(content, "Your token is not a room code.", 18, Color("#31554a"))
+func _main_menu() -> void:
+	_entry_surface()
+	menu_page = "home"
+	screen.add_theme_constant_override("separation", 15)
+	if not account_name.is_empty():
+		_entry_label("Welcome, " + account_name, 23)
+	_entry_label("Earn the most reputation\nbefore the school year ends!", 22).custom_minimum_size.y = 78
+	var solo := _entry_button("Play Solo", _menu_action.bind("solo"))
+	var friends := _entry_button("Play with Friends", _menu_action.bind("friends"))
+	for play in [solo, friends]:
+		play.custom_minimum_size.y = 75
+		play.add_theme_font_size_override("font_size", 22)
+	_entry_label("Play solo against three bots.", 18).custom_minimum_size.y = 56
+	continue_button = _entry_button("Continue Game", _menu_action.bind("games"))
+	continue_button.visible = not saved_games.is_empty()
+	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation", 18)
+	screen.add_child(links)
+	_entry_button("How to Play", _menu_action.bind("help"), links, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_entry_button("Settings", _menu_action.bind("settings"), links, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func _accept_ai_assets(action: String) -> void:
+	ai_assets_accepted = true
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("try { localStorage.setItem('paizin.aiAssets', '%s') } catch (_) {}" % AI_NOTICE_VERSION, true)
+	_menu_action(action)
+
+
+func _menu_action(action: String) -> void:
+	if busy:
+		return
+	if action in ["solo", "friends", "games"] and not ai_assets_accepted:
+		var saved := ""
+		if OS.has_feature("web"):
+			saved = str(JavaScriptBridge.eval("(() => { try { return localStorage.getItem('paizin.aiAssets') || '' } catch (_) { return 'blocked' } })()", true))
+		if saved != AI_NOTICE_VERSION:
+			menu_page = "disclosure"
+			status.text = ""
+			_clear()
+			_entry_surface()
+			screen.add_theme_constant_override("separation", 18)
+			_entry_label("AI-generated assets", 28).custom_minimum_size.y = 46
+			_entry_label("All game assets in Paizin Land\nwere created using AI.", 22).custom_minimum_size.y = 76
+			var hint := "This browser will remember your agreement." if saved != "blocked" else "Your agreement lasts until you close or reload this page."
+			_entry_label(hint, 19).custom_minimum_size.y = 62
+			_entry_button("I agree and continue", _accept_ai_assets.bind(action)).custom_minimum_size.y = 74
+			_entry_button("Go Back", _lobby, screen, true).custom_minimum_size.y = 74
+			return
+		ai_assets_accepted = true
+	if action in ["solo", "friends"] and account_name.is_empty():
+		after_name = action
+		action = "nickname"
+	if action == "solo":
+		_post("/rooms/solo", {})
+		return
+	status.text = ""
+	menu_page = action
+	_clear()
+	_entry_surface()
+	match action:
+		"nickname", "rename":
+			_entry_label("Choose a nickname", 26)
+			_entry_label("Other players will see this name. You can change it later in Settings.")
+			credential = LineEdit.new()
+			_entry_input(credential)
+			credential.text = account_name
+			credential.max_length = 24
+			credential.placeholder_text = "Nickname"
+			screen.add_child(credential)
+			credential.text_submitted.connect(func(_value): _save_name())
+			if action == "nickname":
+				_entry_label("This browser remembers your games. Clearing site data can remove access.", 17)
+			else:
+				_entry_label("Matches already in progress keep your previous name.", 17)
+			_entry_button("Continue" if action == "nickname" else "Save nickname", _save_name)
+		"friends":
+			_entry_label("Play with Friends", 26)
+			if invitation.is_empty():
+				_entry_button("Create Room", _post.bind("/rooms", {}))
+				_entry_label("Or enter a room code to join", 18)
+			else:
+				_entry_label("You’re invited to this room. Join when you’re ready.")
+			invite = LineEdit.new()
+			invite.placeholder_text = "Room code"
+			invite.text = invitation
+			_entry_input(invite)
+			screen.add_child(invite)
+			invite.text_submitted.connect(func(_value): _join_room())
+			_entry_button("Join Room", _join_room)
+		"games":
+			_entry_label("Continue Game", 26)
+			games_list = VBoxContainer.new()
+			games_list.add_theme_constant_override("separation", 8)
+			screen.add_child(games_list)
+			_show_games(saved_games)
+			_entry_button("Refresh games", _refresh_games, screen, true)
+		"settings":
+			_entry_label("Settings", 26)
+			if account_name.is_empty():
+				_entry_label("Choose a nickname when you start playing. This browser will remember your games.")
+				_entry_button("Restore an existing account", _menu_action.bind("legacy"))
+			else:
+				_entry_label(account_name, 22)
+				_entry_button("Change nickname", _menu_action.bind("rename"))
+				var prefs := ConfigFile.new()
+				prefs.load(_guide_path())
+				var skip := bool(prefs.get_value("display", "skip_intro", false))
+				_entry_button("Match introduction  ·  " + ("Off" if skip else "On"), func():
+					prefs.set_value("display", "skip_intro", not skip)
+					prefs.save(_guide_path())
+					_menu_action("settings")
+				, screen, true)
+				_entry_label("Your games are saved automatically. To keep access on another device, create a private link before clearing site data.")
+				_entry_button("Create recovery link", _post.bind("/recovery", {}))
+			_entry_button("Replay tutorial", _replay_guide, screen, true)
+		"legacy":
+			_entry_label("Restore an existing account", 24)
+			_entry_label("Only for returning players with a private Paizin Land account token. Never enter a room code here.")
+			credential = LineEdit.new()
+			credential.secret = true
+			credential.placeholder_text = "Account token"
+			_entry_input(credential)
+			screen.add_child(credential)
+			_entry_button("Restore account", _login)
+		"recovery":
+			_entry_label("Private recovery link", 26)
+			_entry_label("Open this link on your other device within 15 minutes. It works once and gives access to all your games. Keep it private.")
+			_entry_button("Copy private link", _copy.bind(origin + "/#recover=" + recovery_code))
+		"claim":
+			_entry_label("Restore saved games", 26)
+			if account_name.is_empty():
+				_entry_label("Only continue if you created this private link on your other device.")
+				_entry_button("Restore my games", _post.bind("/recovery/claim", {"Code": recovery_code}))
+			else:
+				_entry_label("This browser already remembers " + account_name + ". Open the link in a different browser to keep your saved games here.")
+		"help":
+			_show_guide()
+	_entry_button("Back to main menu", _lobby, screen, true)
+
+
+func _show_guide() -> void:
+	_entry_label("How to Play", 26)
+	for lesson in [
+		[preload("res://piece-p1.svg"), "Goal", "Finish the school year with the most reputation."],
+		[preload("res://command.svg"), "Movement", "Roll two dice. Doubles add another throw. Pass Gate to gain 200 reputation."],
+		[preload("res://canteen.svg"), "Locations", "Conquer open spaces. On a rival’s property, pay or fight if eligible."],
+		[preload("res://bas-sekolah.svg"), "Actions", "Cards can take effect immediately, trigger later or stay in your hand for you to use."],
+		[preload("res://flower.svg"), "Friendships", "Meet heroines to gain hearts, reputation and special abilities."],
+		[preload("res://calendar.svg"), "School calendar", "Global events advance the school year. Event 25 ends the game."],
+		[preload("res://history.svg"), "Final score", "Add usable, claimable and non-usable reputation. Tied leaders share the win."]
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		screen.add_child(row)
+		var icon := TextureRect.new()
+		icon.texture = lesson[0]
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(62, 62)
+		row.add_child(icon)
+		var copy := VBoxContainer.new()
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(copy)
+		_entry_label(lesson[1], 21, copy).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_entry_label(lesson[2], 18, copy).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_entry_button("Replay tutorial", _replay_guide)
+
+
+func _replay_guide() -> void:
+	_enable_tutorial()
+	_lobby()
+	status.text = "Guidance will appear on your next turn."
+
+
+func _copy(text: String) -> void:
+	DisplayServer.clipboard_set(text)
+	status.text = "Copied to clipboard."
+
+
+func _save_name() -> void:
+	var nickname := credential.text.strip_edges()
+	if nickname.is_empty():
+		status.text = "Enter a nickname."
+		return
+	_post("/guest" if account_name.is_empty() else "/profile", {"Name": nickname})
 
 
 func _notification(what: int) -> void:
@@ -1039,7 +1283,7 @@ func _notification(what: int) -> void:
 
 
 func _refresh_games() -> void:
-	if not account_name.is_empty() and room.is_empty() and not busy:
+	if menu_page in ["home", "games"] and not account_name.is_empty() and room.is_empty() and not busy:
 		_post("/games", {})
 
 
@@ -1081,6 +1325,8 @@ func _show_games(games: Array) -> void:
 			if not heading:
 				_entry_label(section, 19, games_list)
 				heading = true
+			if int(game.get("Round", 0)) > 0:
+				detail = "Round %d · %s" % [int(game.Round), detail]
 			_entry_label(", ".join(game.Names), 16, games_list)
 			_entry_button(detail + "\n" + game.Room, _open_room.bind(game.Room), games_list)
 
@@ -1190,21 +1436,18 @@ func _vote_controls(game: Dictionary) -> void:
 
 
 func _login() -> void:
-	if busy:
-		return
-	token = credential.text.strip_edges()
-	if token.is_empty():
-		status.text = "Enter your account token."
+	if credential.text.strip_edges().is_empty():
+		status.text = "Enter your existing account token."
 		return
 	_post("/login", {})
 
 
-func _enter(join: bool) -> void:
-	var code := invite.text.strip_edges()
-	if join and (code.length() != 16 or not code.is_valid_hex_number()):
+func _join_room() -> void:
+	var code := invite.text.strip_edges().to_lower()
+	if code.length() != 16 or not code.is_valid_hex_number():
 		status.text = "Check your room code."
 		return
-	_post("/rooms/" + code + "/join" if join else "/rooms", {})
+	_post("/rooms/" + code + "/join", {})
 
 
 func _command(action: String, observed: int) -> void:
@@ -1221,9 +1464,18 @@ func _post(path: String, body: Dictionary) -> void:
 		return
 	busy = true
 	pending_path = path
-	status.text = "Contacting server…"
-	var headers := ["Content-Type: application/json", "Authorization: Bearer " + token]
-	if request.request(origin + "/api" + path, headers, HTTPClient.METHOD_POST, JSON.stringify(body)) != OK:
+	if path not in ["/games", "/session"]:
+		status.text = "Contacting server…"
+	var headers := ["Content-Type: application/json"]
+	var method := HTTPClient.METHOD_POST
+	if path == "/session":
+		method = HTTPClient.METHOD_GET
+	elif path == "/profile":
+		method = HTTPClient.METHOD_PATCH
+	elif path == "/login":
+		headers.append("Authorization: Bearer " + credential.text.strip_edges())
+		credential.clear()
+	if request.request(origin + "/api" + path, headers, method, "" if method == HTTPClient.METHOD_GET else JSON.stringify(body)) != OK:
 		busy = false
 		status.text = "Cannot contact server."
 
@@ -1243,15 +1495,35 @@ func _response(result: int, code: int, _headers: PackedStringArray, body: Packed
 		if code == 409 and (pending_path.ends_with("/commands") or pending_path.ends_with("/abandon")):
 			status.text = "Action rejected. Check the latest turn."
 		if code == 401:
-			_logout()
-			status.text = "Invalid or revoked token."
+			if pending_path == "/login":
+				status.text = "Check your account token and try again."
+			else:
+				_logout()
+				status.text = "Your sign-in expired. Restore your account in Settings."
+		elif code == 403 and pending_path.ends_with("/join"):
+			status.text = "This room is full, closed or unavailable. Check the code with your host."
 		return
 	status.text = ""
-	if account_name.is_empty():
+	if pending_path in ["/session", "/login", "/guest", "/profile", "/recovery/claim"]:
 		account_name = payload.name
-		_lobby()
+		account_id = int(payload.get("id", 0))
+		if pending_path == "/session" and not recovery_code.is_empty():
+			_menu_action("claim")
+		elif pending_path == "/session" and not invitation.is_empty():
+			_menu_action("friends")
+		elif pending_path == "/guest":
+			_menu_action(after_name)
+		else:
+			_lobby()
+	elif pending_path == "/recovery":
+		recovery_code = payload.code
+		_menu_action("recovery")
 	elif pending_path == "/games":
-		_show_games(payload.Games)
+		saved_games = payload.Games
+		if menu_page == "home":
+			continue_button.visible = not saved_games.is_empty()
+		elif menu_page == "games":
+			_show_games(saved_games)
 	elif pending_path.ends_with("/leave") or pending_path.ends_with("/cancel"):
 		_lobby()
 	elif room.is_empty():
@@ -1346,7 +1618,7 @@ func _process(delta: float) -> void:
 	if finished:
 		return
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN and not authorized:
-		socket.send_text(JSON.stringify({"Token": token, "Room": room}))
+		socket.send_text(JSON.stringify({"Room": room}))
 		authorized = true
 	# The server closes the stream immediately after sending the final view.
 	while socket.get_available_packet_count() > 0:
@@ -1369,7 +1641,7 @@ func _process(delta: float) -> void:
 		if socket.get_close_code() == 1008:
 			if socket.get_close_reason() == "Invalid token":
 				_logout()
-				status.text = "Invalid or revoked token."
+				status.text = "Your sign-in expired. Restore your account in Settings."
 			else:
 				_lobby()
 		else:
@@ -1468,7 +1740,7 @@ func _results(game: Dictionary) -> void:
 			var total := _label(line, "%d total" % game.TotalReputation[seat], 22, Color("#00695f"))
 			total.autowrap_mode = TextServer.AUTOWRAP_OFF
 			_label(row, "%d usable · %d claimable · %d non-usable" % [player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)], 17, Campus.NAVY)
-	_entry_button("Return to lobby", _lobby)
+	_entry_button("Return to menu", _lobby)
 	var tabs := HBoxContainer.new()
 	screen.add_child(tabs)
 	var calendar := _entry_button("Standings" if show_calendar else "Calendar", _toggle_calendar.bind(game), tabs, true)
@@ -1493,17 +1765,21 @@ func _result_details() -> VBoxContainer:
 func _render(game: Dictionary) -> void:
 	var previous_version := version
 	var revision := int(game.get("Version", -2 - int(game.get("JoinedPlayers", 0))))
-	var details := JSON.stringify([game.get("Names"), game.get("Voters"), game.get("Actor"), game.get("Phase")])
+	var details := JSON.stringify([game.get("Online"), game.get("Bots"), game.get("Names"), game.get("Voters"), game.get("Actor"), game.get("Phase")])
 	if revision == version and details == room_details:
 		return
 	var keep_room: bool = revision == version and pages.has("Room") and pages.Room.is_visible_in_tree()
 	room_details = details
 	version = revision
 	_clear()
+	if previous_version == -1:
+		setup_room = ""
+	if game.get("Phase") == "setup":
+		setup_room = room
 	if game.get("Waiting", false):
 		_entry_surface()
 		_entry_label("Waiting room", 26)
-		_entry_label("Share this room code with other players. Keep your account token private.", 17)
+		_entry_label("Invite friends with the code or link below.", 17)
 		var code := LineEdit.new()
 		code.text = room
 		code.editable = false
@@ -1511,7 +1787,14 @@ func _render(game: Dictionary) -> void:
 		_entry_input(code)
 		screen.add_child(code)
 		var names: Array = game.get("Names", [])
-		_entry_label("%d/%d players" % [game.JoinedPlayers, game.RequiredPlayers], 18)
+		var share := HBoxContainer.new()
+		share.add_theme_constant_override("separation", 10)
+		screen.add_child(share)
+		_entry_button("Copy Code", _copy.bind(room), share, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_entry_button("Share Link", _copy.bind(origin + "/#room=" + room), share, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bots := int(game.get("Bots", 0))
+		var seated := names.size() + bots
+		_entry_label("%d/%d seats filled" % [seated, game.RequiredPlayers], 18)
 		for seat in int(game.RequiredPlayers):
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
@@ -1527,36 +1810,38 @@ func _render(game: Dictionary) -> void:
 					crown.draw_colored_polygon(PackedVector2Array([Vector2(3, 13), Vector2(7, 24), Vector2(19, 24), Vector2(22, 13), Vector2(17, 17), Vector2(13, 10), Vector2(9, 17)]), Color("#d5a33c")))
 				row.add_child(crown)
 			var player_name: String = names[seat] if seat < names.size() else "Open seat"
+			if seat < names.size() and seat < game.get("Online", []).size():
+				player_name += "  ·  " + ("Online" if game.Online[seat] else "Away")
+			elif seat >= names.size() and seat < seated:
+				player_name = "Bot %d" % (seat - names.size() + 1)
 			var name_label := _entry_label(player_name + ("  •  Host" if seat == 0 and seat < names.size() else "") + ("  •  You" if seat == int(game.Actor) else ""), 18, row)
 			name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if int(game.Actor) == 0:
-			var bots := int(game.RequiredPlayers) - names.size()
-			var caption := "Start with 1 bot" if bots == 1 else "Start with %d bots" % bots
-			_entry_button(caption, _confirm_action.bind("Start game", caption + "?\nNo more players can join.", "/rooms/" + room + "/bots", {"Bots": bots}))
-		_entry_label("Returning to the lobby keeps your seat.", 16)
-		_entry_button("Return to lobby", _lobby, screen, true)
+			var route := "/rooms/" + room
+			var controls := HBoxContainer.new()
+			controls.add_theme_constant_override("separation", 10)
+			screen.add_child(controls)
+			if seated < int(game.RequiredPlayers):
+				_entry_button("Add bot", _post.bind(route + "/bots", {"Bots": bots + 1}), controls, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if bots > 0:
+				_entry_button("Remove bot", _post.bind(route + "/bots", {"Bots": bots - 1}), controls, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if seated == int(game.RequiredPlayers):
+				_entry_button("Start Game", _post.bind(route + "/start", {}))
+			else:
+				_entry_label("Invite friends or add bots to fill the seats.", 17)
+		else:
+			_entry_label("Waiting for the host to start.", 17)
+		_entry_label("Returning to the menu keeps your seat.", 16)
+		_entry_button("Return to menu", _lobby, screen, true)
 		if int(game.Actor) == 0:
-			_entry_button("Cancel room", _confirm_action.bind("Cancel room", "Close this waiting room for everyone?", "/rooms/" + room + "/cancel", {}))
+			_entry_button("Cancel room", _confirm_action.bind("Cancel room", "Close this waiting room for everyone?", "/rooms/" + room + "/cancel", {}), screen, true)
 		else:
 			_entry_button("Leave room", _confirm_action.bind("Leave room", "Release your seat in this room?", "/rooms/" + room + "/leave", {}))
 		return
-	var setup_category := ""
 	if game.Phase == "setup":
-		for action in (game.Actions if game.Actions else []):
-			if str(action.ID).begins_with("select:ability:"):
-				setup_category = "ability"
-			elif str(action.ID).begins_with("select:heroine:"):
-				setup_category = "heroine"
-			elif str(action.ID).begins_with("select:house:"):
-				setup_category = "house"
-			elif str(action.ID).begins_with("select:class:"):
-				setup_category = "class"
-	if game.Phase == "setup" and setup_category == "":
-		setup_category = "ready"
-	if setup_category != "":
-		_setup_choice_surface(game, game.Actions if game.Actions else [], setup_category)
-		_decisions(game)
+		_setup_screen(game)
+		return
 	var code := LineEdit.new()
 	code.text = room
 	code.editable = false
@@ -1567,13 +1852,12 @@ func _render(game: Dictionary) -> void:
 		code.hide()
 		_entry_surface()
 		_entry_label("Game abandoned", 29)
-		_entry_label("Three players voted to end this game. No winner was declared.", 21)
+		_entry_label("The players voted to end this game. No winner was declared.", 21)
 		_entry_label(" · ".join(game.Names), 19)
-		_entry_button("Return to lobby", _lobby)
+		_entry_button("Return to menu", _lobby)
 		return
-	var title := "Round %d    •    %s’s turn" % [game.Round, game.Players[int(game.Active)].Name]
-	if game.Phase == "setup":
-		title = "Setup complete" if setup_category == "ready" else "Choose your ability, house and class"
+	if setup_room == room and FileAccess.file_exists(_setup_path()):
+		DirAccess.remove_absolute(_setup_path())
 	var scored: bool = game.Phase == "finished"
 	var playing: bool = game.Phase not in ["setup", "finished"]
 	if playing:
@@ -1586,8 +1870,6 @@ func _render(game: Dictionary) -> void:
 	elif scored:
 		code.hide()
 		_results(game)
-	elif setup_category != "ready":
-		_label(screen, title, 21, GOLD)
 	if playing:
 		_category("Calendar")
 		_category("History")
@@ -1662,8 +1944,6 @@ func _render(game: Dictionary) -> void:
 					_label(history_page, str(detail), 16)
 	if scored:
 		return
-	if not playing and setup_category == "":
-		_decisions(game)
 	var roll: Dictionary = game.get("Roll", {})
 	var candidates: Array = roll.get("Candidates", [])
 	if candidates.size() == 2:
@@ -1843,7 +2123,7 @@ func _render(game: Dictionary) -> void:
 	if game.Phase != "finished":
 		if playing:
 			screen.move_child(code, -1)
-		var back := _button("Return to lobby", _lobby)
+		var back := _button("Return to menu", _lobby)
 		if playing:
 			back.icon = preload("res://back.svg")
 			_style_command(back)
@@ -1870,6 +2150,113 @@ func _render(game: Dictionary) -> void:
 			scroll.show()
 			menu.text = "Close"
 			_section("Room")
+		if revision != previous_version:
+			_first_day(game)
+
+
+func _guide_path() -> String:
+	return "user://guide-%s.cfg" % account_id
+
+
+func _enable_tutorial() -> void:
+	var guide := ConfigFile.new()
+	guide.load(_guide_path())
+	if guide.has_section("tips"):
+		guide.erase_section("tips")
+	guide.set_value("tips", "replay", true)
+	guide.save(_guide_path())
+
+
+func _opening_card() -> VBoxContainer:
+	var shade := ColorRect.new()
+	shade.color = Color("#aa092c29")
+	tray.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	shade.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	center.add_child(card)
+	card.custom_minimum_size.x = 478
+	var face := _style(Color("#fff7e5"))
+	face.set_content_margin_all(20)
+	card.add_theme_stylebox_override("panel", face)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	card.add_child(content)
+	content.set_meta("shade", shade)
+	return content
+
+
+func _first_day(game: Dictionary) -> void:
+	if setup_room != room or game.Phase != "roll" or int(game.Round) != 1:
+		_turn_tip(game)
+		return
+	setup_room = ""
+	var prefs := ConfigFile.new()
+	prefs.load(_guide_path())
+	if prefs.get_value("display", "skip_intro", false):
+		_turn_tip(game)
+		return
+	var content := _opening_card()
+	var shade: Control = content.get_meta("shade")
+	_entry_label("First day of school", 29, content)
+	_entry_label("Turn order  ·  The host rolls first", 18, content)
+	var names := {}
+	for option in game.PlayerChoices:
+		names[option.Category + ":" + option.ID] = option.Name
+	for i in game.Players.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		content.add_child(row)
+		var mark := _seat_mark(i)
+		mark.custom_minimum_size = Vector2(44, 44)
+		row.add_child(mark)
+		var p: Dictionary = game.Players[i]
+		var profile := "%d. %s%s\n%s  ·  %s  ·  %s" % [i+1, p.Name, " (you)" if i == int(game.Actor) else "", names.get("ability:"+p.Ability,p.Ability), names.get("house:"+p.House,p.House), names.get("class:"+p.Class,p.Class)]
+		var info := _entry_label(profile, 18, row)
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_entry_label("Most reputation at Habis Sekolah wins.\nWatch the calendar for Global event 25.", 19, content)
+	var finish := func():
+		if is_instance_valid(shade) and not shade.is_queued_for_deletion():
+			shade.queue_free()
+			_turn_tip(game)
+	_entry_button("Skip to board", finish, content)
+	shade.create_tween().tween_interval(5.0).finished.connect(finish)
+
+
+func _turn_tip(game: Dictionary) -> void:
+	if not game.Actions or is_instance_valid(global_dialog):
+		return
+	var tips := {
+		"roll": "Find your seat mark on the board. Tap Roll to move. Grow your reputation before the calendar reaches Global event 25.",
+		"choose": "Read the card, then pick one available outcome. Your choice takes effect immediately.",
+		"location": "Check the owner and price. Conquer an open location or skip it. At a rival’s location, compare the visit fee with any available fight.",
+		"end": "Review the outcome and any remaining actions. End turn passes play to the next student."
+	}
+	var phase := str(game.Phase)
+	var guide := ConfigFile.new()
+	guide.load(_guide_path())
+	if int(game.Round) != 1 and not guide.get_value("tips", "replay", false):
+		return
+	if not tips.has(phase) or guide.get_value("tips", "disabled", false) or guide.get_value("tips", phase, false):
+		return
+	guide.set_value("tips", phase, true)
+	guide.save(_guide_path())
+	var content := _opening_card()
+	var shade: Control = content.get_meta("shade")
+	var mark := _seat_mark(int(game.Actor))
+	mark.custom_minimum_size.y = 46
+	content.add_child(mark)
+	_entry_label("%s  ·  %d reputation" % [game.Players[int(game.Actor)].Name, game.Players[int(game.Actor)].Reputation], 23, content)
+	_entry_label(tips[phase], 20, content)
+	_entry_button("Got it", shade.queue_free, content)
+	_entry_button("Turn off tips", func():
+		guide.set_value("tips", "disabled", true)
+		guide.save(_guide_path())
+		shade.queue_free()
+	, content, true)
 
 
 func _seat_mark(seat: int, hud := false) -> TextureRect:
@@ -2361,7 +2748,7 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 	if item in ["date-invitation", "confession"]:
 		var available := false
 		var reasons := PackedStringArray()
-		for heroine in game.Heroines:
+		for heroine in (game.Heroines if game.Heroines else []):
 			var id: String = "romance:" + item + ":" + heroine.ID
 			var reason: String = heroine.DateReason if item == "date-invitation" else heroine.ConfessionReason
 			if pages.has(id):
@@ -4113,7 +4500,7 @@ func _property_button(page: VBoxContainer, action: Dictionary, price: int) -> vo
 
 
 func _friendship(game: Dictionary, id: String) -> Dictionary:
-	for heroine in game.Heroines:
+	for heroine in (game.Heroines if game.Heroines else []):
 		if heroine.ID == id:
 			return heroine
 	return {}
@@ -4662,14 +5049,6 @@ func _decisions(game: Dictionary) -> void:
 				actions.erase(action)
 		for action in actions:
 			var action_id: String = action.ID
-			if game.Phase == "setup" and is_instance_valid(login_surface) and action_id.begins_with("select:ability:") and ABILITY_DESCRIPTIONS.has(action_id.trim_prefix("select:ability:")):
-				continue
-			if game.Phase == "setup" and is_instance_valid(login_surface) and (action_id.begins_with("select:house:") or action_id.begins_with("select:class:") or action_id.begins_with("select:heroine:")):
-				continue
-			if action_id.begins_with("select:ability:"):
-				var ability_id := action_id.trim_prefix("select:ability:")
-				if ABILITY_DESCRIPTIONS.has(ability_id):
-					_label(screen, ABILITY_DESCRIPTIONS[ability_id], 15, MINT)
 			if action_id == "end":
 				roll_button = _primary(action.Label, _command.bind(action.ID, version))
 			elif action_id == "roll":
@@ -4737,7 +5116,7 @@ func _decisions(game: Dictionary) -> void:
 
 func _board(game: Dictionary) -> void:
 	var grid := GridContainer.new()
-	grid.columns = 2 if field or (game.Phase == "setup" and is_instance_valid(login_surface)) else 3
+	grid.columns = 2 if field else 3
 	screen.add_child(grid)
 	for index in game.Locations.size():
 		var location: Dictionary = game.Locations[index]
