@@ -28,8 +28,40 @@ case "${1:-}" in
     stop)
         docker compose stop
         ;;
+    purge)
+        config=$(docker compose config)
+        project=$(printf '%s\n' "$config" | awk '/^name:/ {print $2}')
+        domain=$(printf '%s\n' "$config" | awk '$1 == "DOMAIN:" {print $2}')
+        endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+        case "$endpoint" in
+            unix://*) ;;
+            *) echo "Purge requires a local Docker socket." >&2; exit 1 ;;
+        esac
+        if [ -z "$project" ] || [ "$domain" != localhost ]; then
+            echo "Purge requires a local Compose project with DOMAIN=localhost." >&2
+            exit 1
+        fi
+        volume=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" \
+            --filter label=com.docker.compose.volume=database)
+        if [ -z "$volume" ]; then
+            echo "No local database to purge for $project."
+            exit 0
+        fi
+        if [ "$volume" != "${project}_database" ]; then
+            echo "Refusing to purge an unexpected database volume." >&2
+            exit 1
+        fi
+        printf 'Permanently delete all accounts, games and catalog edits in %s? Type purge to confirm: ' "$volume"
+        if ! read -r answer || [ "$answer" != purge ]; then
+            echo "Purge cancelled."
+            exit 1
+        fi
+        docker compose down
+        docker volume rm "$volume"
+        echo "Database purged. Run paizin start to create a fresh database."
+        ;;
     *)
-        echo "Usage: paizin start | paizin stop" >&2
+        echo "Usage: paizin start | paizin stop | paizin purge" >&2
         exit 2
         ;;
 esac

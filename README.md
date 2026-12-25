@@ -69,6 +69,8 @@ paizin start
 paizin stop
 ```
 
+For a fresh local database after an incompatible schema change, run `./tools/paizin purge` and type `purge` to confirm. This stops the project and permanently deletes all local accounts, saved games and catalog edits. Caddy certificates and configuration are preserved. Run `./tools/paizin start` to create the current schema with shipped defaults. Use purge only for disposable development data on local Docker with `DOMAIN=localhost`.
+
 `paizin start` exports the Godot client when missing or out of date, builds the backend with Docker, and prints the local HTTPS URL after checking the API. It copies Caddy’s local root certificate to `paizin-local.crt` without changing system trust. `paizin stop` keeps saved games. If ports 80 and 443 are busy, set `HTTP_PORT=127.0.0.1:18080` and `HTTPS_PORT=127.0.0.1:18443` on separate lines in the ignored `.env` file.
 
 To start manually after building the Web export, run
