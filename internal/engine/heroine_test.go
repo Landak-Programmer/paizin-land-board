@@ -153,7 +153,7 @@ func TestRomanticCardsEnterDrawPoolOnlyWhenEligible(t *testing.T) {
 }
 
 func TestAdditionalRomanceRequirements(t *testing.T) {
-	h := &HeroineConfig{Name: "Yaz", Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 3, Heart5Intelligence: 20, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
+	h := &HeroineConfig{Name: "Yaz", Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 2, Heart5Intelligence: 20, Heart3Locations: []string{"school"}, Heart4Locations: []string{"school"}, Heart5Locations: []string{"school"}}
 	card := Event{Title: "Meet Yaz", Category: "heroine", Heroine: "yaz", Target: "self", HeroineConfig: h}
 	s, err := New(Rules{Board: []Space{{Kind: "school"}}, Cards: testHeroineDeck(card)}, []string{"one", "two", "three", "four"}, 1)
 	if err != nil {
@@ -168,11 +168,11 @@ func TestAdditionalRomanceRequirements(t *testing.T) {
 	s.encounter(0, card)
 	s.encounter(0, card)
 	s.Phase = "end"
-	s.Inventory = []map[string]int{{DateInvitation: 1, "pensil": 2}}
+	s.Inventory = []map[string]int{{DateInvitation: 1, "pensil": 1}}
 	if _, err = Execute(s, 0, s.Version, "romance:date-invitation:yaz"); err == nil {
-		t.Fatal("date allowed with only two items")
+		t.Fatal("date allowed with only one item")
 	}
-	s.Inventory[0]["pensil"] = 3
+	s.Inventory[0]["pensil"] = 2
 	checkActivation := func(state State, item string) {
 		t.Helper()
 		command := "romance:" + item + ":yaz"
@@ -200,16 +200,22 @@ func TestAdditionalRomanceRequirements(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Inventory[0]["pensil"] != 0 {
-		t.Fatal("date did not consume three items")
+		t.Fatal("date did not consume two items")
 	}
 	s.Inventory[0][Confession] = 1
+	s.Inventory[0]["pensil"] = 3
 	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err == nil || !s.hasItem(0, Confession) {
 		t.Fatal("confession allowed without 20 intelligence or consumed card")
 	}
 	s.Players[0].Intelligent = 20
+	s.Inventory[0]["pensil"] = 2
+	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err == nil {
+		t.Fatal("accepted two items")
+	}
+	s.Inventory[0]["pensil"] = 3
 	checkActivation(s, Confession)
-	if _, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err != nil {
-		t.Fatal(err)
+	if s, err = Execute(s, 0, s.Version, "romance:confession:yaz"); err != nil || s.hasItem(0, "pensil") {
+		t.Fatal("confession must consume three items", err)
 	}
 }
 

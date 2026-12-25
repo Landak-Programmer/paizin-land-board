@@ -26,7 +26,14 @@ func TestLocationConquestAndVisits(t *testing.T) {
 	if _, err := engine.Execute(s, 0, old.Version, "conquer"); err != engine.ErrInvalid {
 		t.Fatal(err)
 	}
-	s.Active = 1
+	if s.View(0).ProjectedPropertyIncome != 5 || s.View(1).ProjectedPropertyIncome != 0 {
+		t.Fatal("only the new owner should expect income")
+	}
+	s = act(t, s, "end")
+	if s.Active != 1 || s.Players[0].Reputation != 25 || s.Players[1].Reputation != 5 ||
+		s.PropertyIncomeResult == nil || s.PropertyIncomeResult.Amount != 5 || s.PropertyIncomeResult.RozeBonus != 0 {
+		t.Fatal("expected five usable reputation on the conquest turn", s.PropertyIncomeResult)
+	}
 	s.Players[1].Position = pos
 	s.Phase = "location"
 	raw, err := json.Marshal(s)
@@ -38,12 +45,12 @@ func TestLocationConquestAndVisits(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored = act(t, restored, "pay")
-	if restored.Players[0].Reputation != 21 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 || restored.View(0).ClaimableReputation[0] != 5 {
+	if restored.Players[0].Reputation != 26 || restored.Players[1].Reputation != 4 || restored.Owners[pos] != 0 || restored.View(0).ClaimableReputation[0] != 5 {
 		t.Fatal(restored)
 	}
 	s.Players[1].Reputation = 0
 	s = act(t, s, "pay")
-	if s.Phase != "end" || s.Players[0].Reputation != 21 || s.Players[1].Reputation != -1 {
+	if s.Phase != "end" || s.Players[0].Reputation != 26 || s.Players[1].Reputation != -1 {
 		t.Fatal(s)
 	}
 }

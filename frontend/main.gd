@@ -1746,6 +1746,7 @@ func _results(game: Dictionary) -> void:
 			var total := _label(line, "%d total" % game.TotalReputation[seat], 22, Color("#00695f"))
 			total.autowrap_mode = TextServer.AUTOWRAP_OFF
 			_label(row, "%d usable · %d claimable · %d non-usable" % [player.Reputation, game.ClaimableReputation[seat], player.get("NonUsableReputation", 0)], 17, Campus.NAVY)
+			_school_awards(row, player, Campus.NAVY)
 	_entry_button("Return to menu", _lobby)
 	var tabs := HBoxContainer.new()
 	screen.add_child(tabs)
@@ -2042,6 +2043,7 @@ func _render(game: Dictionary) -> void:
 			lines.append("Heart 2 requires %d Strength" % config.Strength if config.Strength else "Heart 2 requires %d Intelligence" % config.Intelligence)
 			lines.append("Heart 4 requires %d × %s" % [config.Heart4ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()])
 			lines.append("Heart 5 requires %d Strength" % config.Heart5Strength if config.Heart5Strength else "Heart 5 requires %d Intelligence" % config.Heart5Intelligence)
+			lines.append("Heart 5 also requires %d × %s" % [heroine.Heart5ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()])
 			if playing:
 				var requirements := _label(destination, "\n".join(lines), 15, Campus.NAVY)
 				requirements.add_theme_constant_override("line_spacing", 0)
@@ -2079,10 +2081,10 @@ func _render(game: Dictionary) -> void:
 	_board(game)
 	_label(screen, "\n".join(game.Log if game.Log else []), 16, MINT)
 	if int(game.get("ProjectedPropertyIncome", 0)) > 0:
-		_perk_line(screen, "roze", "Property Empire · Projected income %d" % game.ProjectedPropertyIncome)
+		_label(screen, "Your projected location income · +%d" % game.ProjectedPropertyIncome, 18, DARK)
 	if game.has("PropertyIncomeResult"):
 		var income: Dictionary = game.PropertyIncomeResult
-		_perk_line(screen, "roze", "%s · Property Empire +%d" % [game.Players[int(income.Player)].Name, income.Amount])
+		_label(screen, _income_text(game, income), 18, DARK)
 	var fight = game.get("FightPreview")
 	if fight != null and not playing:
 		_label(screen, "Fight: Strength ×%d, Intelligence ×%d • Your power %d • Owner power %d • Win chance %d%% • Win: pay %d and take ownership • Lose: pay %d reputation" % [fight.StrengthMultiplier, fight.IntelligenceMultiplier, fight.AttackerPower, fight.DefenderPower, fight.Chance, fight.WinCost, fight.LossCost], 16, CREAM)
@@ -2163,8 +2165,14 @@ func _player_stats(parent: Control, game: Dictionary, i: int, playing: bool) -> 
 			selections.append(category + ": " + selected)
 	if not selections.is_empty():
 		_label(parent, "   •   ".join(selections), 16, ink)
+	_school_awards(parent, p, ink)
 	_player_effects(parent, game, i, font_size, ink)
 	return grid
+
+
+func _school_awards(parent: Control, player: Dictionary, ink: Color) -> void:
+	for award in player.get("SchoolAwards", []):
+		_label(parent, "%s · +%d" % [award.Title, award.Points], 15, ink)
 
 
 func _player_effects(parent: Control, game: Dictionary, i: int, font_size: int, ink: Color) -> void:
@@ -2903,7 +2911,7 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 			elif item == "confession" and int(heroine.Partner) == int(game.Actor):
 				var config: Dictionary = heroine.Config
 				var me: Dictionary = game.Players[int(game.Actor)]
-				reason += "\n" + _confession_stats(config, me)
+				reason += "\n" + _confession_stats(config, me) + " · %d × %s" % [heroine.Heart5ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()]
 			reasons.append("%s · %s" % [heroine.Config.Name, reason])
 		var status := HBoxContainer.new()
 		details.add_child(status)
@@ -2980,6 +2988,13 @@ func _buff_name(game: Dictionary, id: String) -> String:
 		if heroine.ID == id:
 			return heroine.Config.Name
 	return id.capitalize()
+
+
+func _income_text(game: Dictionary, income: Dictionary) -> String:
+	var message := "%s · Location income +%d" % [game.Players[int(income.Player)].Name, income.Amount]
+	if income.RozeBonus > 0:
+		message += "\nIncludes +%d from Roze" % income.RozeBonus
+	return message
 
 
 func _perk_line(parent: Control, id: String, message: String, compact := false) -> void:
@@ -3273,6 +3288,10 @@ func _section(key: String) -> void:
 	var half_width := 195 if inventory_sheet else 166
 	if key == "Actions" and pages[key].has_meta("partners") and not property_sheet:
 		height = clampi(pages[key].get_child_count() * 35 + 12, 122, 199)
+	if key == "Actions" and pages[key].has_meta("free_time"):
+		height = 244
+		half_width = 224
+		column.custom_minimum_size.x = 416
 	if key in ["Calendar", "History", "Room"]:
 		height = 204
 		half_width = 192
@@ -3549,7 +3568,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	elif game.has("PropertyIncomeResult"):
 		var income: Dictionary = game.PropertyIncomeResult
 		var receipt := _float(tray, Rect2(100, 310, 340, 64), CREAM)
-		_perk_line(receipt, "roze", "%s · Property Empire +%d" % [game.Players[int(income.Player)].Name, income.Amount], true)
+		_label(receipt, _income_text(game, income), 18, DARK).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		receipt.create_tween().tween_callback(receipt.queue_free).set_delay(2.5)
 	var overview_focus := Vector2(402, 201)
 		# Occupants near the upper-right corner can expand under the default control.
@@ -4880,7 +4899,7 @@ func _romance_review(game: Dictionary, command: String, origin: Button) -> void:
 	var cost := "Spend card"
 	var commitment := "%s and %s become\npermanent partners." % [player.Name, config.Name]
 	if confession:
-		cost += " · " + _confession_stats(config, player)
+		cost += " · " + _confession_stats(config, player) + "\n+ %d × %s" % [heroine.Heart5ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()]
 		commitment = "%s and %s · Partners\nUnlock the romance perk." % [player.Name, config.Name]
 	elif config.Heart4ItemCount:
 		cost += " + %d %s" % [config.Heart4ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()]
@@ -5086,6 +5105,8 @@ func _decisions(game: Dictionary) -> void:
 				return
 	if field and game.Actions and game.Phase not in ["roll", "end"]:
 		context = _category("Actions")
+	if field and game.Phase == "activity" and game.Actions:
+		context.set_meta("free_time", true)
 	if field and game.Phase == "adjust" and game.Actions:
 		context.set_meta("location_plate", true)
 		var natural := HBoxContainer.new()
@@ -5114,8 +5135,10 @@ func _decisions(game: Dictionary) -> void:
 	if game.Actions and not (card_frame and prompt_heroine != ""):
 		for action in game.Actions:
 			var action_id: String = action.ID
-			if action_id == "end":
+			if action_id in ["end", "activity"]:
 				roll_button = _primary(action.Label, _command.bind(action.ID, version))
+				if action_id == "activity":
+					roll_button.add_theme_font_size_override("font_size", 21)
 			elif action_id == "roll":
 				roll_button = _primary(action.Label, _command.bind(action.ID, version))
 				roll_button.custom_minimum_size.x = 174
@@ -5153,6 +5176,8 @@ func _decisions(game: Dictionary) -> void:
 					_romance_action(game, action)
 					continue
 				var button := _button(action.Label, _command.bind(action.ID, version), parent)
+				if action_id.begins_with("activity:"):
+					button.custom_minimum_size.y = 54
 				if action_id == "roll:reroll":
 					button.draw.connect(func():
 						var c := Vector2(20, button.size.y / 2)

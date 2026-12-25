@@ -12,7 +12,7 @@ import (
 
 func TestShippedGlobalCatalog(t *testing.T) {
 	global := store.DefaultGlobalCards()
-	if len(global) != 56 {
+	if len(global) != 61 {
 		t.Fatalf("got %d global cards", len(global))
 	}
 	cards := map[string]engine.Event{}
@@ -51,7 +51,9 @@ func TestSportsCalendarRewards(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []engine.Effect{{Type: "inventory", Item: "bola", Amount: 1}}
-		if row.ID == "global-r07" {
+		if row.ID == "global-r10" {
+			want = append([]engine.Effect{{Type: "strength", Amount: 1}}, want...)
+		} else {
 			want = append([]engine.Effect{{Type: "strength", Amount: 2}}, want...)
 		}
 		if c.Target != "all" || !slices.Equal(c.Effects, want) {
@@ -101,7 +103,7 @@ func TestProvisionedHeroineRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(game.Catalog) != 124 || len(game.View(0).Heroines) != 4 || game.Catalog[engine.DateInvitation].Category != "heroine" || game.Catalog[engine.Confession].Category != "heroine" {
+	if len(game.Catalog) != 129 || len(game.View(0).Heroines) != 4 || game.Catalog[engine.DateInvitation].Category != "heroine" || game.Catalog[engine.Confession].Category != "heroine" {
 		t.Fatal("incomplete room catalog")
 	}
 }

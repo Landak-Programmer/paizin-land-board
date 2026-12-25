@@ -75,6 +75,8 @@ func BotCommand(v View) string {
 			}
 			return b.transferValue(f.Owner, -f.Preview.LossCost)
 		})
+	case "activity":
+		return b.best(b.activityValue)
 	case "location", "end":
 		return b.best(b.locationValue)
 	}

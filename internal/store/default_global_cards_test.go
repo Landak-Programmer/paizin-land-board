@@ -26,7 +26,7 @@ func TestProvisionGlobalCardsPreservesEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cards) != 56 {
+	if len(cards) != 61 {
 		t.Fatalf("got %d cards", len(cards))
 	}
 	for _, card := range cards {

@@ -90,6 +90,17 @@ func TestHeroineArt(t *testing.T) {
 		v.Actions = append(v.Actions, engine.Action{ID: "select:heroine:" + h.ID, Label: "Choose heroine: " + h.Config.Name})
 	}
 	show("focus")
+	v.Phase = "activity"
+	v.GlobalProgress = 5
+	v.Round = 6
+	v.NextScheduledOrder, v.NextScheduledGlobal = 7, "Hari Sukan Tahunan"
+	v.DecisionMakers = []int{0}
+	activity := engine.State{Phase: v.Phase, Round: v.Round, Players: v.Players, Locations: v.Locations, Owners: v.Owners, ClaimValues: make([]int, len(v.Locations))}
+	offer := activity.View(0)
+	v.Actions, v.Prompt, v.PromptDescription = offer.Actions, offer.Prompt, offer.PromptDescription
+	show("free-time")
+	v.GlobalProgress = 0
+	v.NextScheduledOrder, v.NextScheduledGlobal = 1, "Perhimpunan Pertama"
 	v.Phase = "choose"
 	v.Round = 2 // Inspect the encounter without first-turn guidance.
 	v.DecisionMakers = []int{0}
@@ -125,11 +136,8 @@ func TestHeroineArt(t *testing.T) {
 			}
 			b.click(160, 363)
 			time.Sleep(350 * time.Millisecond)
-			b.click(248, 451)
-			time.Sleep(400 * time.Millisecond)
-			b.capture(filepath.Join(dir, "card-back.png"))
-			b.click(180, 300)
-			time.Sleep(350 * time.Millisecond)
+			// Inspect the cost without submitting the simulated choice to the setup room.
+			b.capture(filepath.Join(dir, "selected-choice.png"))
 			b.click(244, 195)
 			time.Sleep(550 * time.Millisecond)
 			b.capture(filepath.Join(dir, "inspect.png"))
@@ -208,7 +216,9 @@ func TestHeroineArt(t *testing.T) {
 	show("observer")
 	v.Actor = 0
 	v.Actions = []engine.Action{{ID: "end", Label: "End turn"}}
-	v.PropertyIncomeResult = &engine.PropertyIncomeResult{Player: 1, Amount: 12}
+	v.PropertyIncomeResult = &engine.PropertyIncomeResult{Player: 1, Amount: 15}
+	show("base-income")
+	v.PropertyIncomeResult = &engine.PropertyIncomeResult{Player: 1, Amount: 27, RozeBonus: 12}
 	show("income")
 	v.PropertyIncomeResult = nil
 	v.Roll = engine.MovementRoll{Throws: [][2]int{{2, 2}, {2, 4}}, Final: [2]int{2, 5}, Distance: 11, HoneyReputation: 25}

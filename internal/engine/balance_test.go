@@ -103,7 +103,7 @@ func balanceAction(s State, actor int) string {
 	case "roll":
 		return "roll"
 	case "end":
-		return "end"
+		return s.locationActions(actor)[0].ID
 	}
 	view := s.View(actor)
 	switch s.Phase {

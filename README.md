@@ -78,7 +78,7 @@ docker compose config -q
 docker compose up -d --build
 ```
 
-On first server startup, a new SQLite database gets the board, player choices, 50 Basic cards, 18 Heroine cards and 56 Global cards in the same transaction as schema creation. If setup fails, the next start retries. Restarts and upgrades leave existing catalogs untouched. See the [content guide](CONTENT_GUIDE.md) for manual provisioning.
+On first server startup, a new SQLite database gets the board, player choices, 50 Basic cards, 18 Heroine cards and 61 Global cards in the same transaction as schema creation. If setup fails, the next start retries. Restarts and upgrades leave existing catalogs untouched. See the [content guide](CONTENT_GUIDE.md) for manual provisioning.
 
 To build without network access inside Docker, run `go mod vendor` before the Compose build using a populated module cache and cached images. Regenerate the ignored vendor directory after dependency changes or remove it to return to normal module resolution.
 

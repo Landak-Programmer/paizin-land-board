@@ -20,6 +20,7 @@ type HeroineView struct {
 	NextReason              string
 	DateReason              string
 	ConfessionReason        string
+	Heart5ItemCount         int
 	MiniActive, MajorActive bool
 }
 
@@ -255,6 +256,21 @@ func (s State) committed(actor int) bool {
 	}
 	return false
 }
+
+func (p Player) romanceCost(id string, h HeroineConfig, stage int) int {
+	if h.Heart4Item == "" || stage < 4 {
+		return 0
+	}
+	cost := h.Heart4ItemCount
+	if stage == 5 {
+		cost = 3
+	}
+	if p.Ability == "one-and-only" && p.PreferredHeroine == id {
+		return max(0, cost-1)
+	}
+	return cost
+}
+
 func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 	p := s.Players[actor]
 	if stage >= 4 && (p.Ability == "social-butterfly" || (p.Ability == "one-and-only" && p.PreferredHeroine != id)) {
@@ -273,7 +289,6 @@ func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 		if h.Heart5Intelligence > 0 {
 			h.Heart5Intelligence = max(0, h.Heart5Intelligence-3)
 		}
-		h.Heart4ItemCount = max(0, h.Heart4ItemCount-1)
 	}
 	if p.Hearts[id] != stage-1 {
 		return fmt.Sprintf("Requires Heart %d", stage-1)
@@ -281,8 +296,8 @@ func (s State) reason(actor int, id string, h HeroineConfig, stage int) string {
 	if stage == 2 && (p.Strength < h.Strength || p.Intelligent < h.Intelligence) {
 		return "Stat requirements not met"
 	}
-	if stage == 4 && h.Heart4ItemCount > 0 && (actor >= len(s.Inventory) || s.Inventory[actor][h.Heart4Item] < h.Heart4ItemCount) {
-		return fmt.Sprintf("Requires %d %s", h.Heart4ItemCount, h.Heart4Item)
+	if cost := p.romanceCost(id, h, stage); cost > 0 && (actor >= len(s.Inventory) || s.Inventory[actor][h.Heart4Item] < cost) {
+		return fmt.Sprintf("Requires %d %s", cost, h.Heart4Item)
 	}
 	if stage == 5 && (p.Strength < h.Heart5Strength || p.Intelligent < h.Heart5Intelligence) {
 		return "Stat requirements not met"
@@ -416,11 +431,8 @@ func (s *State) activateRomance(actor int, command string) error {
 		return ErrInvalid
 	}
 	delete(s.Inventory[actor], parts[1])
-	if s.Players[actor].Ability == "one-and-only" && s.Players[actor].PreferredHeroine == parts[2] {
-		h.Heart4ItemCount = max(0, h.Heart4ItemCount-1)
-	}
-	if stage == 4 && h.Heart4ItemCount > 0 {
-		s.Inventory[actor][h.Heart4Item] -= h.Heart4ItemCount
+	if cost := s.Players[actor].romanceCost(parts[2], h, stage); cost > 0 {
+		s.Inventory[actor][h.Heart4Item] -= cost
 		if s.Inventory[actor][h.Heart4Item] == 0 {
 			delete(s.Inventory[actor], h.Heart4Item)
 		}
@@ -486,8 +498,9 @@ func (s State) heroineViews(actor int) []HeroineView {
 			if v.Config.Heart5Intelligence > 0 {
 				v.Config.Heart5Intelligence = max(0, v.Config.Heart5Intelligence-3)
 			}
-			v.Config.Heart4ItemCount = max(0, v.Config.Heart4ItemCount-1)
 		}
+		v.Config.Heart4ItemCount = s.Players[actor].romanceCost(id, h, 4)
+		v.Heart5ItemCount = s.Players[actor].romanceCost(id, h, 5)
 		result = append(result, v)
 	}
 	return result

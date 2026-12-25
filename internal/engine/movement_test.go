@@ -145,7 +145,7 @@ func TestFourPlayerMovementAndBuffs(t *testing.T) {
 	s.Owners[1] = 3
 	s.Players[3].Hearts = map[string]int{"roze": 5}
 	s = run(s, "end")
-	if s.Round != 26 || s.Phase != "roll" || s.Players[3].Reputation != 6 {
+	if s.Round != 26 || s.Phase != "roll" || s.Players[3].Reputation != 11 {
 		t.Fatal(s)
 	}
 }
@@ -165,10 +165,10 @@ func TestRozeIncomeCap(t *testing.T) {
 	}
 	s.Phase = "end"
 	next, err := Execute(s, 0, s.Version, "end")
-	if err != nil || next.Players[0].Reputation != 30 {
+	if err != nil || next.Players[0].Reputation != 70 {
 		t.Fatal(next, err)
 	}
-	if result := next.View(1).PropertyIncomeResult; result == nil || result.Player != 0 || result.Amount != 30 {
+	if result := next.View(1).PropertyIncomeResult; result == nil || result.Player != 0 || result.Amount != 70 || result.RozeBonus != 30 {
 		t.Fatal("missing income receipt", result)
 	}
 }

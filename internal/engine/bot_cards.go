@@ -17,6 +17,19 @@ func (b *bot) training(intelligence bool, gain int) int {
 			value += 100
 		}
 	}
+	// Only the incremental points for the best tier can be earned at each event.
+	for order, c := range competitions {
+		if order <= b.GlobalProgress || (c.stat == "Intelligence") != intelligence {
+			continue
+		}
+		previous := 0
+		for _, tier := range c.tiers {
+			if crosses(tier.minimum) {
+				value += tier.points - previous
+			}
+			previous = tier.points
+		}
+	}
 	for _, h := range b.Heroines {
 		goal, final := h.Config.Strength, h.Config.Heart5Strength
 		if intelligence {
@@ -39,7 +52,19 @@ func (b *bot) training(intelligence bool, gain int) int {
 func (b *bot) item(item string) int {
 	for _, h := range b.Heroines {
 		c := h.Config
-		if item != c.Heart4Item || !b.canDate(h) || b.Inventory[item] >= c.Heart4ItemCount {
+		if item != c.Heart4Item {
+			continue
+		}
+		if h.Partner == b.Actor && b.me.Hearts[h.ID] == 4 && b.Inventory[item] < h.Heart5ItemCount {
+			return 260
+		}
+		if !b.canDate(h) {
+			continue
+		}
+		if b.Inventory[item] >= c.Heart4ItemCount {
+			if b.me.Hearts[h.ID] == 3 && b.Inventory[item] < c.Heart4ItemCount+h.Heart5ItemCount {
+				return 65
+			}
 			continue
 		}
 		heart := b.me.Hearts[h.ID]
@@ -104,4 +129,17 @@ func (b *bot) effectValue(effects []Effect) int {
 		}
 	}
 	return value
+}
+
+func (b *bot) activityValue(id string) int {
+	for _, a := range activities {
+		if a.destination != strings.TrimPrefix(id, "activity:") {
+			continue
+		}
+		if a.reward.Type == "inventory" {
+			return b.item(a.reward.Item)
+		}
+		return b.training(a.reward.Type == "intelligence", a.reward.Amount)
+	}
+	return 0
 }

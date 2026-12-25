@@ -19,7 +19,7 @@ func TestRandomGlobalIntervals(t *testing.T) {
 	expected := make(map[string][2]int)
 	for _, span := range []struct{ firstID, lastID, start, end int }{
 		{1, 6, 2, 3}, {7, 12, 5, 6}, {13, 18, 8, 9}, {19, 24, 11, 12},
-		{25, 30, 14, 15}, {31, 41, 17, 20}, {42, 47, 22, 23},
+		{25, 30, 14, 15}, {31, 41, 17, 20}, {42, 47, 22, 23}, {48, 50, 17, 20},
 	} {
 		for id := span.firstID; id <= span.lastID; id++ {
 			expected[fmt.Sprintf("global-r%02d", id)] = [2]int{span.start, span.end}
@@ -174,7 +174,7 @@ func TestGlobalMatches(t *testing.T) {
 							stat = p.Intelligent
 						}
 						preferred = []string{"choose:practice"}
-						if stat >= 15 && state.Inventory[actor][h.Heart4Item] < 3 {
+						if stat >= 15 && state.Inventory[actor][h.Heart4Item] < h.Heart4ItemCount {
 							preferred = []string{"choose:item"}
 						}
 					case "ordinary":
@@ -230,8 +230,8 @@ func TestGlobalMatches(t *testing.T) {
 			}
 			randomIDs[id] = true
 		}
-		if len(randomIDs) != 16 {
-			t.Fatalf("seed %d: got %d random draws, want 16 random and 9 scheduled", seed, len(randomIDs))
+		if len(randomIDs) != 14 {
+			t.Fatalf("seed %d: got %d random draws, want 14 random and 11 scheduled", seed, len(randomIDs))
 		}
 		turns += (state.Round-1)*4 + state.Active + 1
 		actionDraws += state.DrawCounts["action"]

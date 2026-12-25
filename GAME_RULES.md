@@ -8,13 +8,28 @@ Play is asynchronous. Players can take turns at different times. If a player dis
 
 - Four players start on the first catalog location with 50 usable reputation, 10 Strength and 10 Intelligent. The host goes first.
 - In **roll**, throw two six-sided dice and accumulate their total. Natural doubles grant another throw before moving. Move clockwise by the accumulated distance and draw from the eligible session catalog once at the final location. Intermediate spaces have no card or property interaction. Eligible types have weight 64 for Action, 81 for Heroine and 25 for Global, each divided by one plus its game-wide draw count. The Global calendar uses scheduled events at fixed Global draw numbers and random events selected without replacement within their assigned intervals. A Heroine draw selects a heroine first, then one encounter. Heroine and action cards can recur. Action cards use configured relative weights, defaulting to one. If no cards are eligible, skip the event. Passing or landing on Gate awards its bonus; effect movement does not trigger another landing event.
-- Three consecutive natural doubles cancel accumulated movement and send the player directly to Bilik Disiplin. Skip movement and Gate rewards, the card, property interaction and romantic actions. Previously earned Honey rewards and end-of-turn Roze income still apply. The player rolls normally from Bilik Disiplin on their next turn. If a custom board omits Bilik Disiplin, stay in place.
+- Three consecutive natural doubles cancel accumulated movement and send the player directly to Bilik Disiplin. Skip movement and Gate rewards, the card, property interaction and romantic actions. Previously earned Honey rewards and end-of-turn location income still apply. The player rolls normally from Bilik Disiplin on their next turn. If a custom board omits Bilik Disiplin, stay in place.
 - An automatic card resolves immediately. A decision card enters **choose** and only the active seat may select one eligible option. No reroll or cancellation. After the card resolves, the active player may interact with the location where they landed. If the card moves them away, skip the location interaction. A Global relocation skips the interaction even if the active player returns to the same position.
 - In **end**, the active player acknowledges the consequences. The last seat ends the round. Habis Sekolah ends the game immediately when Global event 25 is drawn, even if the round is incomplete. Highest combined usable, claimable and non-usable reputation wins, including all tied leaders. **finished** accepts no commands.
 
+### Aktiviti Masa Lapang
+
+Global draws 5, 10, 15 and 20 each unlock one free-time choice for every student. The student who draws the event chooses after resolving the landing, before ending their turn. Each other student chooses at the end of their next turn, even if the Global counter has advanced. Draw 25 ends the game immediately. Each student gets four choices per match.
+
+Each activity grants only the listed reward. The token stays on its original space and the activity triggers no landing, draw, payment or Gate reward. A heroine activity gives one item and never grants a heart. Eligible dates and confessions may use that item immediately, subject to the usual location and other requirements.
+
+| Activity | Reward |
+|---|---|
+| Library | +1 permanent Intelligence |
+| Bilik Gym | +1 permanent Strength |
+| Bilik Kaunseling (Yaz) | 1 Pensil |
+| Dobi (Alyaa) | 1 Bola |
+| Dataran Perhimpunan (Roze) | 1 Buku Nota |
+| Bilik Band (Honey) | 1 Nasi Goreng |
+
 ## Global school calendar
 
-Each match draws 25 Global events. Nine scheduled events occur at the stated Global draw numbers. Sixteen other events are selected without replacement from the eligible random pools. Habis Sekolah ends play immediately before any remaining property interaction or end-of-turn income. Players may have taken unequal numbers of turns.
+Each match draws 25 Global events. Eleven scheduled events occur at the stated Global draw numbers. Fourteen other events are selected without replacement from the eligible random pools. Habis Sekolah ends play immediately before any remaining property interaction or end-of-turn income. Players may have taken unequal numbers of turns.
 
 Competitions randomly select one represented house or class unless the event specifies the highest average permanent stat. All group members receive the stated reward. Ties are resolved randomly. Players may change house or class before rolling.
 
@@ -30,15 +45,32 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 |---:|---|---|
 | 1 | Perhimpunan Pertama | Everyone receives a random usable Action card. |
 | 4 | Larian Jalan Raya | A random house gains 150 reputation and 1 Strength per member. |
-| 7 | Hari Sukan Tahunan | The house with the highest average Strength gains 200 reputation and an Energy Drink per member. |
+| 7 | Hari Sukan Tahunan | The house with the highest average Strength gains 275 reputation and an Energy Drink per member. |
 | 10 | Peperiksaan Pertengahan Tahun | Intelligence 18 or higher gains 200 reputation and Nota Bocor. Intelligence 15–17 gains 100 reputation. Others receive one Buku Nota. |
 | 13 | Cuti Pertengahan Tahun | Everyone moves to Gate and gains 200 reputation. |
+| 15 | Pertandingan Akademik Antara Sekolah | Individual academic awards. |
 | 16 | Hari Kantin | Property visit payments double until the final examination. |
+| 19 | Kejohanan Sukan Antara Sekolah | Individual sports awards. |
 | 21 | Peperiksaan Akhir Tahun | Intelligence 20 or higher gains 250 reputation, 15–19 gains 100. The best class gains 150 and Kad Kebal. Eligible players receive missing romantic cards and may use romantic actions anywhere until school ends. |
 | 24 | Majlis Perpisahan | Gain non-usable reputation for each heroine friendship. |
 | 25 | Habis Sekolah | School ends immediately and final standings are calculated. |
 
+### Individual school awards
+
+Before the scheduled event applies its other effects, every student earns the highest tier reached using permanent stats. Each result grants the listed non-usable reputation once, independently of house, class, previous awards and other students. Teacher’s Pet does not multiply these awards. There is no cumulative cap.
+
+| Draw | Stat | Tiers and reputation |
+|---|---|---|
+| 4 | Strength | 12 Pelari Berpotensi +50, 15 Atlet Harapan +100 |
+| 7 | Strength | 13 Atlet Rumah Sukan +100, 16 Wakil Sekolah +200 |
+| 10 | Intelligence | 15 Pelajar Rajin +50, 18 Pelajar Harapan +100 |
+| 15 | Intelligence | 17 Wakil Akademik Sekolah +100, 20 Johan Pertandingan Akademik +200 |
+| 19 | Strength | 16 Atlet Daerah +150, 18 Wakil Daerah +300, 20 Wakil Negeri +500 |
+| 21 | Intelligence | 20 Pelajar Cemerlang +150, 22 Pelajar Terbilang +300, 24 Straight A +500 |
+
 ### Random events
+
+Scheduled competitions take priority at 15 and 19. The 14–15 pool supplies only draw 14, and the 17–20 pool supplies draws 17, 18 and 20.
 
 | Event | Global draw range | Effect |
 |---|---|---|
@@ -51,7 +83,7 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 | Latihan Rumah Sukan | 5–6 | Everyone gains 2 Strength and one Bola. |
 | Pertandingan Tarik Tali | 5–6 | A random house receives Energy Drink and Senior Backup per member. |
 | Kecederaan Semasa Latihan | 5–6 | Each player uses one die on their next ordinary roll. |
-| Kejohanan Bola Keranjang | 5–6 | Everyone receives one Bola. |
+| Kejohanan Bola Keranjang | 5–6 | Everyone gains 1 Strength and one Bola. |
 | Semangat Kesukanan | 5–6 | Attackers gain 5 power until Hari Sukan Tahunan. |
 | Perbarisan Rumah Sukan | 5–6 | A random house receives Kasut Sukan and Double Ticket per member. |
 | Kelas Tambahan | 8–9 | Everyone gains 2 Intelligence. |
@@ -72,6 +104,9 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 | Surat Cinta Tersebar | 14–15 | Eligible players receive a Date Invitation if they do not hold one. |
 | Hari Tanpa Kerja Rumah | 14–15 | Everyone receives Second Chance. |
 | Pertandingan Menghias Kelas | 14–15 | A random class receives a random passive Action card per member. |
+| Latihan Intensif | 17–20 | Everyone gains 2 Strength. |
+| Riadah Petang | 17–20 | Everyone gains 1 Strength and one Bola. |
+| Kem Sukan | 17–20 | Everyone gains 1 Strength. Members of a random house gain 1 additional Strength. |
 | Jualan Murah | 17–20 | Unowned locations cost 30% less until the final examination. |
 | Pertandingan Memasak | 17–20 | A random class receives three Nasi Goreng per member. |
 | Cabutan Bertuah | 17–20 | Each player randomly receives a passive, two usable cards, or 200 reputation. |
@@ -92,7 +127,7 @@ Farewell grants 0, 10, 25, 50, 75 or 100 non-usable reputation for each heroine 
 
 ## Location rules
 
-For now, income is the only benefit a location grants its owner. Landing rewards go to the visiting player regardless of ownership. Additional ownership benefits may be considered in a future release.
+At the end of each personal turn, the active player earns 5 usable reputation for every location they currently own, including locations acquired that turn. This income has no cap and requires no visit. Roze’s Heart 5 bonus stacks separately. Landing rewards go to the visiting player regardless of ownership.
 
 An unowned location may be conquered by a player who can pay its full price in unused reputation. The player may instead end their turn. Landing on a location owned by another player offers a choice to pay the owner 10% of its price or fight. Percentage charges round up to a whole reputation point. If a loss or payment exceeds usable reputation, the player must surrender conquered locations of their choice, recovering each location’s claimable reputation until the loss is covered or no claimable locations remain. The recipient receives the full payment. Fighting requires usable reputation of at least 50% of the location price, rounded up. A fight win transfers ownership and pays that amount to the previous owner. A loss pays the owner 20% of the price, rounded up, triggering reconciliation if unpaid. On a fight win, the location’s existing claimable surrender value transfers to the new owner. Previously acquired free locations have no claimable value. Conquest prerequisites also apply to fighting. Each location’s price comes from the location catalog.
 
@@ -130,7 +165,7 @@ At a location, Kabel Kuat applies a 25% discount after existing conquest discoun
 
 ## Player setup
 
-Before the first roll, each player selects an ability, a house, and a class from the game catalog. Players may select the same options. Ability remains fixed for the game. On their turn before rolling, a player may change house or class without cost. The shipped abilities are The Scholar (5 Strength, 15 Intelligence), The Athlete (15 Strength, 5 Intelligence), Rich Kid (+300 starting usable reputation), High Roller (twice on the initial movement throw, retain the higher total), King of the Hill (+8 defending power), School Bully (+8 attacking power), Comeback Kid (+1 to each permanent stat per finalized attacking property loss, up to five), Teacher's Pet (+50% on positive direct usable Global rewards after caps, rounded down), Social Butterfly (first Meet reaches Heart 2, friendship capped at Heart 3), and One and Only (choose a heroine, triple her selection weight, require 12 for Heart 2, two items for a date and 17 for Heart 5, which awards 900). One and Only can romance only the chosen heroine, while other players may pursue her. Its benefits persist if she becomes committed to another player. Social Butterfly cannot romance. Combat ability bonuses apply after location multipliers and do not apply to sparring.
+Before the first roll, each player selects an ability, a house, and a class from the game catalog. Players may select the same options. Ability remains fixed for the game. On their turn before rolling, a player may change house or class without cost. The shipped abilities are The Scholar (5 Strength, 15 Intelligence), The Athlete (15 Strength, 5 Intelligence), Rich Kid (+300 starting usable reputation), High Roller (twice on the initial movement throw, retain the higher total), King of the Hill (+8 defending power), School Bully (+8 attacking power), Comeback Kid (+1 to each permanent stat per finalized attacking property loss, up to five), Teacher's Pet (+50% on positive direct usable Global rewards after caps, rounded down), Social Butterfly (first Meet reaches Heart 2, friendship capped at Heart 3), and One and Only (choose a heroine, triple her selection weight, require 12 for Heart 2, one item for a date and two more items plus 17 for Heart 5, which awards 900). One and Only can romance only the chosen heroine, while other players may pursue her. Its benefits persist if she becomes committed to another player. Social Butterfly cannot romance. Combat ability bonuses apply after location multipliers and do not apply to sparring.
 
 ## Heroine progression framework
 
@@ -162,7 +197,7 @@ Heart 3 friendship buffs stack, and Heart 5 adds one exclusive romantic buff. Ya
 | --- | --- | --- |
 | Yaz | Keep the final throw or change one die by up to 1 within 1–6. | Increase the adjustment to 2. The natural throw still determines all extra throws. |
 | Alyaa | Add 5 attacking power, or 8 at sports locations. | Add 15 attacking power, or 18 at sports locations. Fight eligibility and victory payment use 35% of price rounded up, with savings capped at 100 relative to the normal cost. |
-| Roze | Pay 80% on unowned locations, or 70% on academic locations, rounded up. Record the actual purchase payment as the claimable value. | Earn 3 usable reputation per owned property at turn end, doubled for academic properties and capped at 30. |
+| Roze | Pay 80% on unowned locations, or 70% on academic locations, rounded up. Record the actual purchase payment as the claimable value. | Earn an extra 3 usable reputation per owned location at turn end, or 6 for academic locations. Only this bonus is capped at 30. |
 | Honey | Earn 25 usable reputation per natural double that grants another throw. | Numbers differing by one on a natural throw grant another throw once per turn and reset the doubles streak. |
 
 Each newly reached heart with each heroine awards the player 100 non-usable reputation, except Heart 5, which awards 600. A completed romance awards 1,000 in total before Farewell. Non-usable reputation counts toward the final score but cannot be spent.
@@ -171,9 +206,9 @@ Each newly reached heart with each heroine awards the player 100 non-usable repu
 
 | Heroine | Class | House | Heart 2 | Heart 4 item | Heart 5 |
 | --- | --- | --- | --- | --- | --- |
-| Yaz | Budi | Pahlawan | 15 Intelligence | 3 Pensil | 20 Intelligence |
-| Alyaa | Usaha | Panglima | 15 Strength | 3 Bola | 20 Strength |
-| Roze | Jaya | Pendekar | 15 Intelligence | 3 Buku Nota | 20 Intelligence |
-| Honey | Maju | Pewira | 15 Strength | 3 Nasi Goreng | 20 Strength |
+| Yaz | Budi | Pahlawan | 15 Intelligence | 2 Pensil | 20 Intelligence and 3 Pensil |
+| Alyaa | Usaha | Panglima | 15 Strength | 2 Bola | 20 Strength and 3 Bola |
+| Roze | Jaya | Pendekar | 15 Intelligence | 2 Buku Nota | 20 Intelligence and 3 Buku Nota |
+| Honey | Maju | Pewira | 15 Strength | 2 Nasi Goreng | 20 Strength and 3 Nasi Goreng |
 
-A successful date consumes the three required items and the Date Invitation. A confession also requires its card. For Hearts 3, 4 and 5, Alyaa uses academic locations and Dobi; Honey uses academic locations and Bilik Band; Roze uses sports locations and Dataran Perhimpunan; Yaz uses sports locations and Bilik Kaunseling. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and item sources are listed in the location rules. Basic Action cards can also increase stats.
+A successful date consumes the two required items and the Date Invitation. A confession consumes its card and three more copies of the same item. One and Only consumes one item for the date and two for confession with the preferred heroine. For Hearts 3, 4 and 5, Alyaa uses academic locations and Dobi; Honey uses academic locations and Bilik Band; Roze uses sports locations and Dataran Perhimpunan; Yaz uses sports locations and Bilik Kaunseling. Each shipped heroine has encounter weight 2, plus 1 for a matching class and 1 for a matching house. Stat increases and item sources are listed in the location rules. Basic Action cards can also increase stats.

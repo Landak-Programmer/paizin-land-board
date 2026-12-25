@@ -51,7 +51,7 @@ func TestDefaultHeroineCards(t *testing.T) {
 		if event.DrawWeight != 2 || h.HouseModifiers[strings.ToLower(w.house)] != 1 || h.ClassModifiers[strings.ToLower(w.class)] != 1 {
 			t.Errorf("incorrect draw weights for %s", event.Heroine)
 		}
-		if h.Class != w.class || h.House != w.house || h.Heart4Item != w.item || h.Heart4ItemCount != 3 || h.Strength != w.strength || h.Intelligence != w.intelligence || h.Heart5Strength != w.heart5Strength || h.Heart5Intelligence != w.heart5Intelligence {
+		if h.Class != w.class || h.House != w.house || h.Heart4Item != w.item || h.Heart4ItemCount != 2 || h.Strength != w.strength || h.Intelligence != w.intelligence || h.Heart5Strength != w.heart5Strength || h.Heart5Intelligence != w.heart5Intelligence {
 			t.Errorf("incorrect requirements for %s: %+v", event.Heroine, h)
 		}
 		delete(want, event.Heroine)

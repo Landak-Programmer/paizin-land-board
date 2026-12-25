@@ -73,7 +73,7 @@ func (b *bot) landing(start, distance int, dice bool) int {
 				value += 130
 			}
 		case 4:
-			if b.Inventory[Confession] > 0 && b.me.Intelligent >= c.Heart5Intelligence && b.me.Strength >= c.Heart5Strength && matches(c.Heart5Locations) {
+			if b.Inventory[Confession] > 0 && b.Inventory[c.Heart4Item] >= h.Heart5ItemCount && b.me.Intelligent >= c.Heart5Intelligence && b.me.Strength >= c.Heart5Strength && matches(c.Heart5Locations) {
 				value += 450
 			}
 		}

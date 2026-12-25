@@ -76,7 +76,7 @@ func validateGlobalCalendar(cards map[string]Event, required bool) error {
 			for _, effect := range card.Effects {
 				instant := false
 				switch effect.Type {
-				case "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-flood", "global-final-exam":
+				case "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-sports-camp", "global-flood", "global-final-exam":
 					instant = true
 				case "visit-payment-multiplier":
 					if effect.Amount != 2 {
@@ -136,16 +136,22 @@ func validateGlobalCalendar(cards map[string]Event, required bool) error {
 	if !configured && !required {
 		return nil
 	}
-	for _, n := range []int{1, 4, 7, 10, 13, 16, 21, 24, 25} {
+	for _, n := range []int{1, 4, 7, 10, 13, 15, 16, 19, 21, 24, 25} {
 		if !orders[n] {
 			return fmt.Errorf("missing scheduled global event %d", n)
 		}
 	}
-	if len(orders) != 9 {
+	if len(orders) != 11 {
 		return fmt.Errorf("unexpected scheduled global event")
 	}
 	for _, interval := range intervals {
-		if counts[interval] < interval[1]-interval[0]+1 {
+		slots := 0
+		for n := interval[0]; n <= interval[1]; n++ {
+			if !orders[n] {
+				slots++
+			}
+		}
+		if counts[interval] < slots {
 			return fmt.Errorf("insufficient random global events for %d–%d", interval[0], interval[1])
 		}
 	}
@@ -164,6 +170,20 @@ func (s State) hasGlobalEffect(kind string) bool {
 func (s *State) resolveGlobalBoard(effects []Effect) error {
 	for _, effect := range effects {
 		switch effect.Type {
+		case "global-sports-camp":
+			winners := s.globalGroupTargets("random-house")
+			if len(winners) > 0 {
+				s.Log = append(s.Log, "Winning house: "+s.globalGroupName("house", s.Players[winners[0]].House))
+			}
+			for i := range s.Players {
+				amount := 1
+				if slices.Contains(winners, i) {
+					amount++
+				}
+				if err := s.applyGlobal(i, []Effect{{Type: "strength", Amount: amount}}); err != nil {
+					return err
+				}
+			}
 		case "global-one-die":
 			s.PendingSingleDie = make([]bool, len(s.Players))
 			for i := range s.PendingSingleDie {

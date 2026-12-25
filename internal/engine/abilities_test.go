@@ -61,9 +61,9 @@ func TestOneAndOnlyReducedRequirements(t *testing.T) {
 	s := State{
 		Players:   []Player{{Ability: "one-and-only", PreferredHeroine: "yaz", Intelligent: 12, Hearts: map[string]int{"yaz": 1}}},
 		Locations: []Space{{Kind: "sports"}},
-		Inventory: []map[string]int{{"pensil": 2}},
+		Inventory: []map[string]int{{"pensil": 1}},
 	}
-	h := HeroineConfig{Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 3, Heart3Locations: []string{"sports"}, Heart4Locations: []string{"sports"}, Heart5Locations: []string{"sports"}, Heart5Intelligence: 20}
+	h := HeroineConfig{Intelligence: 15, Heart4Item: "pensil", Heart4ItemCount: 2, Heart3Locations: []string{"sports"}, Heart4Locations: []string{"sports"}, Heart5Locations: []string{"sports"}, Heart5Intelligence: 20}
 	if reason := s.reason(0, "yaz", h, 2); reason != "" {
 		t.Fatal(reason)
 	}
@@ -73,6 +73,11 @@ func TestOneAndOnlyReducedRequirements(t *testing.T) {
 	}
 	s.Players[0].Hearts["yaz"] = 4
 	s.Players[0].Intelligent = 17
+	s.Inventory[0]["pensil"] = 1
+	if s.reason(0, "yaz", h, 5) == "" {
+		t.Fatal("confession should cost two Pensil")
+	}
+	s.Inventory[0]["pensil"] = 2
 	if reason := s.reason(0, "yaz", h, 5); reason != "" {
 		t.Fatal(reason)
 	}

@@ -8,7 +8,7 @@ import (
 
 func TestGlobalCalendarCompletes(t *testing.T) {
 	cards := map[string]Event{}
-	for _, order := range []int{1, 4, 7, 10, 13, 16, 21, 24, 25} {
+	for _, order := range []int{1, 4, 7, 10, 13, 15, 16, 19, 21, 24, 25} {
 		id := fmt.Sprintf("scheduled-%d", order)
 		if order == 25 {
 			id = "global-habis-sekolah"
@@ -52,6 +52,7 @@ func TestGlobalCalendarCompletes(t *testing.T) {
 		}
 		seen[id] = true
 	}
+	delete(cards, "random-19")
 	delete(cards, "random-18")
 	if err := validateGlobalCalendar(cards, true); err == nil {
 		t.Fatal("accepted incomplete interval")

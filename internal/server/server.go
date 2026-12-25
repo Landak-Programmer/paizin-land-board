@@ -351,7 +351,7 @@ func supportedCard(card engine.Event) bool {
 	valid := func(effects []engine.Effect) bool {
 		for _, effect := range effects {
 			switch effect.Type {
-			case "visit-payment-multiplier", "conquest-discount", "attack-power", "takeover-protection", "reverse-movement", "romance-location-exemption", "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-flood", "global-final-exam":
+			case "visit-payment-multiplier", "conquest-discount", "attack-power", "takeover-protection", "reverse-movement", "romance-location-exemption", "global-spot-check", "global-transfer-clockwise", "global-transfer-anticlockwise", "global-shuffle-positions", "global-one-die", "global-sports-camp", "global-flood", "global-final-exam":
 				if card.Category != "global" || card.Target != "board" {
 					return false
 				}

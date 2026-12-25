@@ -17,10 +17,12 @@ type Player struct {
 	Ability, House, Class string
 	PreferredHeroine      string
 	ComebackCount         int
+	LastActivityGlobal    int
 	Position, Reputation  int
 	NonUsableReputation   int
 	Strength, Intelligent int
 	Hearts                map[string]int
+	SchoolAwards          []SchoolAward `json:",omitempty"`
 }
 
 type Decision struct {
@@ -91,6 +93,7 @@ type GlobalReaction struct {
 
 type PropertyIncomeResult struct {
 	Player, Amount int
+	RozeBonus      int // Included in Amount.
 }
 
 type GlobalEventResult struct {
@@ -447,7 +450,12 @@ func (s State) locationActions(actor int) []Action {
 			}
 		}
 		return actions
+	case "activity":
+		return s.activityActions()
 	case "end":
+		if s.activityDue(actor) {
+			return []Action{{"activity", "Aktiviti Masa Lapang"}}
+		}
 		return []Action{{"end", "End turn"}}
 	case "choose":
 		var a []Action
@@ -750,6 +758,7 @@ func Execute(current State, actor, version int, command string) (State, error) {
 	s.Players = slices.Clone(current.Players)
 	for i := range s.Players {
 		s.Players[i].Hearts = maps.Clone(current.Players[i].Hearts)
+		s.Players[i].SchoolAwards = slices.Clone(current.Players[i].SchoolAwards)
 	}
 	if current.Inventory != nil {
 		s.Inventory = make([]map[string]int, len(s.Players))
@@ -990,8 +999,16 @@ func Execute(current State, actor, version int, command string) (State, error) {
 				break
 			}
 		}
+	case "activity":
+		if err := s.takeActivity(command); err != nil {
+			return State{}, err
+		}
 	case "end":
-		s.endTurn()
+		if command == "activity" {
+			s.Phase = "activity"
+		} else {
+			s.endTurn()
+		}
 	}
 	if current.Phase == "reconcile" {
 		// Settling a pending debt cannot create a new loss.
@@ -1060,10 +1077,12 @@ func (s *State) land() error {
 	p := s.Players[s.Active]
 	groups := map[string][]string{}
 	next := s.DrawCounts["global"] + 1
+	scheduled := ""
 	for id, card := range s.Catalog {
 		if card.Category == "global" {
-			if (card.GlobalType == "scheduled" && card.GlobalOrder == next) ||
-				(card.GlobalType == "random" && card.MinGlobalOrder <= next && next <= card.MaxGlobalOrder && !slices.Contains(s.GlobalHistory, id)) {
+			if card.GlobalType == "scheduled" && card.GlobalOrder == next {
+				scheduled = id
+			} else if card.GlobalType == "random" && card.MinGlobalOrder <= next && next <= card.MaxGlobalOrder && !slices.Contains(s.GlobalHistory, id) {
 				groups["global"] = append(groups["global"], id)
 			}
 			continue
@@ -1074,6 +1093,9 @@ func (s *State) land() error {
 		if p.canDraw(card) {
 			groups[card.Category] = append(groups[card.Category], id)
 		}
+	}
+	if scheduled != "" {
+		groups["global"] = []string{scheduled}
 	}
 	s.Phase = "end"
 	kinds := []string{"action", "global", "heroine"}
@@ -1115,6 +1137,9 @@ func (s *State) land() error {
 	s.DrawCounts[chosen]++
 	if chosen == "global" {
 		s.GlobalHistory = append(s.GlobalHistory, id)
+		if scheduled != "" {
+			s.awardStudents(next)
+		}
 		s.GlobalPrivateResults = make([]string, len(s.Players))
 		s.GlobalEffects = slices.DeleteFunc(s.GlobalEffects, func(effect Effect) bool { return effect.ExpiresAtGlobal <= s.DrawCounts["global"] })
 		if s.DrawCounts["global"] == 25 {
@@ -1162,7 +1187,7 @@ func (s *State) recordGlobalResult(id string, start int) {
 	card := s.Catalog[id]
 	s.GlobalEvents = append(s.GlobalEvents, GlobalEventResult{
 		Reactions: s.reactions, Transfers: s.passes, Number: s.DrawCounts["global"],
-		Title: card.Title, Description: card.Description, Details: slices.Clone(s.Log[start:]),
+		Title: card.Title, Description: scheduleDescription(card), Details: slices.Clone(s.Log[start:]),
 	})
 	s.reactions = nil
 	s.passes = nil
@@ -1317,10 +1342,10 @@ func (s *State) resolve(e Event, targets []int) error {
 }
 
 func (s *State) endTurn() {
-	if income := s.propertyIncome(s.Active); income > 0 {
-		s.PropertyIncomeResult = &PropertyIncomeResult{Player: s.Active, Amount: income}
-		s.Players[s.Active].Reputation += income
-		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from Property Empire", s.Players[s.Active].Name, income))
+	if income := s.propertyIncome(s.Active); income.Amount > 0 {
+		s.PropertyIncomeResult = &income
+		s.Players[s.Active].Reputation += income.Amount
+		s.Log = append(s.Log, fmt.Sprintf("%s earned %d reputation from owned locations", s.Players[s.Active].Name, income.Amount))
 	}
 	next := (s.Active + 1) % len(s.Players)
 	if next == 0 {
@@ -1507,7 +1532,7 @@ func (s State) View(actor int) View {
 	}
 	for _, card := range s.Catalog {
 		if card.GlobalType == "scheduled" {
-			v.GlobalSchedule = append(v.GlobalSchedule, GlobalEventResult{Number: card.GlobalOrder, Title: card.Title, Description: card.Description})
+			v.GlobalSchedule = append(v.GlobalSchedule, GlobalEventResult{Number: card.GlobalOrder, Title: card.Title, Description: scheduleDescription(card)})
 		}
 		if card.GlobalType == "scheduled" && card.GlobalOrder > v.GlobalProgress && (v.NextScheduledOrder == 0 || card.GlobalOrder < v.NextScheduledOrder) {
 			v.NextScheduledOrder, v.NextScheduledGlobal = card.GlobalOrder, card.Title
@@ -1522,10 +1547,11 @@ func (s State) View(actor int) View {
 	}
 	for i := range v.Players {
 		v.Players[i].Hearts = maps.Clone(s.Players[i].Hearts)
+		v.Players[i].SchoolAwards = slices.Clone(s.Players[i].SchoolAwards)
 	}
 	v.Roll.Throws = slices.Clone(s.Roll.Throws)
 	if actor >= 0 && actor < len(s.Players) {
-		v.ProjectedPropertyIncome = s.propertyIncome(actor)
+		v.ProjectedPropertyIncome = s.propertyIncome(actor).Amount
 		if s.Phase == "location" && actor == s.Active {
 			pos := s.Players[actor].Position
 			if s.Owners[pos] < 0 {
@@ -1636,6 +1662,10 @@ func (s State) View(actor int) View {
 	if s.Reconciliation != nil {
 		v.ReconciliationPlayer = s.Reconciliation.Player
 		v.ReconciliationDebt = s.PendingDebts[s.Reconciliation.Player]
+	}
+	if s.Phase == "activity" {
+		v.Prompt = "Aktiviti Masa Lapang"
+		v.PromptDescription = "Choose one reward. Stay on your space."
 	}
 	if s.Pending != nil {
 		v.PromptCardID = s.Pending.Card
