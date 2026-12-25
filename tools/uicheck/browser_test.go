@@ -330,8 +330,8 @@ func TestSoloEntry(t *testing.T) {
 		t.Fatalf("unexpected selections after resuming setup: %+v", player)
 	}
 	b.capture(filepath.Join(dir, "board.png"))
-	tap(60, 40, "player")
+	tap(60, 90, "player")
 	tap(180, 505, "board-return")
-	b.click(144, 535)
+	b.click(321, 535)
 	b.wait("first roll", func() bool { return b.view.Phase != "roll" })
 }

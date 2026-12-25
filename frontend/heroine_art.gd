@@ -44,9 +44,7 @@ static func picture(parent: Control, art: Texture2D, bounds: Vector2) -> Texture
 	return image
 
 
-# Standing expressions share the same head position. Keep the gesture visible
-# while the small reaction portrait sits in the bottom corner of the art well.
-static func illustration(parent: Control, id: String, pose: String, width: float, reaction := "") -> TextureRect:
+static func illustration(parent: Control, id: String, pose: String, width: float) -> TextureRect:
 	var well := PanelContainer.new()
 	var paper := StyleBoxFlat.new()
 	paper.bg_color = Color("#dceee8")
@@ -55,20 +53,4 @@ static func illustration(parent: Control, id: String, pose: String, width: float
 	well.add_theme_stylebox_override("panel", paper)
 	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(well)
-	var art := picture(well, texture(id, pose, preload("res://selected.svg")), Vector2(width, width * 1.5))
-	var face := texture(id, reaction)
-	if face:
-		var crop := AtlasTexture.new()
-		crop.atlas = face
-		var side := face.get_width() * 0.43
-		crop.region = Rect2((face.get_width() - side) / 2, 0, side, side)
-		var badge := PanelContainer.new()
-		var rim := StyleBoxFlat.new()
-		rim.bg_color = Color("#fff7df")
-		rim.set_corner_radius_all(8)
-		badge.add_theme_stylebox_override("panel", rim)
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art.add_child(badge)
-		picture(badge, crop, Vector2(44, 44))
-		badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE)
-	return art
+	return picture(well, texture(id, pose, preload("res://selected.svg")), Vector2(width, width * 1.5))

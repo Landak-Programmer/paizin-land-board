@@ -3,14 +3,12 @@ extends Control
 const NAVY := Color("#203345")
 const SEATS := [Color("#57dedc"), Color("#ff8875"), Color("#c598ff"), Color("#ffd245")]
 const KIT := preload("res://field-kit.png")
-const TILE := Rect2(106, 104, 415, 448)
 const GATE := Rect2(625, 126, 600, 384)
 const SEAT_MARKS := [preload("res://seat-p1.svg"), preload("res://seat-p2.svg"),
 	preload("res://seat-p3.svg"), preload("res://seat-p4.svg")]
 const PIECES := [preload("res://piece-p1.svg"), preload("res://piece-p2.svg"),
 	preload("res://piece-p3.svg"), preload("res://piece-p4.svg")]
 const DICE := Rect2(660, 759, 535, 407)
-const CORNERS := [Vector2(70, 439), Vector2(46, 34), Vector2(494, 34), Vector2(494, 463)]
 const MARKS := preload("res://marks.png")
 const PROPS := preload("res://props.png")
 const MINIATURES := {
@@ -159,31 +157,34 @@ static func location_region(id: String, texture: Texture2D) -> Rect2:
 	return SYMBOLS.get(id, OBJECTS.get(id, Rect2(Vector2.ZERO, texture.get_size())))
 
 
+# Each corner joins two deep rows. The entire route shares one geometry for
+# drawing, camera tracking and movement, regardless of who is on a tile.
+func _tile(index: int) -> Rect2:
+	var side_length: float = game.Locations.size() / 4.0
+	var edge := floori(index / side_length)
+	var first := ceili(edge * side_length)
+	var spaces := ceili((edge + 1) * side_length) - first - 1
+	var corner := Vector2(size.x * 0.14, size.y * 0.14)
+	var span := size - 2 * corner
+	var cell := corner
+	var point := corner / 2
+	if edge in [2, 3]:
+		point.x = size.x - point.x
+	if edge in [0, 3]:
+		point.y = size.y - point.y
+	if index > first:
+		var fraction := (index - first - 0.5) / spaces
+		if edge in [0, 2]:
+			cell.y = span.y / spaces
+			point.y = corner.y + span.y * (fraction if edge == 2 else 1 - fraction)
+		else:
+			cell.x = span.x / spaces
+			point.x = corner.x + span.x * (fraction if edge == 1 else 1 - fraction)
+	return Rect2(point - cell / 2, cell).grow(-1.2)
+
+
 func _point(index: int) -> Vector2:
-	var side: float = 4.0 * index / game.Locations.size()
-	var edge := int(side)
-	var t := fmod(side, 1.0)
-	if t == 0:
-		return CORNERS[edge]
-	# Reserve a double footprint for the shared starting space.
-	var start: Vector2 = Vector2(46, 390) if edge == 0 else CORNERS[edge]
-	var end: Vector2 = Vector2(103, 463) if edge == 3 else CORNERS[(edge + 1) % 4]
-	return start.lerp(end, t)
-
-
-func _inward_mark(index: int, point: Vector2) -> Vector2:
-	var inward := [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]
-	var edge := floori(4.0 * index / game.Locations.size())
-	if (4 * index) % game.Locations.size() == 0:
-		return point + (inward[edge] + inward[edge - 1]) * 52
-	return point + inward[edge] * 42
-
-
-func _occupied_mark(index: int, point: Vector2, count: int) -> Vector2:
-	var mark := _inward_mark(index, point)
-	if count == 2 and mark.y == point.y:
-		mark.x += signf(mark.x - point.x) * 17
-	return mark
+	return _tile(index).get_center()
 
 
 func _caption(center: Vector2, value: String, color: Color, font_size := 14) -> void:
@@ -191,13 +192,44 @@ func _caption(center: Vector2, value: String, color: Color, font_size := 14) -> 
 		value, HORIZONTAL_ALIGNMENT_CENTER, 160, font_size, color)
 
 
-func _piece(center: Vector2, extent: Vector2, seat: int, side := 0) -> void:
-	# Shoe contact and shadow are at SVG (30, 91), just above its y=96 bottom.
-	var cap := center - Vector2(0, extent.y * 0.6)
-	if side:
-		cap = center + Vector2(side * 18, -10)
-	elif cap.y < 11:
-		cap = Vector2(center.x - 14, 11)
+# Reserve the same part of each face for the name, even when players land.
+func _tile_content(face: Rect2, title: String) -> Rect2:
+	var area := face
+	var caption := face
+	if face.size.y < size.y * 0.09:
+		area.size.x = face.size.x * 0.35
+		caption.position.x += area.size.x
+		caption.size.x -= area.size.x
+	else:
+		caption.size.y = minf(32, face.size.y * 0.44) if title.contains(" ") else 19.0
+		area.size.y -= caption.size.y
+		caption.position.y += area.size.y
+	var font := ThemeDB.fallback_font
+	var width := caption.size.x - 4
+	var lines := PackedStringArray([title])
+	if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > width:
+		lines = title.split(" ", false, 1)
+	var height := minf(15, (caption.size.y - 2) / lines.size())
+	for i in lines.size():
+		var line := lines[i]
+		var measured := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var center := caption.get_center() + Vector2(0, (i - (lines.size() - 1) * 0.5) * height)
+		var scale_y := minf(1.0, height / 15.0)
+		draw_set_transform(center, 0, Vector2(minf(scale_y, width / maxf(1, measured)), scale_y))
+		draw_string(font, Vector2(-measured / 2, 5), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, NAVY)
+	draw_set_transform(Vector2.ZERO)
+	return area
+
+
+func _piece(center: Vector2, extent: Vector2, seat: int) -> void:
+	var foot := center + Vector2(0, extent.y * 0.4)
+	var base := Rect2(foot - extent * Vector2(0.39, 0.09), extent * Vector2(0.78, 0.18))
+	var disc := StyleBoxFlat.new()
+	disc.set_corner_radius_all(8)
+	disc.bg_color = SEATS[seat]
+	disc.set_border_width_all(1)
+	disc.border_color = NAVY
+	draw_style_box(disc, base)
 	if seat == int(game.Active) and travel_effect:
 		var stride := sin(step_progress * PI)
 		var lift := stride * (14 if jumping else 4)
@@ -216,10 +248,8 @@ func _piece(center: Vector2, extent: Vector2, seat: int, side := 0) -> void:
 			draw_circle(shoe, 2.6, NAVY)
 		var body := center - Vector2(0, lift)
 		draw_texture_rect_region(PIECES[seat], Rect2(body - extent / 2, extent * Vector2(1, 0.79)), Rect2(0, 0, 240, 303))
-		cap.y = maxf(11, cap.y - lift)
 	else:
 		draw_texture_rect(PIECES[seat], Rect2(center - extent / 2, extent), false)
-	draw_texture_rect(SEAT_MARKS[seat], Rect2(cap - Vector2(10, 10), Vector2(20, 21)), false)
 
 
 func _shadow(foot: Vector2, radius: float) -> void:
@@ -327,100 +357,76 @@ func _impact() -> void:
 
 
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, 0, size / Vector2(540, 504))
 	var active_seat := int(game.Active)
-	var scale_factor := minf(1, 40.0 / game.Locations.size())
+	var face := StyleBoxFlat.new()
+	face.set_corner_radius_all(8)
+	face.set_border_width_all(1)
+	face.border_color = Color("#fff9e9")
+	var rim := StyleBoxFlat.new()
+	rim.set_corner_radius_all(8)
+	rim.shadow_color = Color("#20334540")
+	rim.shadow_size = 3
+	rim.shadow_offset = Vector2(0, 3)
+	var art_areas: Array[Rect2] = []
 	var occupants := {}
 	for seat in game.Players.size():
 		var position := int(game.Players[seat].Position)
 		if not occupants.has(position):
 			occupants[position] = []
 		occupants[position].append(seat)
-	var order := range(game.Locations.size())
-	order.sort_custom(func(a, b): return _point(a).y < _point(b).y)
-	for i in order:
-		var p := _point(i)
-		var gate: bool = game.Locations[i].ID == "gate"
-		var footprint := Vector2(48, 55) * scale_factor
-		if i * 4 > 3 * game.Locations.size():
-			footprint.x *= 0.88
-		if i > 0 and i * 4 < game.Locations.size():
-			footprint.y *= 0.84
-		if gate:
-			footprint = Vector2(115, 112)
-		var special: bool = game.Locations[i].Kind == "special"
-		var tile := Rect2(p - footprint * Vector2(0.5, 0.43), footprint)
-		draw_texture_rect_region(KIT, tile, TILE)
-		if game.Phase == "location" and game.Actions and i == int(game.Players[int(game.Actor)].Position):
-			draw_rect(tile.grow(1), Color("#04584d"), false, 6)
-			draw_rect(tile.grow(1), Color("#fff195"), false, 3)
-		if gate:
-			draw_texture_rect_region(KIT, Rect2(p - Vector2(51, 61), Vector2(102, 65)), GATE)
-		var id: String = game.Locations[i].ID
-		var texture := location_art(id)
-		if texture:
-			var region := location_region(id, texture)
-			var extent := region.size * (minf(footprint.x, footprint.y) / maxf(region.size.x, region.size.y))
-			if i < game.Locations.size() / 4.0 or i > game.Locations.size() / 2.0:
-				extent *= 0.84
-			var mark := p
-			if occupants.has(i):
-				if occupants[i].size() < 3 or gate:
-					mark = _occupied_mark(i, p, occupants[i].size())
-					if int(game.Owners[i]) >= 0 and mark.y == p.y:
-						extent *= 0.77
-						mark.y -= 4
-			draw_texture_rect_region(texture, Rect2(mark - extent * Vector2(0.5, 0.67), extent), region)
-		elif i == 36:
-			draw_polyline([p + Vector2(4, -5), p + Vector2(-3, 0), p + Vector2(4, 5)], NAVY, 3, true)
-		elif i == 1:
-			draw_polyline([p + Vector2(-5, 3), p + Vector2(0, -3), p + Vector2(5, 3)], NAVY, 3, true)
-		elif special and game.Locations[i].Name.length() <= 3:
-			var caption_point := p
-			if occupants.has(i) and occupants[i].size() < 3 and (4 * i) % game.Locations.size() == 0:
-				caption_point = _inward_mark(i, p)
-			_caption(caption_point, game.Locations[i].Name, NAVY, 12)
-		elif (i % 5 == 0 and not special):
-			var step := (_point((i + 1) % game.Locations.size()) - p).normalized()
-			var wing := step.orthogonal() * 5
-			draw_polyline([p + wing - step * 3, p + step * 4, p - wing - step * 3], NAVY, 3, true)
+	for i in game.Locations.size():
+		var tile := _tile(i)
+		var loc: Dictionary = game.Locations[i]
+		var owner := int(game.Owners[i])
+		var active: bool = i == int(game.Players[active_seat].Position)
+		var depth := minf(7, tile.size.y * 0.13)
+		tile.size.y -= depth
+		rim.bg_color = SEATS[owner] if owner >= 0 else Color("#c6a679")
+		if loc.Kind == "special":
+			rim.bg_color = Color("#b37348")
+		face.bg_color = Color("#ffdf9e") if loc.Kind == "special" else Color("#fff3d8")
+		if active:
+			face.bg_color = Color("#c5f5df")
+		face.border_color = Color("#00786c") if active else Color("#fffdf4")
+		face.set_border_width_all(2 if active else 1)
+		draw_style_box(rim, Rect2(tile.position + Vector2(0, depth), tile.size))
+		draw_style_box(face, tile)
+		var texture := location_art(loc.ID)
+		var gate: bool = loc.ID == "gate"
+		if not gate and not texture and not occupants.has(i):
+			_caption(tile.get_center(), loc.Name, NAVY, 17)
+			art_areas.append(tile)
+			continue
+		var area := _tile_content(tile, loc.Name)
+		art_areas.append(area)
+		var center := area.get_center()
+		if gate or texture:
+			var region := GATE if gate else location_region(loc.ID, texture)
+			var limit := area.size * Vector2(0.82, 0.82)
+			var extent := region.size * minf(limit.x / region.size.x, limit.y / region.size.y)
+			var tint := Color(1, 1, 1, 0.32) if occupants.has(i) else Color.WHITE
+			if gate and occupants.has(i):
+				tint.a = 0.4
+			draw_texture_rect_region(KIT if gate else texture, Rect2(center - extent / 2, extent), region, tint)
 	for i in occupants:
 		var seats: Array = occupants[i]
-		var anchor := _point(i)
-		var gate: bool = game.Locations[i].ID == "gate"
-		var width := 25.0 if gate else minf(23, 42.0 / seats.size())
-		var crowded := not gate and seats.size() >= 3
-		var inward := Vector2.ZERO
-		var expansion := anchor
-		if crowded:
-			width = 19.0
-			var directions := [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]
-			var edge := floori(4.0 * i / game.Locations.size())
-			inward = directions[edge]
-			if (4 * i) % game.Locations.size() == 0:
-				inward += directions[edge - 1]
-			expansion = anchor + inward * 70
-			# In overview, clear the dice and the alternate upper-right zoom control.
-			# The close-up centers the occupied tile, so keep its short link there.
-			if scale.x == 1.0 and expansion.y < 216:
-				expansion.y = 216
-				expansion.x = clampf(expansion.x, 116, 280)
-			draw_line(anchor + inward * 18, expansion, Color("#ead6ad"), 12)
-			draw_texture_rect_region(KIT, Rect2(expansion - Vector2(43, 43), Vector2(86, 82)), TILE)
+		var tile := art_areas[i]
+		var anchor := tile.get_center()
+		var split := seats.size() >= 3 and tile.size.y > tile.size.x * 0.75
+		var columns := 2 if split else seats.size()
+		var height_limit := 0.30 if split else 0.59
+		var width := minf(33, minf(tile.size.y * height_limit, (tile.size.x - 2) / (1.0 + (columns - 1) * 0.73)))
 		for j in seats.size():
-			var p := anchor + Vector2((j - (seats.size() - 1) * 0.5) * width, 14 if gate else -5)
-			if crowded:
-				# An anchored two-row expansion keeps shared occupants legible.
-				p = expansion + Vector2(-12 if j % 2 == 0 else 12, -20 if j < 2 else 12)
 			var seat := int(seats[j])
+			var offset := (j % columns - (columns - 1) * 0.5) * width * 0.73
+			var p := anchor + Vector2(offset, 0)
+			if split:
+				p.y += tile.size.y * (-0.22 if j < 2 else 0.20)
+				if j == 2 and seats.size() == 3:
+					p.x = anchor.x
 			var pawn_size := Vector2(width, width * 1.55)
-			if seat == active_seat:
-				pawn_size *= 1.2
-				p.y -= 4
-				if travel_effect in [1, 3, 4]:
-					p += (_point(step_from) - anchor) * (1.0 - step_progress)
-				if seat not in exchange_seats:
-					draw_arc(p, pawn_size.x * 0.72, 0, TAU, 32, Color("#56cbb7"), 3, true)
+			if seat == active_seat and travel_effect in [1, 3, 4]:
+				p += (_point(step_from) - anchor) * (1.0 - step_progress)
 			if seat == active_seat and travel_effect in [1, 3]:
 				draw_circle(p + Vector2(-14 if travel_effect == 1 else 14, 16), 5, Color("#fff3d5"))
 				draw_circle(p + Vector2(-20 if travel_effect == 1 else 20, 18), 3, Color("#d8c49e"))
@@ -440,13 +446,7 @@ func _draw() -> void:
 					draw_rect(Rect2(p + Vector2(-13, -40), Vector2(26, 55)), Color("#fff1ca80"))
 					draw_line(p + Vector2(-13, -40), p + Vector2(-13, 15), Color("#e8c477"), 2)
 					draw_line(p + Vector2(13, -40), p + Vector2(13, 15), Color("#e8c477"), 2)
-				var vertical_edge := not gate and not crowded and anchor.y > CORNERS[1].y and anchor.y < CORNERS[3].y
-				var side := 0
-				if crowded or (not gate and seats.size() == 2 and anchor.y == CORNERS[1].y):
-					side = -1 if j % 2 == 0 else 1
-				elif vertical_edge:
-					side = -1 if (j == 0 and (seats.size() == 2 or anchor.x < 270)) else 1
-				_piece(p, pawn_size, seat, side)
+				_piece(p, pawn_size, seat)
 
 	if exchange_seats.size() == 2:
 		for j in 2:
@@ -454,26 +454,23 @@ func _draw() -> void:
 			var end := _point(int(exchange_from[1 - j]))
 			var offset := (end - start).normalized().orthogonal() * 18 * sin(PI * exchange_progress)
 			var p := start.lerp(end, exchange_progress) + offset + Vector2(0, -5)
-			p.x = clampf(p.x, 18, 522)
-			p.y = clampf(p.y, 22, 472)
+			p.x = clampf(p.x, 18, size.x - 18)
+			p.y = clampf(p.y, 22, size.y - 22)
 			if int(exchange_seats[j]) == active_seat:
 				draw_arc(p, 15, 0, TAU, 32, Color("#56cbb7"), 3, true)
 			draw_arc(p, 15, PI, TAU, 20, Color("#fff1ca"), 2, true)
 			_piece(p, Vector2(26, 40), int(exchange_seats[j]))
 
 	for i in game.Locations.size():
-		_modifiers(i, _point(i), occupants.has(i))
+		_modifiers(i, art_areas[i].get_center(), occupants.has(i))
 		var owner := int(game.Owners[i])
 		var released: bool = property_effect == "surrender" and i == effect_position
 		if released:
 			owner = effect_seat
 		if owner >= 0:
 			var tile := _point(i)
-			var center := tile + Vector2(0, 13)
-			if occupants.has(i) and occupants[i].size() < 3:
-				# On the short side tiles keep the flag clear of the next face.
-				var mark := _occupied_mark(i, tile, occupants[i].size())
-				center = mark + Vector2(0, 13) if mark.y == tile.y else tile + Vector2(0, 23)
+			var radius := 6 if occupants.has(i) else 8
+			var center := _tile(i).position + Vector2.ONE * (radius + 1)
 			var ink := NAVY
 			var fabric: Color = SEATS[owner]
 			if released:
@@ -483,10 +480,8 @@ func _draw() -> void:
 				fabric.a = ink.a
 				var pulse := sin(PI * effect_progress)
 				draw_arc(tile, 16 + 14 * lift, 0, TAU, 36, Color(0.8, 1.0, 0.9, pulse), 4, true)
-			draw_line(center + Vector2(-12, -11), center + Vector2(-12, 9), ink, 2)
-			draw_colored_polygon(PackedVector2Array([center + Vector2(-11, -11), center + Vector2(12, -11), center + Vector2(7, -4), center + Vector2(-11, -4)]), fabric)
-			draw_rect(Rect2(center + Vector2(-11, -3), Vector2(22, 13)), fabric)
-			_caption(center, "P%d" % (owner + 1), ink, 12)
+			draw_circle(center, radius, fabric, true, -1, true)
+			_caption(center, str(owner + 1), ink, radius + 4)
 
 	if effect_position >= 0 and property_effect != "":
 		var origin := _point(effect_position)
@@ -504,6 +499,7 @@ func _draw() -> void:
 			draw_line(star + Vector2(0, -8), star + Vector2(0, 8), Color(1, 1, 0.8, fade), 2)
 
 	if not fight_result.is_empty() and effect_progress < 1:
+		draw_set_transform(size / 2 - Vector2(270, 252))
 		var won := bool(fight_result.AttackerWon)
 		_fight_effects(won)
 		_spar(int(fight_result.Attacker), true, won)

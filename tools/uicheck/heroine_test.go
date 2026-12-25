@@ -134,21 +134,18 @@ func TestHeroineArt(t *testing.T) {
 				time.Sleep(550 * time.Millisecond)
 				b.capture(filepath.Join(dir, fmt.Sprintf("meet-%dx%d.png", size[0], size[1])))
 			}
-			b.click(160, 363)
-			time.Sleep(350 * time.Millisecond)
-			// Inspect the cost without submitting the simulated choice to the setup room.
-			b.capture(filepath.Join(dir, "selected-choice.png"))
-			b.click(244, 195)
+			// Open the portrait without submitting a reward to the setup room.
+			b.click(78, 310)
 			time.Sleep(550 * time.Millisecond)
-			b.capture(filepath.Join(dir, "inspect.png"))
+			b.capture(filepath.Join(dir, "heroine-profile.png"))
 			for _, size := range [][2]int{{540, 760}, {844, 390}, {1280, 800}} {
 				b.size(size[0], size[1])
 				time.Sleep(650 * time.Millisecond)
-				b.capture(filepath.Join(dir, fmt.Sprintf("inspect-%dx%d.png", size[0], size[1])))
+				b.capture(filepath.Join(dir, fmt.Sprintf("heroine-profile-%dx%d.png", size[0], size[1])))
 			}
 			b.size(360, 640)
 			time.Sleep(500 * time.Millisecond)
-			b.click(86, 196)
+			b.click(54, 178)
 			time.Sleep(450 * time.Millisecond)
 			b.capture(filepath.Join(dir, "return-choice.png"))
 		}
@@ -254,8 +251,11 @@ func TestHeroineArt(t *testing.T) {
 		event.Details = []string{event.Title}
 		v.GlobalEvents = append(v.GlobalEvents, event)
 		show("global-" + event.Reactions[0].Kind)
-		b.click(240, 456)
-		time.Sleep(450 * time.Millisecond)
+		// The Dismiss button moves with the height of the announcement.
+		for _, kind := range []string{"keyDown", "keyUp"} {
+			b.call("Input.dispatchKeyEvent", params{"type": kind, "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+			time.Sleep(150 * time.Millisecond)
+		}
 	}
 	v.GlobalProgress = 25
 	result := engine.GlobalEventResult{Number: 25, Title: "Farewell", Description: "Receive reputation for each relationship.", Details: []string{"Ada gained 135 non-usable reputation from farewell"}}

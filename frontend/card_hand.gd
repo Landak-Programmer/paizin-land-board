@@ -9,13 +9,14 @@ const COLORS := ["#97c8b3", "#a5c0d1", "#52cbb2", "#bdd287", "#efc478", "#eea182
 const PAGE_SIZE := 6
 # Captions describe timing. Only the current server offers enable a card.
 const TIMING := {
-	"second-chance": "First throw", "kasut-sukan": "Before move", "beg-berat": "Before move",
+	"second-chance": "First throw", "kasut-sukan": "After roll", "beg-berat": "After roll",
 	"double-ticket": "Cross Gate", "semangat-membara": "After loss", "bendera-putih": "After loss",
 	"surat-rayuan": "In debt", "buang-sial": "Card draw", "kunci-pendua": "Roll or end",
 	"kawasan-larangan": "Roll or end", "surat-kebenaran": "Visit fee",
-	"kabel-kuat": "Conquest", "sijil-penyertaan": "Conquest", "hak-istimewa": "Fight",
-	"energy-drink": "Fight", "nota-bocor": "Fight", "senior-backup": "Fight"
+	"kabel-kuat": "Conquest", "sijil-penyertaan": "Conquest", "hak-istimewa": "Before fight",
+	"energy-drink": "Before fight", "nota-bocor": "Before fight", "senior-backup": "Before fight"
 }
+const PHASES := ["Before roll", "After roll", "Card draw", "Conquest", "Visit fee", "Before fight", "After loss", "In debt", "Roll or end"]
 const SPECIAL := {
 	"roll:reroll": "second-chance", "card:reject": "buang-sial", "fight:retry": "semangat-membara",
 	"fight:reduce-loss": "bendera-putih", "reconcile:appeal": "surat-rayuan"
@@ -40,6 +41,21 @@ var resting_dice: Vector2
 var pager: Array[Button] = []
 
 
+static func available_actions(view: Dictionary) -> Dictionary:
+	var result := {}
+	for action in view.Actions if view.Actions else []:
+		var id: String = action.ID
+		var key: String = SPECIAL.get(id, "")
+		if id.begins_with("basic:") or id.begins_with("move:"):
+			key = id.get_slice(":", 1)
+		var item := "action-" + key
+		if view.get("InventoryModes", {}).get(item) == "usable":
+			if not result.has(item):
+				result[item] = []
+			result[item].append(action)
+	return result
+
+
 func _init(view: Dictionary, textures: Dictionary, button: Button, plate: Control) -> void:
 	game = view
 	art = textures
@@ -48,17 +64,11 @@ func _init(view: Dictionary, textures: Dictionary, button: Button, plate: Contro
 	if dice:
 		resting_dice = dice.position
 	items = game.InventoryModes.keys().filter(func(id): return game.InventoryModes[id] == "usable")
-	items.sort()
-	for action in game.Actions:
-		var id: String = action.ID
-		var key: String = SPECIAL.get(id, "")
-		if id.begins_with("basic:") or id.begins_with("move:"):
-			key = id.get_slice(":", 1)
-		var item := "action-" + key
-		if item in items:
-			if not offers.has(item):
-				offers[item] = []
-			offers[item].append(action)
+	items.sort_custom(func(a, b):
+		var left := PHASES.find(group(a))
+		var right := PHASES.find(group(b))
+		return a < b if left == right else left < right)
+	offers = available_actions(game)
 	for i in items.size():
 		if offers.has(items[i]):
 			start = i - i % PAGE_SIZE
@@ -142,8 +152,46 @@ func _layout() -> void:
 	queue_redraw()
 
 
-func _timing(item: String) -> String:
+static func timing(item: String) -> String:
 	return TIMING.get(item.trim_prefix("action-"), "Before roll")
+
+
+static func group(item: String) -> String:
+	var when := timing(item)
+	match when:
+		"First throw", "Cross Gate":
+			return "After roll"
+	return when
+
+
+static func preview(view: Dictionary, item: String, actions: Array) -> Dictionary:
+	var description: String = "Reroll once. Keep the new roll." if item == "action-second-chance" else view.get("InventoryDescriptions", {}).get(item, "")
+	var label: String
+	if actions.is_empty():
+		label = "Not now" if view.get("ActionCardUsed", false) else timing(item)
+	elif item == "action-second-chance":
+		label = "Reroll"
+	elif view.Phase == "location" and view.get("ConquestCosts", {}).has(actions[0].ID):
+		label = "Conquer\n%d rep" % view.ConquestCosts[actions[0].ID]
+	elif view.Phase in ["location", "fight-loss"]:
+		var id: String = actions[0].ID
+		if id == "basic:surat-kebenaran":
+			label = "Skip pay"
+		elif id == "fight:reduce-loss":
+			label = "Pay %d rep" % view.ReducedLoss
+		else:
+			var retry := id == "fight:retry"
+			var fight: Dictionary = view.PendingFight.Preview if retry else view.FightOffers[id]
+			var owner := int(view.Owners[int(view.Players[int(view.Actor)].Position)])
+			var blocked: bool = view.get("ArmedKeys") and owner < view.ArmedKeys.size() and view.ArmedKeys[owner]
+			var win := "Blocked" if blocked else "Pay %d rep" % fight.WinCost
+			description = "%d vs %d · STR ×%d · INT ×%d\nWin · %s   Lose · Pay %d rep" % [fight.AttackerPower, fight.DefenderPower, fight.StrengthMultiplier, fight.IntelligenceMultiplier, win, fight.LossCost]
+			label = "%s · %d%%" % ["Retry" if retry else "Fight", fight.Chance]
+	elif view.Phase in ["card-reveal", "reconcile"]:
+		label = "Review"
+	else:
+		label = "Choose" if actions.size() > 1 else "Play"
+	return {"label": label, "effect": description}
 
 
 func _select(index: int) -> void:
@@ -157,33 +205,11 @@ func _select(index: int) -> void:
 	if selected >= 0:
 		var item: String = items[selected]
 		title.text = game.InventoryNames[item]
-		effect.text = "Reroll once. Keep the new roll." if item == "action-second-chance" else game.InventoryDescriptions[item]
+		var info := preview(game, item, offers.get(item, []))
+		effect.text = info.effect
 		accessibility_name = title.text + ". " + effect.text
 		use.disabled = not offers.has(item)
-		if use.disabled:
-			use.text = "Not now" if game.ActionCardUsed else _timing(item)
-		elif item == "action-second-chance":
-			use.text = "Reroll"
-		elif game.Phase == "location" and game.get("ConquestCosts", {}).has(offers[item][0].ID):
-			use.text = "Conquer\n%d rep" % game.ConquestCosts[offers[item][0].ID]
-		elif game.Phase in ["location", "fight-loss"]:
-			var id: String = offers[item][0].ID
-			if id == "basic:surat-kebenaran":
-				use.text = "Skip pay"
-			elif id == "fight:reduce-loss":
-				use.text = "Pay %d rep" % game.ReducedLoss
-			else:
-				var retry := id == "fight:retry"
-				var fight: Dictionary = game.PendingFight.Preview if retry else game.FightOffers[id]
-				var owner := int(game.Owners[int(game.Players[int(game.Actor)].Position)])
-				var blocked: bool = game.get("ArmedKeys") and owner < game.ArmedKeys.size() and game.ArmedKeys[owner]
-				var win := "Blocked" if blocked else "Pay %d rep" % fight.WinCost
-				effect.text = "%d vs %d · STR ×%d · INT ×%d\nWin · %s   Lose · Pay %d rep" % [fight.AttackerPower, fight.DefenderPower, fight.StrengthMultiplier, fight.IntelligenceMultiplier, win, fight.LossCost]
-				use.text = "%s · %d%%" % ["Retry" if retry else "Fight", fight.Chance]
-		elif game.Phase in ["card-reveal", "reconcile"]:
-			use.text = "Review"
-		else:
-			use.text = "Choose" if offers[item].size() > 1 else "Play"
+		use.text = info.label
 	_layout()
 	if opening or selected < 0:
 		if motion:
@@ -196,10 +222,11 @@ func _select(index: int) -> void:
 			if game.Phase == "end":
 				primary.visible = selected < 0
 			else:
-				primary.z_index = 3 if selected >= 0 else 0
+				primary.z_index = 3 if selected >= 0 or game.Phase == "roll" else 0
 		if is_instance_valid(dice):
 			dice.z_index = 3 if selected >= 0 else 0
-			dice.position.y = 110 if selected >= 0 and size.x < 1080 else resting_dice.y
+			if game.Phase not in ["movement", "first-throw"]:
+				dice.position.y = 110 if selected >= 0 and size.x < 1080 else resting_dice.y
 	queue_redraw()
 
 
@@ -301,9 +328,14 @@ func _draw_card(slot: int) -> void:
 		zoom = lerpf(0.68, 0.88, spread) if wide else lerpf(0.48, 0.75, spread)
 	if active:
 		origin.x = clampf(origin.x, 76 * zoom, size.x - 76 * zoom)
-		if wide and is_instance_valid(primary) and primary.visible and items.size() > 1 and origin.x + 74 * zoom > primary.global_position.x:
-			origin.y = maxf(origin.y, primary.get_global_rect().end.y + 10)
-			zoom = minf(zoom, (strip.position.y - origin.y - 8) / 194) if spread > 0.9 else zoom
+		if wide and is_instance_valid(primary) and primary.visible and items.size() > 1:
+			var button := primary.get_global_rect().grow(10)
+			if origin.x + 74 * zoom > button.position.x and origin.x - 74 * zoom < button.end.x:
+				if game.Phase == "roll":
+					origin.y = minf(origin.y, button.position.y - 194 * zoom)
+				else:
+					origin.y = maxf(origin.y, button.end.y)
+					zoom = minf(zoom, (strip.position.y - origin.y - 8) / 194) if spread > 0.9 else zoom
 	draw_set_transform(origin, 0 if active else offset * 0.117, Vector2.ONE * zoom)
 	var compact := items.size() > 1 and not wide and spread < 0.1
 	var paper := _box(PAPER, 10)
@@ -329,15 +361,6 @@ func _draw_card(slot: int) -> void:
 		draw_set_transform(Vector2.ZERO)
 		return
 	var font_size := 14 if name_text.length() < 16 else 12
-	if items.size() == 1:
-		draw_string(font, Vector2(-65, 149), name_text, HORIZONTAL_ALIGNMENT_CENTER, 130, font_size, INK)
-		for side in [-1, 1]:
-			draw_line(Vector2(10 * side, 168), Vector2(48 * side, 168), INK, 2)
-		draw_colored_polygon(PackedVector2Array([Vector2(0, 161), Vector2(6, 168), Vector2(0, 175), Vector2(-6, 168)]), INK)
-		draw_set_transform(Vector2.ZERO)
-		return
 	draw_string(font, Vector2(-65, 140), name_text, HORIZONTAL_ALIGNMENT_CENTER, 130, font_size, INK)
-	if ready:
-		draw_style_box(_box(Color("#00695f"), 6), Rect2(-62, 152, 124, 31))
-	draw_string(font, Vector2(-62, 172), "Play now" if ready else _timing(item), HORIZONTAL_ALIGNMENT_CENTER, 124, 13, PAPER if ready else INK)
+	draw_string(font, Vector2(-62, 172), timing(item), HORIZONTAL_ALIGNMENT_CENTER, 124, 13, Color("#00695f") if ready else INK)
 	draw_set_transform(Vector2.ZERO)

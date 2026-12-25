@@ -39,7 +39,9 @@ var socket := WebSocketPeer.new()
 var authorized := false
 var bot_steps: Array[Dictionary] = []
 var bot_pause := 0.0
-var bot_motion: Tween
+var board_motion: Tween
+var auto_pass := ""
+var pass_delay := 0.0
 var roll_button: Button
 var spinner: TextureRect
 var field: Control
@@ -64,7 +66,6 @@ var scroll := ScrollContainer.new()
 var outage: Control
 var rejoin: Button
 var version := -1
-var input_serial := 0
 var column := VBoxContainer.new()
 var masthead := VBoxContainer.new()
 var status := Label.new()
@@ -75,13 +76,12 @@ var credential: LineEdit
 var invite: LineEdit
 var card_frame := false
 var card_category := ""
-var card_inspecting := false
-var card_inspect_button: Button
+var profile_origin: Button
 var heroine_selected := 0
+var wide_encounter := false
 var heroine_selector: HBoxContainer
 var heroine_entries: VBoxContainer
 var prompt_heroine := ""
-var game_heroines: Array = []
 var card_glint_version := -1
 var last_active_seat := -1
 var last_roll_signature := ""
@@ -89,6 +89,7 @@ var last_roll_room := ""
 var last_roll_seat := -1
 var last_roll_phase := ""
 var last_roll_position := -1
+var last_anticlockwise := false
 var last_roll_reputation := -1
 var last_roll_strength := -1
 var last_roll_intelligent := -1
@@ -268,17 +269,25 @@ func _calendar_rule(parent: Control, effect: Dictionary, expired := false) -> vo
 
 
 # Use public snapshots from the event, never today's relationship or private rewards.
-func _global_reactions(parent: Control, event: Dictionary, players: Array, heroines: Array) -> void:
+func _global_reactions(parent: Control, event: Dictionary, players: Array, heroines: Array, compact := false) -> void:
 	var rows := {}
 	for result in event.get("Reactions", []):
 		var seat := int(result.Player)
+		# Announcements show your illustrations and everyone's results.
+		# History keeps each player's full set of illustrations.
+		if event.has("Viewer") and seat != int(event.Viewer):
+			continue
 		if not rows.has(seat):
-			var group := VBoxContainer.new()
+			var group: BoxContainer = HBoxContainer.new() if compact else VBoxContainer.new()
 			parent.add_child(group)
 			var title := _label(group, players[seat].Name, 17, DARK)
+			if compact:
+				title.custom_minimum_size.x = 94
+				title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			title.add_theme_stylebox_override("normal", _style(MINT))
 			var strip := HBoxContainer.new()
 			strip.alignment = BoxContainer.ALIGNMENT_CENTER
+			strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			group.add_child(strip)
 			rows[seat] = strip
 		var cell := VBoxContainer.new()
@@ -289,33 +298,143 @@ func _global_reactions(parent: Control, event: Dictionary, players: Array, heroi
 		if result.Kind == "farewell":
 			pose = ["portrait", "friendship", "friendship", "friendship", "date", "received"][count]
 		var art: Texture2D = INVENTORY_ICONS.get(result.Item) if result.Kind == "item" else Art.texture(result.Heroine, pose)
-		Art.picture(cell, art, Vector2(48, 84))
+		Art.picture(cell, art, Vector2(34, 36) if compact else Vector2(48, 84))
 		var caption := str(result.Heroine).capitalize()
 		for heroine in heroines:
 			if heroine.ID == result.Heroine:
 				caption = heroine.Config.Name
 				break
-		caption += "\nHeart %d" % count
+		if not event.has("Viewer"):
+			caption += "\nHeart %d" % count
 		if result.Kind == "farewell":
-			caption += "\n+%d rep" % result.get("Amount", 0)
+			caption += ("\n+%d" if compact else "\n+%d rep") % result.get("Amount", 0)
 		var tag := _label(cell, caption, 15, DARK)
 		tag.add_theme_stylebox_override("normal", _style(CREAM))
 
 
+func _card_shade(parent: Control) -> ColorRect:
+	var shade := ColorRect.new()
+	shade.color = Color("#08192799")
+	shade.hide()
+	parent.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.visibility_changed.connect(func():
+		if shade.is_visible_in_tree():
+			shade.create_tween().tween_property(shade, "modulate:a", 1.0, 0.18).from(0.0))
+	return shade
+
+
+# The log uses quantities and item IDs, while the announcement uses display names.
+func _described_award(summary: String, outcome: String) -> bool:
+	var reward := outcome.to_lower().trim_prefix("+").trim_prefix("moved to ")
+	if reward.begins_with("received "):
+		reward = reward.trim_prefix("received ").replace("-", " ")
+		# Fixed usable cards are named in the summary but hidden in the public log.
+		if reward in ["1 action card", "an action card"]:
+			return summary.begins_with("everyone receives ") or summary.ends_with(" per member.")
+		if reward.begins_with("1 "):
+			reward = reward.trim_prefix("1 ")
+		elif reward.begins_with("2 "):
+			reward = "two " + reward.trim_prefix("2 ")
+		elif reward.begins_with("3 "):
+			reward = "three " + reward.trim_prefix("3 ")
+	return (" " + summary.replace(".", " ") + " ").contains(" " + reward + " ")
+
+
+func _global_private_text(event: Dictionary, detail: String) -> String:
+	var text := detail.strip_edges()
+	if not text.begins_with("Received "):
+		return text
+	var summary := str(event.get("Description", "")).get_slice("\n", 0).to_lower()
+	var cards := PackedStringArray()
+	for card in text.trim_prefix("Received ").split(" Received ", false):
+		if not _described_award(summary, "Received " + card):
+			cards.append(card)
+	return "" if cards.is_empty() else "Received " + " · ".join(cards)
+
+
+# Keep individual outcomes together. History retains every original line.
+func _global_receipts(front: Control, event: Dictionary, players: Array) -> void:
+	var names: Array = players.map(func(player): return player.Name)
+	# A player name can be a prefix of someone else's.
+	names.sort_custom(func(a, b): return a.length() > b.length())
+	var rows := {}
+	var summary := str(event.get("Description", "")).get_slice("\n", 0).to_lower()
+	var winner := false
+	for detail in event.get("Details", []):
+		var line := str(detail)
+		if line == event.Title:
+			continue
+		if line.begins_with("Winning "):
+			winner = true
+			continue
+		var owner := ""
+		for name in names:
+			if line.begins_with(name + " "):
+				owner = name
+				line = line.trim_prefix(name + " ")
+				break
+		if not rows.has(owner):
+			rows[owner] = []
+		rows[owner].append(line)
+	# Keep bonuses and exceptions even when the base reward is shared.
+	# The sports camp logs a combined total for the shared and winning-house awards.
+	if winner and summary == "everyone gains 1 strength. a random house gains another 1 strength per member.":
+		for n in names:
+			if rows.has(n):
+				rows[n].erase("+1 Strength")
+				rows[n].erase("+2 Strength")
+	var recipients := names
+	if winner and summary.ends_with(" per member.") and not summary.begins_with("everyone "):
+		recipients = names.filter(func(n): return rows.has(n))
+	elif not summary.begins_with("everyone "):
+		recipients = []
+	if not recipients.is_empty():
+		for outcome in rows.get(recipients[0], []).duplicate():
+			if _described_award(summary, outcome) and recipients.all(func(n): return rows.get(n, []).has(outcome)):
+				for n in recipients:
+					rows[n].erase(outcome)
+	var list: VBoxContainer
+	for owner in rows:
+		var rewards := PackedStringArray()
+		for outcome in rows[owner]:
+			var text := str(outcome).replace("reputation", "rep").replace(" and received an Action card", " · +1 Action card")
+			text = text.replace(" non-usable rep from farewell", " rep").trim_prefix("earned ")
+			if text.begins_with("received "):
+				text = text.trim_prefix("received ").replace("-", " ")
+				if text.begins_with("an ") or text.begins_with("one "):
+					text = "1 " + text.split(" ", true, 1)[1]
+				text = "+" + text
+			if event.has("Reactions") and text.begins_with("reached Heart ") and text.contains(" with ") and text.contains(" and gained "):
+				text = text.get_slice(" with ", 1).replace(" and gained ", " +")
+			if text.begins_with("gained "):
+				text = "+" + text.trim_prefix("gained ")
+			rewards.append(text.replace(" from Teacher's Pet", " · Teacher’s Pet"))
+		if rewards.is_empty():
+			continue
+		if not list:
+			list = VBoxContainer.new()
+			front.add_child(list)
+		var receipt := _label(list, (owner + "  " + " · ".join(rewards)).strip_edges(), 18, DARK)
+		var paper := _style(Color("#dceee8"))
+		paper.set_content_margin_all(6)
+		receipt.add_theme_stylebox_override("normal", paper)
+
+
 func _show_next_global_announcement() -> void:
-	if global_wait_cancel_release or is_instance_valid(global_dialog) or pending_global_announcements.is_empty():
+	if (board_motion and board_motion.is_running()) or global_wait_cancel_release or is_instance_valid(global_dialog) or pending_global_announcements.is_empty():
 		return
 	var event: Dictionary = pending_global_announcements.pop_front()
 	global_dialog = AcceptDialog.new()
 	global_dialog.borderless = true
 	global_dialog.get_label().hide()
 	var scroller := ScrollContainer.new()
-	scroller.custom_minimum_size = Vector2(400, 190)
+	scroller.custom_minimum_size.x = 420
 	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	global_dialog.add_child(scroller)
 	var front := VBoxContainer.new()
 	front.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	front.add_theme_constant_override("separation", 16)
+	front.add_theme_constant_override("separation", 9)
 	scroller.add_child(front)
 	var heading := HBoxContainer.new()
 	front.add_child(heading)
@@ -339,9 +458,20 @@ func _show_next_global_announcement() -> void:
 					for angle in [-0.65, 0.0, 0.65]:
 						var ray := Vector2(side, 0).rotated(angle)
 						winner.draw_line(start + ray * 4, start + ray * 15, MINT, 3, true))
-	_label(front, event.get("Description", ""), 21, Campus.NAVY)
-	_global_reactions(front, event, event.Players, event.Heroines)
-	if event.get("PrivateDetail", "") != "":
+	# The calendar and history keep the full competition thresholds.
+	var summary := str(event.get("Description", "")).get_slice("\n", 0)
+	if event.Title == "Peperiksaan Pertengahan Tahun":
+		summary = "Results by Intelligence"
+	elif event.Title == "Peperiksaan Akhir Tahun":
+		summary = "Eligible players can now use romance cards anywhere."
+	if not summary.is_empty():
+		_label(front, summary, 20, Campus.NAVY)
+	if event.has("Reactions"):
+		var reactions := VBoxContainer.new()
+		front.add_child(reactions)
+		_global_reactions(reactions, event, event.Players, event.Heroines, event.Reactions.size() > 1)
+	var private_detail := _global_private_text(event, event.get("PrivateDetail", ""))
+	if not private_detail.is_empty():
 		var receipt := PanelContainer.new()
 		var strip := _style(Color("#dceee8"))
 		strip.set_content_margin_all(12)
@@ -350,13 +480,10 @@ func _show_next_global_announcement() -> void:
 		var award := VBoxContainer.new()
 		receipt.add_child(award)
 		_label(award, "Private · " + account_name, 20, Color("#00695f"))
-		_label(award, event.PrivateDetail.strip_edges(), 22, Campus.NAVY)
+		_label(award, private_detail, 22, Campus.NAVY)
 	for route in event.get("Transfers", []):
 		_transfer_stream(front, int(route.From), int(route.To))
-	for detail in event.get("Details", []):
-		# The common opening award is already described above. History keeps each receipt.
-		if detail != event.Title and not str(detail).begins_with("Winning ") and not (int(event.Number) == 1 and str(detail).ends_with(" received an Action card")):
-			_label(front, detail, 19, DARK)
+	_global_receipts(front, event, event.Players)
 	var dismiss := global_dialog.get_ok_button()
 	dismiss.text = "Dismiss"
 	var frame := _style(CREAM)
@@ -385,17 +512,27 @@ func _show_next_global_announcement() -> void:
 	dismiss.add_theme_color_override("font_color", Color.WHITE)
 	dismiss.add_theme_color_override("font_hover_color", Color.WHITE)
 	dismiss.add_theme_color_override("font_pressed_color", Color.WHITE)
-	global_blocker = Control.new()
+	global_blocker = _card_shade(self)
+	global_blocker.z_index = 5
+	global_blocker.show()
 	global_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
 	global_blocker.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and is_instance_valid(global_dialog):
 			global_dialog.grab_focus())
-	add_child(global_blocker)
-	global_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(global_dialog)
 	global_dialog.confirmed.connect(_finish_global_announcement)
 	global_dialog.canceled.connect(_finish_global_announcement)
-	global_dialog.popup_centered(Vector2i(460, 550 if event.has("Reactions") else 412))
+	# Wrap at the final width before fitting the dialog around its content.
+	var dialog := global_dialog
+	var fit := func():
+		if dialog != global_dialog or not dialog.visible:
+			return
+		scroller.custom_minimum_size.y = minf(405, front.size.y)
+		var height := ceili(dialog.get_contents_minimum_size().y)
+		if dialog.size.y != height:
+			dialog.popup_centered(Vector2i(460, height))
+	front.resized.connect(fit, CONNECT_DEFERRED)
+	dialog.popup_centered()
 
 
 func _center_global_dialog() -> void:
@@ -413,14 +550,20 @@ func _finish_global_announcement() -> void:
 	if is_instance_valid(global_blocker):
 		global_blocker.queue_free()
 		global_blocker = null
+	if pending_global_announcements.is_empty() and board_motion and board_motion.is_valid() and not board_motion.is_running():
+		board_motion.play()
 	if pending_global_announcements.is_empty() and is_instance_valid(result_heading):
 		_reveal_result(result_heading)
-	if pending_global_announcements.is_empty() and is_instance_valid(roll_button) and not scroll.visible:
+	if pending_global_announcements.is_empty() and is_instance_valid(roll_button) and roll_button.visible and not scroll.visible:
 		roll_button.call_deferred("grab_focus")
 	call_deferred("_show_next_global_announcement")
 
 
 func _clear() -> void:
+	auto_pass = ""
+	if board_motion:
+		board_motion.kill()
+		board_motion = null
 	result_heading = null
 	if is_instance_valid(login_surface):
 		if screen.get_parent() != column:
@@ -436,7 +579,7 @@ func _clear() -> void:
 		roll_button = null
 		spinner = null
 		pages.clear()
-		card_inspecting = false
+		profile_origin = null
 		column.custom_minimum_size.x = 496
 		scroll.follow_focus = false
 		scroll.scale = Vector2.ONE
@@ -472,7 +615,7 @@ func _lobby() -> void:
 		busy = false
 	_clear()
 	room = ""
-	card_inspecting = false
+	profile_origin = null
 	card_glint_version = -1
 	last_active_seat = -1
 	room_details = ""
@@ -1299,7 +1442,7 @@ func _show_games(games: Array) -> void:
 func _open_room(id: String) -> void:
 	if busy:
 		return
-	card_inspecting = false
+	profile_origin = null
 	card_glint_version = -1
 	last_active_seat = -1
 	room = id
@@ -1578,7 +1721,6 @@ func _connect_room() -> void:
 func _reset_bot_steps() -> void:
 	bot_steps.clear()
 	bot_pause = 0.0
-	bot_motion = null
 
 
 func _display_view(data: Dictionary) -> void:
@@ -1632,15 +1774,28 @@ func _process(delta: float) -> void:
 					return
 	if not bot_steps.is_empty() and not bot_steps.back().get("BotStep", false):
 		if socket.get_ready_state() != WebSocketPeer.STATE_CLOSED or bot_steps.back().get("Phase") == "finished":
-			if is_instance_valid(global_dialog) or (bot_motion and bot_motion.is_running()):
+			if is_instance_valid(global_dialog) or board_motion:
 				return
 			if bot_pause > 0:
 				if not scroll.visible:
 					bot_pause -= delta
 				return
-			bot_motion = null
 			_display_view(bot_steps.pop_front())
 			return
+	if (auto_pass != "" and authorized and not busy and not outage and not board_motion
+			and not scroll.visible and not is_instance_valid(global_dialog)
+			and pending_global_announcements.is_empty() and get_viewport().get_embedded_subwindows().is_empty()
+			and socket.get_ready_state() == WebSocketPeer.STATE_OPEN):
+		if pass_delay < 0:
+			# Leave a manual retry if the request failed before the next view arrived.
+			if not status.text.is_empty():
+				auto_pass = ""
+				roll_button.show()
+		else:
+			pass_delay -= delta
+			if pass_delay <= 0:
+				pass_delay = -1
+				_command(auto_pass, version)
 	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 		_reset_bot_steps()
 		authorized = false
@@ -1884,8 +2039,6 @@ func _render(game: Dictionary) -> void:
 		_category("History")
 	if not playing and not scored:
 		_label(screen, "School calendar  %d / %d" % [game.GlobalProgress, game.GlobalTotal], 17, MINT)
-	if not scored and game.get("PrivateGlobalResult", "") != "":
-		_label(screen, game.PrivateGlobalResult, 15, MINT)
 	if not scored and game.get("PendingGlobalSingleDie", false):
 		_label(screen, "Your next ordinary roll uses one die.", 15, MINT)
 	# Show the expiry for one draw, only when observed in this room.
@@ -1900,17 +2053,18 @@ func _render(game: Dictionary) -> void:
 		for global_event in global_events:
 			if int(global_event.Number) > last_global_announcement:
 				last_global_announcement = int(global_event.Number)
-				pending_global_announcements.append(global_event.merged({"Total": game.GlobalTotal, "Players": game.Players, "Heroines": game.get("Heroines", [])}))
-		if bot_motion and bot_motion.is_running():
-			bot_motion.finished.connect(_show_next_global_announcement, CONNECT_ONE_SHOT)
-		else:
-			_show_next_global_announcement()
+				pending_global_announcements.append(global_event.merged({"Viewer": game.Actor, "Total": game.GlobalTotal, "Players": game.Players, "Heroines": game.get("Heroines", [])}))
+		_show_next_global_announcement()
 		if not scored:
 			_label(screen, "GLOBAL %d  •  %s" % [latest.Number, latest.Title], 18, GOLD)
 			_label(screen, str(latest.get("Description", "")), 15, MINT)
 			for detail in latest.get("Details", []):
-				if detail != latest.Title:
+				if str(detail).begins_with("Winning "):
 					_label(screen, str(detail), 15)
+			var private_result := _global_private_text(latest, game.get("PrivateGlobalResult", ""))
+			if not private_result.is_empty():
+				_label(screen, private_result, 15, MINT)
+			_global_receipts(screen, latest, game.Players)
 	if not playing and int(game.get("NextScheduledOrder", 0)) > 0:
 		_label(screen, "Next  •  %s  ·  event %d" % [game.NextScheduledGlobal, game.NextScheduledOrder], 15)
 	if not playing and not scored:
@@ -1975,7 +2129,6 @@ func _render(game: Dictionary) -> void:
 				_label(screen, "Final die %d  •  %d spaces" % [final_dice[0], roll.Distance], 16, MINT)
 			else:
 				_label(screen, "Final dice %d + %d  •  %d spaces" % [final_dice[0], final_dice[1], roll.Distance], 16, MINT)
-	var first_player: Control
 	for i in game.Players.size():
 		var p: Dictionary = game.Players[i]
 		var who: String = p.Name + (" (you)" if i == game.Actor else "")
@@ -1990,11 +2143,8 @@ func _render(game: Dictionary) -> void:
 			player_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		else:
 			_label(screen, who, 17, GOLD)
-		var stats := _player_stats(screen, game, i, playing)
-		if i == 0:
-			first_player = stats
+		_player_stats(screen, game, i, playing)
 	var heroines: Array = game.get("Heroines", [])
-	game_heroines = heroines
 	var heroine_panel: VBoxContainer
 	var selector: HBoxContainer
 	var entries: VBoxContainer
@@ -2013,47 +2163,32 @@ func _render(game: Dictionary) -> void:
 			var button := _button(str(heroines[i].Config.Name), _select_heroine.bind(i, selector, entries), selector)
 			button.icon = Art.texture(heroines[i].ID, "portrait")
 			button.expand_icon = true
-			button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if wide_encounter else HORIZONTAL_ALIGNMENT_CENTER
+			button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER if wide_encounter else VERTICAL_ALIGNMENT_TOP
 			button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			button.custom_minimum_size.y = 80
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_style_command(button)
-			button.add_theme_font_size_override("font_size", 14)
-	if not heroines.is_empty():
-		if not playing:
-			_label(screen, "Heroines", 18, GOLD)
-		_label(screen if not playing else heroine_panel, "Meet cards advance friendship through Heart 3. If you cannot advance, choose a reward. Hearts 1–4 each add 100 points to your final score. Heart 5 adds 600, or 900 for One and Only’s preferred heroine.", 15, Campus.NAVY if playing else MINT)
+			button.add_theme_font_size_override("font_size", 20 if wide_encounter else 17)
+			button.add_theme_constant_override("icon_max_width", 68)
+			var destination := VBoxContainer.new()
+			entries.add_child(destination)
+			_heroine_identity(destination, game, heroines[i])
+		_select_heroine(clampi(heroine_selected, 0, heroines.size() - 1), selector, entries)
+	elif not heroines.is_empty():
+		_label(screen, "Heroines", 18, GOLD)
+		_label(screen, "Meet cards advance friendship through Heart 3. If you cannot advance, choose a reward. Hearts 1–4 each add 100 points to your final score. Heart 5 adds 600, or 900 for One and Only’s preferred heroine.", 15, MINT)
 		for heroine in heroines:
-			var destination: Node = screen
-			if playing:
-				destination = VBoxContainer.new()
-				destination.add_theme_constant_override("separation", 0)
-				entries.add_child(destination)
 			var config: Dictionary = heroine.Config
-			var lines := PackedStringArray()
-			if playing:
-				_heroine_identity(destination, game, heroine)
-			else:
-				lines.append(str(config.Name))
-				for i in game.Players.size():
-					lines.append("%s: Heart %d" % [game.Players[i].Name, heroine.Hearts[i]])
-				var partner := int(heroine.Partner)
-				lines.append("Romance: " + (game.Players[partner].Name if partner >= 0 else "unclaimed"))
+			var lines := PackedStringArray([config.Name])
+			for i in game.Players.size():
+				lines.append("%s: Heart %d" % [game.Players[i].Name, heroine.Hearts[i]])
+			var partner := int(heroine.Partner)
+			lines.append("Romance: " + (game.Players[partner].Name if partner >= 0 else "unclaimed"))
 			lines.append("Heart 2 requires %d Strength" % config.Strength if config.Strength else "Heart 2 requires %d Intelligence" % config.Intelligence)
 			lines.append("Heart 4 requires %d × %s" % [config.Heart4ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()])
 			lines.append("Heart 5 requires %d Strength" % config.Heart5Strength if config.Heart5Strength else "Heart 5 requires %d Intelligence" % config.Heart5Intelligence)
 			lines.append("Heart 5 also requires %d × %s" % [heroine.Heart5ItemCount, str(config.Heart4Item).replace("-", " ").capitalize()])
-			if playing:
-				var requirements := _label(destination, "\n".join(lines), 15, Campus.NAVY)
-				requirements.add_theme_constant_override("line_spacing", 0)
-				var rule := _style(Color.TRANSPARENT)
-				rule.border_width_top = 2
-				rule.border_color = Color("#c49d68")
-				requirements.add_theme_stylebox_override("normal", rule)
-				lines.clear()
-				var stats_button := _button("Player stats", func(): scroll.ensure_control_visible(first_player), destination)
-				_style_command(stats_button)
 			for stage in [3, 4, 5]:
 				lines.append("Heart %d locations: %s" % [stage, ", ".join(PackedStringArray(config.get("Heart%dLocations" % stage, [])))])
 			for kind in ["House", "Class", "Location"]:
@@ -2070,15 +2205,14 @@ func _render(game: Dictionary) -> void:
 				lines.append("Date: " + heroine.DateReason)
 			if heroine.ConfessionReason:
 				lines.append("Confession: " + heroine.ConfessionReason)
-			_label(destination, "\n".join(lines), 15, Campus.NAVY if playing else MINT)
-		if playing:
-			_select_heroine(clampi(heroine_selected, 0, heroines.size() - 1), selector, entries)
+			_label(screen, "\n".join(lines), 15, MINT)
 	if playing:
 		var current := int(game.Players[int(game.Active)].Position)
 		var current_owner := int(game.Owners[current])
 		var owner_text := "Unowned" if current_owner < 0 else str(game.Players[current_owner].Name)
 		_label(screen, "Current location: %s • %s" % [game.Locations[current].Name, owner_text], 16, DARK)
-	_board(game)
+	else:
+		_board(game)
 	_label(screen, "\n".join(game.Log if game.Log else []), 16, MINT)
 	if int(game.get("ProjectedPropertyIncome", 0)) > 0:
 		_label(screen, "Your projected location income · +%d" % game.ProjectedPropertyIncome, 18, DARK)
@@ -2101,11 +2235,13 @@ func _render(game: Dictionary) -> void:
 
 	if playing:
 		var details_page := _category("Details")
-		if heroine_panel:
-			heroine_panel.reparent(details_page)
-			details_page.move_child(heroine_panel, 1)
 		var room_page := _category("Room")
 		_inventory_page(game)
+		_board(game)
+		if heroine_panel:
+			var book := _category("Heroines")
+			heroine_panel.reparent(book)
+			book.add_theme_constant_override("separation", 12)
 		var room_info := false
 		for child in screen.get_children():
 			if child == categories or pages.values().has(child):
@@ -2117,7 +2253,6 @@ func _render(game: Dictionary) -> void:
 			child.reparent(room_page if room_info else details_page)
 		if keep_room:
 			scroll.show()
-			menu.text = "Close"
 			_section("Room")
 
 
@@ -2155,9 +2290,6 @@ func _player_stats(parent: Control, game: Dictionary, i: int, playing: bool) -> 
 		var caption := _label(row, "%s: %s" % [stat[0], int(stat[1])], font_size, ink if playing else CREAM)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var counts: Array = game.get("UsableCardCounts", [])
-	if i < counts.size():
-		_label(parent, "%d usable Action cards" % counts[i], font_size, ink)
 	var selections := PackedStringArray()
 	for category in ["Ability", "House", "Class"]:
 		var selected := _player_choice(game, p, category)
@@ -2313,18 +2445,13 @@ func _show_player(game: Dictionary, seat: int, origin_button: Button) -> void:
 	details.add_theme_constant_override("separation", 10)
 	scroller.add_child(details)
 	var sheet := Control.new()
-	sheet.custom_minimum_size.y = 554
+	sheet.custom_minimum_size.y = 486
 	details.add_child(sheet)
 	_profile_header(sheet, game, seat)
 	_profile_reputation(sheet, game, seat)
 	_profile_attributes(sheet, game.Players[seat])
-	var counts: Array = game.get("UsableCardCounts", [])
-	if seat < counts.size():
-		sheet.draw.connect(func(): sheet.draw_texture_rect(preload("res://instant.svg"), Rect2(24, 494, 50, 50), false))
-		_profile_label(sheet, Rect2(82, 494, 300, 50), "Usable action cards", 20)
-		_profile_label(sheet, Rect2(382, 494, 62, 50), str(int(counts[seat])), 25, HORIZONTAL_ALIGNMENT_RIGHT)
 	_player_effects(details, game, seat, 19, Campus.NAVY)
-	scroller.custom_minimum_size.y = clampf(details.get_combined_minimum_size().y, 562, get_viewport_rect().size.y - 140)
+	scroller.custom_minimum_size.y = clampf(details.get_combined_minimum_size().y, 494, get_viewport_rect().size.y - 140)
 	var close := _entry_button("Close", popup.hide, content)
 	close.custom_minimum_size.x = 432
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -2408,57 +2535,81 @@ func _select_heroine(index: int, selector: HBoxContainer, entries: VBoxContainer
 		button.accessibility_name = button.text + (", selected" if i == index else "")
 
 
+func _open_heroine(index: int, origin: Button) -> void:
+	profile_origin = origin
+	_select_heroine(index, heroine_selector, heroine_entries)
+	_section("Heroines")
+
+
 func _heroine_identity(parent: Node, game: Dictionary, heroine: Dictionary) -> void:
-	var entry := VBoxContainer.new()
-	entry.add_theme_constant_override("separation", 0)
-	parent.add_child(entry)
-	var profile := HBoxContainer.new()
-	entry.add_child(profile)
-	var viewer_hearts := int(heroine.Hearts[int(game.Actor)])
-	Art.picture(profile, Art.texture(heroine.ID, Art.STANDING[viewer_hearts]), Vector2(106, 164))
+	var local := int(game.Actor)
+	var count := int(heroine.Hearts[local])
+	var wide := wide_encounter
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	parent.add_child(row)
+	var art := Art.picture(row, Art.texture(heroine.ID, Art.STANDING[count]), Vector2(222 if wide else 126, 326))
+	row.draw.connect(func(): row.draw_circle(art.position + art.size / 2, art.size.x * 0.48, Color("#d4eadd")))
 	var summary := VBoxContainer.new()
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary.alignment = BoxContainer.ALIGNMENT_CENTER
-	profile.add_child(summary)
+	row.add_child(summary)
 	var heading := HBoxContainer.new()
 	summary.add_child(heading)
-	var title := _label(heading, str(heroine.Config.Name), 22, Campus.NAVY)
-	title.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var partner := int(heroine.Partner)
-	var romance := _label(heading, "Romance: " + (game.Players[partner].Name if partner >= 0 else "unclaimed"), 13, Campus.NAVY)
-	romance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left", 0)
-	inset.add_theme_constant_override("margin_right", 7)
-	summary.add_child(inset)
-	var seats := GridContainer.new()
-	seats.columns = 2
-	seats.add_theme_constant_override("h_separation", 10)
-	seats.add_theme_constant_override("v_separation", 0)
-	inset.add_child(seats)
+	var title := _label(heading, heroine.Config.Name, 30, Campus.NAVY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var progress := VBoxContainer.new()
+	var perks := VBoxContainer.new()
+	summary.add_child(progress)
+	summary.add_child(perks)
+	perks.hide()
+	var bonuses := Button.new()
+	bonuses.add_theme_color_override("font_color", DARK)
+	bonuses.add_theme_color_override("font_hover_color", DARK)
+	heading.add_child(bonuses)
+	bonuses.text = "Bonuses ›"
+	bonuses.custom_minimum_size = Vector2(120, 48)
+	_style_command(bonuses)
+	bonuses.pressed.connect(func():
+		perks.visible = not perks.visible
+		progress.visible = not perks.visible
+		bonuses.text = "‹ Hearts" if perks.visible else "Bonuses ›")
+	for pair in [["Friendship", heroine.Config.MiniBuff], ["Romance", heroine.Config.MajorBuff]]:
+		_label(perks, pair[0], 19, DARK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_label(perks, pair[1], 17, Campus.NAVY).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var mine := HBoxContainer.new()
+	progress.add_child(mine)
+	var you := _label(mine, "You", 22, DARK)
+	you.autowrap_mode = TextServer.AUTOWRAP_OFF
+	you.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_heart_row(mine, count, false).custom_minimum_size.x = 228
+	if count in [1, 2]:
+		_next_heart(progress, heroine, game.Players[local], count)
+	else:
+		var next := "Meet " + str(heroine.Config.Name)
+		if count == 3:
+			next = "Date · " + (heroine.DateReason if heroine.DateReason else "Ready")
+		elif count == 4:
+			next = "Confession · " + (heroine.ConfessionReason if heroine.ConfessionReason else "Ready")
+		elif count == 5:
+			next = "Romance complete"
+		_label(progress, next, 19, DARK)
+	progress.add_child(HSeparator.new())
 	for i in game.Players.size():
-		var seat := VBoxContainer.new()
-		seat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		seat.add_theme_constant_override("separation", 0)
-		seats.add_child(seat)
-		var row := HBoxContainer.new()
-		seat.add_child(row)
-		var mark := _seat_mark(i)
-		mark.custom_minimum_size = Vector2(18, 20)
-		row.add_child(mark)
-		var local: bool = i == int(game.Actor)
-		var player := _label(row, str(game.Players[i].Name) + (" (you)" if local else ""), 14, Campus.NAVY)
-		player.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if local:
-			var highlight := _style(Color("#addecd"))
-			highlight.set_content_margin_all(2)
-			player.add_theme_stylebox_override("normal", highlight)
-		var count := int(heroine.Hearts[i])
-		var hearts := _label(seat, "%d/5" % count, 13, Campus.NAVY)
-		hearts.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		hearts.accessibility_name = "%s, %d of 5 hearts" % [game.Players[i].Name, count]
-		hearts.draw.connect(_draw_hearts.bind(hearts, count))
+		if i == local:
+			continue
+		var seat := HBoxContainer.new()
+		progress.add_child(seat)
+		var nameplate := _label(seat, game.Players[i].Name, 20, Campus.NAVY)
+		nameplate.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		nameplate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nameplate.max_lines_visible = 1
+		nameplate.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var hearts := _label(seat, "", 14, Campus.NAVY)
+		hearts.custom_minimum_size = Vector2(164 if wide else 138, 31)
+		hearts.accessibility_name = "%s, %d of 5 hearts" % [game.Players[i].Name, heroine.Hearts[i]]
+		hearts.draw.connect(_draw_hearts.bind(hearts, int(heroine.Hearts[i])))
 
 
 func _draw_stat_icon(icon: Control, kind: int) -> void:
@@ -2506,7 +2657,7 @@ func _draw_hearts(label: Label, count: int, large: bool = false, earned: bool = 
 
 	for i in 5:
 		var points := PackedVector2Array()
-		var center := Vector2((label.size.x - 46) * (i + 0.5) / 5, 18) if large else Vector2(11 + 20 * i, 10)
+		var center := Vector2(label.size.x * (i + 0.5) / 5, label.size.y / 2)
 		if earned and i == count - 1:
 			var flight := clampf((progress - 0.2) / 0.45, 0, 1)
 			center += Vector2((38 if count == 5 else 80) * (1 - flight), -6 * sin(flight * PI))
@@ -2530,24 +2681,24 @@ func _draw_hearts(label: Label, count: int, large: bool = false, earned: bool = 
 			label.draw_line(glint - Vector2(0, 5), glint + Vector2(0, 5), CREAM, 3, true)
 
 
-func _draw_notebook() -> void:
+func _draw_notebook(book: Control) -> void:
 	var cover := _style(DARK)
 	cover.set_corner_radius_all(18)
-	notebook.draw_style_box(cover, Rect2(-6, -22, notebook.size.x + 12, notebook.size.y + 38))
+	book.draw_style_box(cover, Rect2(-6, -22, book.size.x + 12, book.size.y + 38))
 	var paper := _style(Color("#ffefd2"))
 	paper.set_corner_radius_all(16)
 	paper.shadow_color = Color("#bb945f")
 	paper.shadow_offset = Vector2(0, 5)
 	paper.shadow_size = 1
-	notebook.draw_style_box(paper, Rect2(-1, -17, notebook.size.x + 2, notebook.size.y + 21))
-	for y in range(11, int(notebook.size.y), 19):
-		notebook.draw_line(Vector2(0, y), Vector2(notebook.size.x, y), Color("#776c5724"))
-	notebook.draw_line(Vector2(12, -16), Vector2(12, notebook.size.y + 4), Color("#c25b4955"))
+	book.draw_style_box(paper, Rect2(-1, -17, book.size.x + 2, book.size.y + 21))
+	for y in range(11, int(book.size.y), 19):
+		book.draw_line(Vector2(0, y), Vector2(book.size.x, y), Color("#776c5724"))
+	book.draw_line(Vector2(12, -16), Vector2(12, book.size.y + 4), Color("#c25b4955"))
 	for i in 8:
-		var pin := Vector2(40 + 36 * i, -7)
-		notebook.draw_circle(pin, 5, Color("#624623"), true, -1, true)
-		notebook.draw_line(pin, pin - Vector2(2, 16), Color("#554839"), 6, true)
-		notebook.draw_line(pin - Vector2(1, 1), pin - Vector2(3, 16), CREAM, 3, true)
+		var pin := Vector2(book.size.x * (i + 1) / 9, -7)
+		book.draw_circle(pin, 5, Color("#624623"), true, -1, true)
+		book.draw_line(pin, pin - Vector2(2, 16), Color("#554839"), 6, true)
+		book.draw_line(pin - Vector2(1, 1), pin - Vector2(3, 16), CREAM, 3, true)
 
 
 func _roll_pair(dice: Array, single: bool) -> String:
@@ -2594,20 +2745,62 @@ func _ink(rect: Rect2, caption: String, font_size: int) -> Label:
 	return label
 
 
+func _match_toolbar(focus: Button) -> HBoxContainer:
+	var bar := HBoxContainer.new()
+	tray.add_child(bar)
+	bar.add_theme_constant_override("separation", 10)
+	bar.add_child(focus)
+	var toggle := _button("", _toggle_menu, bar)
+	menu = toggle
+	var settings := _button("", func():
+		profile_origin = null
+		scroll.show()
+		_section("Room"), bar)
+	settings.accessibility_name = "Match settings"
+	for button in [focus, toggle, settings]:
+		button.custom_minimum_size = Vector2(66, 66)
+		for state in ["normal", "hover", "pressed", "focus"]:
+			var face := _style(Color.TRANSPARENT if state == "focus" else (CREAM if state == "normal" else MINT))
+			face.set_corner_radius_all(18)
+			if state == "focus":
+				face.set_border_width_all(3)
+				face.border_color = Color("#00695f")
+			elif state != "pressed":
+				face.shadow_color = Color("#10393255")
+				face.shadow_size = 2
+				face.shadow_offset = Vector2(0, 3)
+			button.add_theme_stylebox_override(state, face)
+	var update_menu := func():
+		toggle.accessibility_name = "Close" if scroll.visible else "Menu"
+		toggle.queue_redraw()
+	_watch_drawer(toggle, update_menu)
+	update_menu.call()
+	toggle.draw.connect(func():
+		var c := toggle.size / 2
+		if scroll.visible:
+			for direction in [-1, 1]:
+				var v := Vector2(12, direction * 12)
+				toggle.draw_line(c - v, c + v, DARK, 5, true)
+		else:
+			for y in [-11, 0, 11]:
+				toggle.draw_line(c + Vector2(-16, y), c + Vector2(16, y), DARK, 5, true))
+	settings.draw.connect(func():
+		var c := settings.size / 2
+		for i in 8:
+			var ray := Vector2.from_angle(i * TAU / 8)
+			settings.draw_line(c + ray * 12, c + ray * 19, DARK, 8, true)
+		settings.draw_arc(c, 11, 0, TAU, 40, DARK, 7, true))
+	return bar
+
+
 func _toggle_menu() -> void:
-	card_inspecting = false
+	profile_origin = null
 	scroll.visible = not scroll.visible
-	menu.text = ("× Close" if card_frame else "Close") if scroll.visible else "Menu"
 	if scroll.visible:
 		_section("")
 	else:
 		notebook.hide()
 		menu.grab_focus()
-
-
-func _input(event: InputEvent) -> void:
-	if (event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey) and event.is_pressed() and not event.is_echo():
-		input_serial += 1
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -2655,7 +2848,7 @@ func _inventory_page(game: Dictionary) -> void:
 		var list := ScrollContainer.new()
 		list.follow_focus = true
 		list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		list.custom_minimum_size.y = 206
+		list.custom_minimum_size.y = 330
 		page.add_child(list)
 		var rows := VBoxContainer.new()
 		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2663,15 +2856,29 @@ func _inventory_page(game: Dictionary) -> void:
 		var modes: Dictionary = game.get("InventoryModes", {})
 		var items := inventory.keys()
 		items.sort()
-		# Group items, public passives and private usable cards.
-		for mode in ["", "passive", "usable"]:
-			for item in items:
-				if modes.get(item, "") == mode:
-					_inventory_slot(list, rows, game, item, mode)
-	if int(game.Actor) == int(game.Active):
-		var reserved: String = game.get("ReservedAction", "")
-		var allowance := "Action card used this turn" if game.get("ActionCardUsed", false) else "Action card use left this turn · 1"
-		_label(page, "Reserved · " + reserved if reserved != "" else allowance, 20, DARK)
+		var offers := CardHand.available_actions(game)
+		var groups := {}
+		for item in items:
+			var group := "Items"
+			match modes.get(item, ""):
+				"usable":
+					group = CardHand.group(item)
+				"passive":
+					group = "Passive"
+			if not groups.has(group):
+				groups[group] = []
+			groups[group].append(item)
+		for group in CardHand.PHASES + ["Passive", "Items"]:
+			if not groups.has(group):
+				continue
+			var heading := _label(rows, group, 19, DARK)
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			for item in groups[group]:
+				_inventory_slot(list, rows, game, item, modes.get(item, ""), offers.get(item, []))
+		if int(game.Actor) == int(game.Active):
+			var reserved: String = game.get("ReservedAction", "")
+			if reserved != "" or game.get("ActionCardUsed", false):
+				_label(page, "Reserved · " + reserved if reserved != "" else "Action card used", 18, DARK)
 
 
 const ACTION_ART := {
@@ -2742,11 +2949,10 @@ const TARGET_CARDS := {
 
 
 func _play_hand_card(item: String, actions: Array, observed: int) -> void:
-	if busy or observed != version:
+	if busy or observed != version or actions.is_empty():
 		return
 	if item in TARGET_CARDS and pages.has(item):
 		scroll.show()
-		menu.text = "Close"
 		_section(item)
 	elif actions.size() > 1:
 		# Distances and owned spaces are separate offers from the server.
@@ -2754,10 +2960,10 @@ func _play_hand_card(item: String, actions: Array, observed: int) -> void:
 			var options := VBoxContainer.new()
 			screen.add_child(options)
 			pages[item] = options
+			_style_command(_button("‹ Inventory", _section.bind("Inventory"), options))
 			for action in actions:
 				_style_command(_button(action.Label, _command.bind(action.ID, observed), options))
 		scroll.show()
-		menu.text = "Close"
 		_section(item)
 	elif pages.has("Actions") and last_roll_phase in ["reconcile", "card-reveal"]:
 		# Keep the debt and card reviews.
@@ -2766,7 +2972,7 @@ func _play_hand_card(item: String, actions: Array, observed: int) -> void:
 		_command(actions[0].ID, observed)
 
 
-func _target_picker(game: Dictionary, item: String, title: String, origin: Button) -> void:
+func _target_picker(game: Dictionary, actions: Array, item: String, title: String, origin: Button) -> void:
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 0)
 	screen.add_child(page)
@@ -2799,9 +3005,7 @@ func _target_picker(game: Dictionary, item: String, title: String, origin: Butto
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
 	list.add_child(rows)
-	for action in game.Actions:
-		if not action.ID.begins_with("basic:" + item.trim_prefix("action-") + ":"):
-			continue
+	for action in actions:
 		var seat := int(action.ID.get_slice(":", 2))
 		var pick := _button("", _command.bind(action.ID, version), rows)
 		pick.accessibility_name = action.Label
@@ -2841,20 +3045,10 @@ func _target_picker(game: Dictionary, item: String, title: String, origin: Butto
 	_label(page, "Uses 1 copy and this turn’s Action", 18, DARK)
 
 
-func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionary, item: String, mode: String) -> void:
+func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionary, item: String, mode: String, actions: Array) -> void:
 	var item_name: String = game.get("InventoryNames", {}).get(item, item.replace("-", " ").capitalize())
-	var kind := "Item"
-	if mode == "passive":
-		kind = "Passive · Public"
-	elif mode == "usable":
-		kind = "Usable · Private"
-	elif item in ["date-invitation", "confession"]:
-		kind = "Romantic · Private"
 	var details := VBoxContainer.new()
 	var button := _button("", func():
-		if item in TARGET_CARDS and pages.has(item):
-			_section(item)
-			return
 		details.visible = not details.visible
 		if details.visible:
 			# Let wrapped descriptions and command buttons settle before scrolling.
@@ -2864,7 +3058,7 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 				list.ensure_control_visible(details)
 	, rows)
 	_style_command(button)
-	button.add_theme_stylebox_override("normal", _style(Color("#eee5cc")))
+	button.add_theme_stylebox_override("normal", _style(MINT if actions else Color("#eee5cc")))
 	button.add_theme_stylebox_override("pressed", _style(Color("#88c9af")))
 	var row := HBoxContainer.new()
 	button.add_child(row)
@@ -2874,7 +3068,7 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)
 	var icon := TextureRect.new()
-	icon.texture = INVENTORY_ICONS.get(mode if mode != "" else item, preload("res://empty-hand.svg"))
+	icon.texture = ACTION_ART.get(item, INVENTORY_ICONS.get(mode if mode != "" else item, preload("res://empty-hand.svg")))
 	icon.custom_minimum_size.x = 50
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -2887,7 +3081,6 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 	words.add_theme_constant_override("separation", 0)
 	row.add_child(words)
 	_label(words, item_name, 21, Campus.NAVY).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_label(words, kind, 18, DARK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var quantity := _label(row, "×%d" % game.Inventory[item], 21)
 	quantity.autowrap_mode = TextServer.AUTOWRAP_OFF
 	quantity.custom_minimum_size.x = 62
@@ -2925,16 +3118,17 @@ func _inventory_slot(list: ScrollContainer, rows: VBoxContainer, game: Dictionar
 		description = "Your location or end phase\n" + "\n".join(reasons)
 	elif description == "":
 		description = "%s · %d in your private inventory" % [item_name, game.Inventory[item]]
-	_label(details, description, 18, Campus.NAVY).add_theme_constant_override("line_spacing", 0)
-	if mode == "usable" and game.Actions:
-		for action in game.Actions:
-			if item in TARGET_CARDS and action.ID.begins_with("basic:" + item.trim_prefix("action-") + ":"):
-				_target_picker(game, item, item_name, button)
-				break
-			if action.ID == "basic:" + item.trim_prefix("action-"):
-				var use := _button(action.Label, _command.bind(action.ID, version), details)
-				_style_command(use)
-				use.add_theme_stylebox_override("normal", _style(MINT))
+	if not actions.is_empty():
+		if item in TARGET_CARDS:
+			_target_picker(game, actions, item, item_name, button)
+		var preview := CardHand.preview(game, item, actions)
+		description = preview.effect
+		var use := _button(preview.label, _play_hand_card.bind(item, actions, version), details)
+		_primary_face(use)
+	var summary := _label(details, description, 18, Campus.NAVY)
+	summary.add_theme_constant_override("line_spacing", 0)
+	if actions:
+		details.move_child(summary, 0)
 
 
 # The Global event exposes the route to everyone. Only PrivateDetail names the card.
@@ -3256,6 +3450,11 @@ func _inventory_feedback(game: Dictionary) -> void:
 					strip.draw_line(origin, origin + direction * (13 - 10 * t), MINT, 3, true))
 	text.show_behind_parent = true
 	var motion := strip.create_tween()
+	if board_motion:
+		strip.hide()
+		motion.pause()
+		board_motion.finished.connect(strip.show, CONNECT_ONE_SHOT)
+		board_motion.finished.connect(motion.play, CONNECT_ONE_SHOT)
 	motion.tween_method(func(value: float):
 		strip.set_meta("progress", value)
 		strip.queue_redraw(), 0.0, 1.0, 0.55)
@@ -3266,30 +3465,26 @@ func _inventory_feedback(game: Dictionary) -> void:
 
 func _fit_drawer() -> void:
 	var zoom := 1.3 if field.size.x >= 1500 else 1.0
-	if field.size.x >= 1210:
-		# The side drawer is centered between the 540-unit board and the edge.
-		var available := (field.size.x - 540) / 2 - 16
-		zoom = minf(zoom, available / scroll.size.x)
 	zoom = minf(zoom, (field.size.y - 236) / scroll.size.y)
+	zoom = minf(zoom, (field.size.x - 24) / scroll.size.x)
 	scroll.scale = Vector2.ONE * zoom
+	notebook.scale = scroll.scale
 
 
 func _section(key: String) -> void:
 	var romance := key.begins_with("romance:")
-	if key == "Details" and pages.has(key):
-		var header: Node = pages[key].get_child(0)
-		var back: Button = header.get_child(0) if header is HBoxContainer else header
-		back.text = "‹ Back" if card_inspecting else ("‹ Menu" if card_frame else "‹  Menu   ·   Details")
-	notebook.visible = key == "Details"
+	var profile := key == "Heroines"
+	notebook.visible = profile or key == "Details"
 	var height := 235 if key == "Actions" and card_frame else (158 if key == "Actions" and pages.has(key) and pages[key].has_meta("location_plate") else 122)
 	var property_sheet: bool = key == "Actions" and pages.has(key) and pages[key].has_meta("property_sheet")
-	var inventory_sheet := property_sheet or key == "Inventory" or key in TARGET_CARDS
+	var inventory_sheet := property_sheet or key in ["Inventory", "Locations"] or key in TARGET_CARDS
 	column.custom_minimum_size.x = 358 if inventory_sheet else 306
 	var half_width := 195 if inventory_sheet else 166
 	if key == "Actions" and pages[key].has_meta("partners") and not property_sheet:
 		height = clampi(pages[key].get_child_count() * 35 + 12, 122, 199)
-	if key == "Actions" and pages[key].has_meta("free_time"):
-		height = 244
+	var free_time: bool = key == "Actions" and pages[key].has_meta("free_time")
+	if free_time:
+		height = 211
 		half_width = 224
 		column.custom_minimum_size.x = 416
 	if key in ["Calendar", "History", "Room"]:
@@ -3300,16 +3495,28 @@ func _section(key: String) -> void:
 		height = 215
 		half_width = 219
 		column.custom_minimum_size.x = 406
-	if romance or (key == "Actions" and card_frame and prompt_heroine != ""):
+	if profile:
+		height = 254
+		half_width = 382 if wide_encounter else 252
+		column.custom_minimum_size.x = half_width * 2 - 42
+	if notebook.visible:
+		notebook.size = Vector2(half_width * 2, height * 2)
+		notebook.pivot_offset = notebook.size / 2
+		notebook.position = field.size / 2 - notebook.pivot_offset
+	var encounter := key == "Actions" and card_frame and prompt_heroine != ""
+	if encounter:
+		height = 260
+		half_width = 370 if wide_encounter else 258
+		column.custom_minimum_size.x = half_width * 2 - 52
+	elif romance:
 		height = 237
 		half_width = 208
 		column.custom_minimum_size.x = 384
-	var center := (scroll.offset_left + scroll.offset_right) / 2
-	scroll.offset_left = center - half_width
-	scroll.offset_right = center + half_width
+	scroll.offset_left = -half_width
+	scroll.offset_right = half_width
 	scroll.pivot_offset.x = half_width
 	if inventory_sheet:
-		height = 174 if property_sheet else 171
+		height = 174 if property_sheet else (232 if key in ["Inventory", "Locations"] else 171)
 		if property_sheet and pages[key].has_meta("fight_sheet"):
 			height = pages[key].get_meta("fight_sheet")
 	elif key.is_empty() and categories.get_child_count() > 6:
@@ -3318,7 +3525,7 @@ func _section(key: String) -> void:
 	scroll.offset_bottom = height
 	scroll.pivot_offset.y = height
 	_fit_drawer()
-	var card := romance or (key == "Actions" and card_frame)
+	var card := romance or free_time or (key == "Actions" and card_frame)
 	var cover := _style(CREAM if card else Color("#426554f5"))
 	if card:
 		cover.set_border_width_all(4)
@@ -3326,11 +3533,11 @@ func _section(key: String) -> void:
 		cover.shadow_color = Color("#173b3080")
 		cover.shadow_size = 4
 		cover.shadow_offset = Vector2(0, 3)
-	if inventory_sheet:
+	if inventory_sheet or encounter:
 		cover = _style(Color("#fff7e5"))
 		cover.set_border_width_all(3)
 		cover.set_corner_radius_all(22)
-		cover.set_content_margin_all(12)
+		cover.set_content_margin_all(24 if encounter else 12)
 		cover.border_color = Color("#174b42")
 		cover.border_width_bottom = 7
 		cover.shadow_color = Color("#21392e55")
@@ -3346,6 +3553,9 @@ func _section(key: String) -> void:
 		pages[section].visible = section == key
 	scroll.scroll_vertical = 0
 	var target: Control = categories if key.is_empty() else pages[key]
+	if encounter:
+		target.get_meta("profile").grab_focus()
+		return
 	var first: Control = target.get_child(0)
 	if first is HBoxContainer:
 		first = first.get_child(-1 if inventory_sheet else 0)
@@ -3356,22 +3566,28 @@ func _category(key: String) -> VBoxContainer:
 	if pages.has(key):
 		return pages[key]
 	var entry := _button(key, _section.bind(key), categories)
+	if board_motion and key in ["Actions", "Inventory", "Details", "Locations"]:
+		entry.hide()
+		board_motion.finished.connect(entry.show, CONNECT_ONE_SHOT)
 	entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_command(entry)
 	var page := VBoxContainer.new()
 	screen.add_child(page)
 	page.hide()
 	pages[key] = page
+	if key == "Actions" and card_frame and prompt_heroine != "":
+		return page
 	var header: Control = page
-	if key in ["Actions", "Details"] and card_frame:
-		var row := HBoxContainer.new()
-		page.add_child(row)
-		header = row
-	var back := _button("‹ Back" if key in ["Actions", "Details"] and card_frame else "‹  Menu   ·   " + key, func():
-		if key == "Details" and card_inspecting:
-			card_inspecting = false
-			_section(card_inspect_button.get_meta("return_page", "Actions"))
-			card_inspect_button.grab_focus()
+	if key == "Heroines":
+		header = HBoxContainer.new()
+		page.add_child(header)
+	var section_name := "Match settings" if key == "Room" else key
+	var back := _button("‹ Back" if key == "Heroines" else "‹  Menu   ·   " + section_name, func():
+		if key == "Heroines" and is_instance_valid(profile_origin):
+			var origin := profile_origin
+			profile_origin = null
+			_section(origin.get_meta("return_page", "Actions"))
+			origin.grab_focus()
 		else:
 			_section("")
 			entry.grab_focus(), header)
@@ -3386,40 +3602,24 @@ func _category(key: String) -> VBoxContainer:
 			entry.draw_arc(p, 7, 0, TAU, 20, DARK, 2, true)
 			entry.draw_polyline([p + Vector2(0, -4), p, p + Vector2(3, 2)], DARK, 2, true))
 	_style_command(back)
-	if key in ["Actions", "Details"] and card_frame:
-		var card_tab := _button(card_category.capitalize(), func():
-			card_inspecting = false
-			_section("Actions")
-			card_inspect_button.grab_focus(), header)
-		card_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_style_command(card_tab)
-		if key == "Actions":
-			card_tab.add_theme_stylebox_override("normal", _style(MINT))
-		var inspect_tab := _button("  Inspect", func():
-			card_inspecting = true
-			if card_category == "heroine" and prompt_heroine != "":
-				for i in game_heroines.size():
-					if str(game_heroines[i].ID) == prompt_heroine:
-						_select_heroine(i, heroine_selector, heroine_entries)
-						break
-			_section("Details"), header)
-		inspect_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		inspect_tab.tooltip_text = "Open Details; return here"
-		_style_command(inspect_tab)
-		inspect_tab.add_theme_font_size_override("font_size", 15)
-		inspect_tab.draw.connect(func():
-			var p := Vector2(12, inspect_tab.size.y / 2 - 3)
-			inspect_tab.draw_arc(p, 5, 0, TAU, 20, DARK, 2.0, true)
-			inspect_tab.draw_line(p + Vector2(4, 4), p + Vector2(8, 8), DARK, 2.0, true))
-		if key == "Actions":
-			card_inspect_button = inspect_tab
-		else:
-			inspect_tab.add_theme_stylebox_override("normal", _style(MINT))
-
+	if key == "Heroines":
+		back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		back.custom_minimum_size = Vector2(110, 54)
+		_label(header, "Heroines", 30, Campus.NAVY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var spacer := Control.new()
+		spacer.custom_minimum_size.x = 110
+		header.add_child(spacer)
 	return page
 
 
+func _board_size() -> Vector2:
+	if field.size.x >= 1080:
+		return Vector2(minf(field.size.x - 548, 1050), 590)
+	return Vector2(clampf(field.size.x - 12, 528, 800) / minf(1.0, (field.size.y - 424) / 506), 506)
+
+
 func _field(game: Dictionary, live_transition: bool) -> void:
+	wide_encounter = get_viewport_rect().size.x >= 764
 	var bot_step := bool(game.get("BotStep", false))
 	if bot_step:
 		bot_pause = 0.65 if game.Phase == "roll" else (2.0 if game.has("EncounterResult") else 1.15)
@@ -3453,7 +3653,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var board_view := Control.new()
 	tray.add_child(board_view)
 	board_view.position = Vector2(0, 139)
-	board_view.size = Vector2(540, 496)
+	board_view.size = _board_size()
 	board_view.clip_contents = true
 	board_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var presentation := game
@@ -3465,9 +3665,29 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var distance := int(incoming_roll.get("Distance", 0))
 	var destination := int(game.Players[int(game.Active)].Position)
 	var count: int = game.Locations.size()
-	var forward := count > 0 and distance > 0 and last_roll_position >= 0 and (last_roll_position + distance) % count == destination
-	var backward := count > 0 and distance > 0 and last_roll_position >= 0 and posmod(last_roll_position - distance, count) == destination
-	var animate_travel := live_transition and last_roll_room == room and last_roll_seat == int(game.Active) and last_roll_phase in ["roll", "first-throw", "adjust", "movement"] and destination != last_roll_position and (forward != backward)
+	# The server resolves one landing. Earlier throws are just pauses along that route.
+	var throw_stops: Dictionary[int, int] = {}
+	var prefix := 0
+	for index in range(1, incoming_throws.size()):
+		var pair: Array = incoming_throws[index - 1]
+		prefix += int(pair[0]) + int(pair[1])
+		throw_stops[prefix] = index
+	var route_start := last_roll_position
+	var preview: bool = prefix > 0 and game.Phase in ["adjust", "movement"]
+	if preview:
+		# Only the last leg is still subject to a die adjustment or movement card.
+		distance = prefix
+		destination = posmod(destination + (-prefix if game.get("Anticlockwise", false) else prefix), count)
+		presentation = game.duplicate(true)
+		presentation.Players[int(game.Active)].Position = destination
+	if prefix > 0 and last_roll_phase in ["adjust", "movement"]:
+		route_start = posmod(route_start + (-prefix if last_anticlockwise else prefix), count)
+		distance = absi(distance - prefix)
+	var forward := count > 0 and distance > 0 and route_start >= 0 and (route_start + distance) % count == destination
+	var backward := count > 0 and distance > 0 and route_start >= 0 and posmod(route_start - distance, count) == destination
+	if forward and backward:
+		forward = not last_anticlockwise
+	var animate_travel := live_transition and last_roll_room == room and last_roll_seat == int(game.Active) and last_roll_phase in ["roll", "first-throw", "adjust", "movement"] and destination != route_start and (forward or backward)
 	# Only consecutive projections can establish an exchange or a relocation.
 	var changed: Array = []
 	if live_transition and last_roll_room == room and last_roll_seat == int(game.Active) and last_positions.size() == game.Players.size():
@@ -3481,10 +3701,10 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var skipped := live_transition and last_roll_room == room and last_roll_seat == int(game.Active) and int(game.Actor) == int(game.Active) and changed.is_empty() and last_roll_phase == "roll" and str(game.Phase) == "end" and int(last_roll_inventory.get("action-cuti-kecemasan", 0)) > int(game.get("Inventory", {}).get("action-cuti-kecemasan", 0))
 	if (animate_roll or animate_travel) and last_roll_position >= 0:
 		presentation = game.duplicate(true)
-		presentation.Players[int(game.Active)].Position = last_roll_position
+		presentation.Players[int(game.Active)].Position = route_start
 	var campus := Campus.new(presentation)
 	board_view.add_child(campus)
-	campus.size = Vector2(540, 496)
+	campus.size = board_view.size
 	if live_transition and last_roll_room == room:
 		campus.animate_status(last_status)
 	# Compare consecutive server projections; never infer outcomes from a click.
@@ -3555,9 +3775,8 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		skip_motion.tween_interval(1.2)
 		skip_motion.tween_callback(skip_label.queue_free)
 	var focus := Button.new()
-	board_view.add_child(focus)
-	focus.visible = not scroll.visible
-	_watch_drawer(focus, func(): focus.visible = not scroll.visible)
+	_watch_drawer(focus, func(): focus.disabled = scroll.visible or board_motion != null)
+	var receipt: PanelContainer
 	var settled := game.has("FightResult") or game.has("BlockedFight")
 	if settled:
 		_fight_receipt(game, campus, not incoming_throws.is_empty())
@@ -3567,56 +3786,30 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		_encounter_receipt(game, campus, live_transition)
 	elif game.has("PropertyIncomeResult"):
 		var income: Dictionary = game.PropertyIncomeResult
-		var receipt := _float(tray, Rect2(100, 310, 340, 64), CREAM)
+		receipt = _float(tray, Rect2(100, 310, 340, 64), CREAM)
 		_label(receipt, _income_text(game, income), 18, DARK).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		receipt.create_tween().tween_callback(receipt.queue_free).set_delay(2.5)
-	var overview_focus := Vector2(402, 201)
-		# Occupants near the upper-right corner can expand under the default control.
-	for player in game.Players:
-		if game.has("EncounterResult"):
-			break
-		if int(player.Position) >= 16 and int(player.Position) <= 23:
-			if settled:
-				overview_focus = Vector2(330, 503)
-				break
-			overview_focus = Vector2(330, 360)
-			if bool(incoming_roll.get("Jailed", false)) or not _roll_notes(game).is_empty():
-				overview_focus = Vector2(330, 480)
-			break
-	focus.position = overview_focus - Vector2(0, 139)
-	focus.size = Vector2(68, 68)
-	focus.tooltip_text = "Zoom to active player or return to overview"
-	var focus_style := _style(CREAM)
-	focus_style.set_corner_radius_all(34)
-	focus_style.set_border_width_all(2)
-	focus_style.border_color = Color("#00695f")
-	focus.add_theme_stylebox_override("normal", focus_style)
-	focus.add_theme_stylebox_override("hover", focus_style)
-	var focus_pressed := focus_style.duplicate()
-	focus_pressed.bg_color = MINT
-	focus.add_theme_stylebox_override("pressed", focus_pressed)
-	var focus_outline := _style(Color.TRANSPARENT)
-	focus_outline.set_corner_radius_all(34)
-	focus_outline.set_border_width_all(4)
-	focus_outline.border_color = Color("#56cbb7")
-	focus.add_theme_stylebox_override("focus", focus_outline)
+	focus.toggle_mode = true
+	focus.accessibility_name = "Zoom to active player or return to overview"
+	focus.tooltip_text = focus.accessibility_name
 	focus.draw.connect(func():
-		var center := focus.size / 2
-		var ink := Color("#00695f")
-		focus.draw_arc(center, 10, 0, TAU, 32, ink, 2, true)
-		for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-			focus.draw_line(center + direction * 11, center + direction * 17, ink, 2, true))
+		var center := focus.size / 2 - Vector2(4, 4)
+		var ink := Color("#90a99a") if focus.disabled else DARK
+		focus.draw_arc(center, 12, 0, TAU, 32, ink, 4, true)
+		focus.draw_line(center + Vector2(8, 8), center + Vector2(20, 20), ink, 5, true)
+		focus.draw_line(center - Vector2(6, 0), center + Vector2(6, 0), ink, 3, true)
+		if not focus.button_pressed:
+			focus.draw_line(center - Vector2(0, 6), center + Vector2(0, 6), ink, 3, true))
 	focus.pressed.connect(func():
-		if campus.scale.x == 1.0:
-			focus.position = Vector2(402, 62)
+		if focus.button_pressed:
 			campus.scale = Vector2.ONE * 1.6
 			var active_position := int(game.Players[int(game.Active)].Position)
-			var point := campus._point(active_position) * campus.size / Vector2(540, 504)
+			var point := campus._point(active_position)
 			campus.position = board_view.size / 2 - point * campus.scale
 		else:
-			focus.position = overview_focus - Vector2(0, 139)
 			campus.scale = Vector2.ONE
 			campus.position = Vector2.ZERO
+		focus.queue_redraw()
 		campus.queue_redraw())
 	var chips: Array[Button] = []
 	for seat in game.Players.size():
@@ -3660,7 +3853,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 			if campus.property_effect in ["pay", "income"] and campus.effect_target >= 0:
 				var chip := chips[campus.effect_target]
 				var target: Vector2 = inverse * (chip.get_global_transform_with_canvas() * Vector2(chip.size.x / 2, 0 if campus.effect_target in [0, 3] else chip.size.y))
-				var origin: Vector2 = inverse * (campus.get_global_transform_with_canvas() * (campus._point(campus.effect_position) * campus.size / Vector2(540, 504)))
+				var origin: Vector2 = inverse * (campus.get_global_transform_with_canvas() * (campus._point(campus.effect_position)))
 				for n in 5:
 					var t := clampf(progress * 1.5 - n * 0.1, 0.0, 1.0)
 					var point := origin.lerp(target, t) + Vector2(0, -35 * sin(PI * t))
@@ -3696,26 +3889,14 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	if int(game.get("NextScheduledOrder", 0)) > 0:
 		next = _ink(Rect2(10, 121, 520, 22), "Next %d · %s" % [game.NextScheduledOrder, game.NextScheduledGlobal], 15)
 	var me: Dictionary = game.Players[int(game.Actor)]
-	var location: String = game.Locations[int(me.Position)].Name
 	var shown_rep := int(me.Reputation)
 	if (animate_roll or animate_travel) and int(game.Actor) == int(game.Active) and last_roll_reputation >= 0:
 		shown_rep = last_roll_reputation
-		location = game.Locations[last_roll_position].Name
-	var balance := _ink(Rect2(35, 628, 470, 31), "%d usable rep  •  %s" % [shown_rep, location], 16)
-	balance.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	balance.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var paper := _style(CREAM)
-	paper.set_content_margin_all(1)
-	paper.set_corner_radius_all(15)
-	balance.add_theme_stylebox_override("normal", paper)
-	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var roll := incoming_roll
 	var throws := incoming_throws
 	var signature := incoming_signature
 	var result_plate: Panel
-	var roll_sequence: Tween
 	var fixed_settled := [false]
-	var request_choices: Callable = _choices
 	# The engine retains the previous turn's dice until the next roll.
 	if (not throws.is_empty() and game.Phase != "roll") or animate_travel:
 		var dice: Array = roll.get("Final", throws.back()) if not throws.is_empty() else []
@@ -3723,7 +3904,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 		var plate := Panel.new()
 		result_plate = plate
 		tray.add_child(plate)
-		plate.position = Vector2(115, 210)
+		plate.position = Vector2(115, 334 if animate_roll else 210)
 		plate.size = Vector2(280, 86)
 		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var face := _style(Color("#f7edd2"))
@@ -3833,19 +4014,19 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				caption.position = Vector2(0, 8) if dice_controls.is_empty() else (Vector2(90, 8) if compact else Vector2(150, 30))
 				caption.size = Vector2(plate.size.x, 28) if dice_controls.is_empty() else Vector2(125, 28)
 		if game.Phase == "adjust":
-			_watch_drawer(plate, func(): plate.visible = not scroll.visible or field.size.x >= 1210)
+			_watch_drawer(plate, func(): plate.visible = not scroll.visible)
 		_watch_drawer(plate, update_plate)
 		update_plate.call()
 		if animate_roll or animate_travel:
 			var sequence := create_tween().bind_node(plate)
-			roll_sequence = sequence
+			board_motion = sequence
+			sequence.finished.connect(func(): board_motion = null, CONNECT_ONE_SHOT)
 			if bot_step:
-				bot_motion = sequence
 				bot_pause = 1.65 if game.has("EncounterResult") or game.get("Prompt", "") != "" else 0.45
 			if rerolled:
 				sequence.tween_callback(func(): effect.set_meta("kind", "reroll"); effect.queue_redraw())
 				sequence.tween_interval(0.2)
-			for throw_index in (throws.size() if animate_roll else 0):
+			var queue_throw := func(throw_index: int) -> void:
 				var confirmed: Array = throws[throw_index]
 				var last_throw: bool = throw_index == throws.size() - 1
 				var honey_extra: bool = throw_index + 2 == int(roll.get("HoneyExtraThrow", 0))
@@ -3853,7 +4034,10 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					for index in dice_controls.size():
 						dice_controls[index].set_meta("value", int(confirmed[index]))
 						dice_controls[index].queue_redraw()
-					caption.text = "Rolling"
+					if throw_index > 0 and animate_travel:
+						plate.position.y = 334
+						plate.modulate.a = 1
+					caption.text = "" if throw_index > 0 else "Rolling"
 					plate.scale = Vector2.ONE * 0.8
 					effect.set_meta("kind", "launch")
 					effect.queue_redraw())
@@ -3874,50 +4058,73 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 						effect.set_meta("kind", "doubles" if not single and int(confirmed[0]) == int(confirmed[1]) else "dust")
 					effect.queue_redraw())
 				sequence.tween_interval(0.35)
-			sequence.tween_callback(func():
+			# A kept first throw was already shown during Second Chance.
+			var kept_first := last_roll_phase == "first-throw" and not rerolled
+			if animate_roll:
+				for index in range(int(kept_first), 1 if animate_travel else throws.size()):
+					queue_throw.call(index)
+			var clear_throw := func():
 				effect.set_meta("kind", "")
 				effect.queue_redraw()
 				caption.text = caption_text
 				update_plate.call()
-				for index in dice_controls.size():
-					dice_controls[index].set_meta("value", int(dice[index]))
-					dice_controls[index].queue_redraw())
-			# Only animate the server-confirmed ordinary route when its distance
-			# reaches the confirmed destination. Other transitions settle directly.
-			var start := last_roll_position
+			sequence.tween_callback(clear_throw)
 			var prior_strength := last_roll_strength
 			var prior_intelligent := last_roll_intelligent
 			var prior_inventory := last_roll_inventory.duplicate()
-			var route_ok: bool = animate_travel
-			if route_ok:
+			var travel_labels := [turn, progress]
+			if next:
+				travel_labels.append(next)
+			if animate_travel:
+				# Track the same confirmed tiles as the piece, within the board viewport.
+				const ZOOM := 0.18
+				var pan := func(tile: int) -> Vector2:
+					var point := campus._point(tile)
+					return (board_view.size / 2 - 2 * point) * ZOOM
+				sequence.tween_callback(func(): board_view.clip_contents = false)
+				sequence.tween_property(campus, "scale", Vector2.ONE * (1 + ZOOM), 0.32).set_trans(Tween.TRANS_SINE)
+				sequence.parallel().tween_property(campus, "position", pan.call(route_start), 0.32).set_trans(Tween.TRANS_SINE)
+				sequence.parallel().tween_property(plate, "modulate:a", 0.0, 0.2)
+				for label in travel_labels:
+					sequence.parallel().tween_property(label, "self_modulate:a", 0.0, 0.15)
+				# Pause on each intermediate tile, keeping the camera close for the next throw.
 				for step in range(1, distance + 1):
-					var position: int = posmod(start + step * (1 if forward else -1), count)
+					var next_throw: int = throw_stops.get(step, 0) if animate_roll else 0
+					var stop := step == distance or next_throw > 0
+					var position: int = posmod(route_start + step * (1 if forward else -1), count)
 					sequence.tween_callback(func():
 						campus.step_from = int(presentation.Players[int(game.Active)].Position)
 						campus.step_direction = 1 if step % 2 else -1
-						campus.jumping = step == distance
+						campus.jumping = stop
 						campus.step_progress = 0
 						presentation.Players[int(game.Active)].Position = position
 						campus.travel_effect = 4 if str(game.Locations[position].ID) == "gate" else (1 if forward else 3)
-						campus.queue_redraw()
-						if int(game.Actor) == int(game.Active):
-							balance.text = "%d usable rep  •  %s" % [shown_rep, game.Locations[position].Name])
-					sequence.tween_property(campus, "step_progress", 1.0, 0.27 if step == distance else 0.12).from(0.0)
-			var arrived := [false]
+						campus.queue_redraw())
+					var duration := 0.27 if stop else 0.15
+					sequence.tween_property(campus, "step_progress", 1.0, duration).from(0.0)
+					sequence.parallel().tween_property(campus, "position", pan.call(position), duration)
+					if next_throw > 0:
+						sequence.tween_callback(func():
+							campus.travel_effect = 0
+							campus.queue_redraw())
+						sequence.tween_interval(0.15)
+						queue_throw.call(next_throw)
+						sequence.tween_property(plate, "modulate:a", 0.0, 0.16)
+						sequence.tween_callback(clear_throw)
 			var arrive := func():
-				arrived[0] = true
-				campus.game = game
+				plate.position.y = 210
+				if not preview:
+					campus.game = game
 				if teleported:
 					campus.teleport_seat = int(game.Active)
 					var teleport_end := create_tween().bind_node(campus)
 					teleport_end.tween_interval(0.8)
 					teleport_end.tween_callback(func(): campus.teleport_seat = -1; campus.queue_redraw())
-				campus.travel_effect = 2 if route_ok else 0
-				if route_ok:
+				campus.travel_effect = 2 if animate_travel else 0
+				if animate_travel:
 					campus.step_progress = 0
 					create_tween().bind_node(campus).tween_property(campus, "step_progress", 1.0, 0.28)
 				campus.queue_redraw()
-				balance.text = "%d usable rep  •  %s" % [me.Reputation, game.Locations[int(me.Position)].Name]
 				if int(game.Actor) == int(game.Active) and prior_strength >= 0:
 					var strength_delta := int(me.Strength) - prior_strength
 					var rep_delta := int(me.Reputation) - shown_rep
@@ -3940,9 +4147,6 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 						effect.set_meta("intelligent", intelligent_delta > 0)
 						effect.set_meta("item", changes.size() > int(strength_delta != 0) + int(intelligent_delta != 0) + int(rep_delta != 0))
 						effect.queue_redraw()
-						if rep_delta > 0:
-							balance.modulate = Color("#f5c35c")
-							create_tween().bind_node(balance).tween_property(balance, "modulate", Color.WHITE, 0.8)
 						var reward_top := 96.0 if not dice_controls.is_empty() else 34.0
 						effect.set_meta("icon_y", reward_top - 14.0)
 						plate.position.x = 130
@@ -3955,8 +4159,6 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 						reward_label.size.y = text_height + 4
 						plate.size.y = reward_top + text_height + 8
 						reward_label.show()
-			var start_input := input_serial
-			var start_version := version
 			var settle := func():
 				campus.travel_effect = 0
 				campus.queue_redraw()
@@ -3966,47 +4168,31 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					fixed_settled[0] = true
 					plate.hide()
 				reward_label.hide()
+				plate.modulate.a = 1
 				caption.show()
 				caption.text = caption_text
 				update_plate.call()
 				if game.has("EncounterResult") and game.Phase != "reconcile":
 					_encounter_receipt(game, campus, true)
-				elif (start_version == version and start_input == input_serial
-						and not scroll.visible and not is_instance_valid(global_dialog)
+				elif (not scroll.visible and not is_instance_valid(global_dialog)
 						and pages.has("Actions") and game.Actions and game.Phase not in ["end", "roll", "location"]):
 					_choices()
 			sequence.tween_callback(arrive)
-			if route_ok:
-				sequence.tween_interval(0.8)
+			if animate_travel:
+				sequence.tween_interval(0.16)
+				sequence.tween_property(campus, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_SINE)
+				sequence.parallel().tween_property(campus, "position", Vector2.ZERO, 0.42).set_trans(Tween.TRANS_SINE)
+				for label in travel_labels:
+					sequence.parallel().tween_property(label, "self_modulate:a", 1.0, 0.18).set_delay(0.24)
+				sequence.tween_callback(func(): board_view.clip_contents = true)
+				if not (game.Phase == "location" and game.Actions and _offers_conquest(game)):
+					sequence.tween_property(plate, "modulate:a", 1.0, 0.16)
+					sequence.tween_interval(0.45)
+			sequence.tween_callback(func():
+				if not pending_global_announcements.is_empty():
+					board_motion.pause()
+					_show_next_global_announcement())
 			sequence.tween_callback(settle)
-			var choice_requested := [false]
-			request_choices = func():
-				if arrived[0]:
-					_choices()
-					return
-				if choice_requested[0]:
-					return
-				choice_requested[0] = true
-				sequence.kill()
-				plate.scale = Vector2.ONE
-				effect.set_meta("kind", "")
-				effect.queue_redraw()
-				for index in dice_controls.size():
-					dice_controls[index].set_meta("value", int(dice[index]))
-					dice_controls[index].queue_redraw()
-				arrive.call()
-				if not route_ok:
-					settle.call()
-					_choices()
-					return
-				var requested_input := input_serial
-				var requested_version := version
-				var wait := create_tween().bind_node(plate)
-				wait.tween_interval(0.8)
-				wait.tween_callback(func():
-					settle.call()
-					if input_serial == requested_input and version == requested_version and not scroll.visible:
-						_choices())
 	if live_transition and last_roll_room == room:
 		if campus.property_effect == "conquer" and game.get("PropertyStatus", {}).get(str(campus.effect_position), {}).get("CompletedBlock"):
 			_property_notice("Blok A–D complete · visit and loss ×2")
@@ -4016,8 +4202,11 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 					_property_notice("Protection expired · " + game.Locations[index].Name)
 					break
 		if game.has("TargetResult"):
-			_target_feedback(game)
-		elif not (animate_roll and roll.has("SuratDoktor")) and not (bot_step and game.GlobalProgress > last_global_announcement):
+			if board_motion:
+				board_motion.finished.connect(_target_feedback.bind(game), CONNECT_ONE_SHOT)
+			else:
+				_target_feedback(game)
+		elif not (animate_roll and roll.has("SuratDoktor")) and game.GlobalProgress <= last_global_announcement:
 			_inventory_feedback(game)
 	last_inventory_modes = game.get("InventoryModes", {})
 	last_inventory_names = game.get("InventoryNames", {})
@@ -4026,6 +4215,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	last_roll_seat = int(game.Active)
 	last_roll_phase = str(game.Phase)
 	last_roll_position = int(game.Players[int(game.Active)].Position)
+	last_anticlockwise = game.get("Anticlockwise", false)
 	last_roll_reputation = int(me.Reputation)
 	last_roll_strength = int(me.Strength)
 	last_roll_intelligent = int(me.Intelligent)
@@ -4059,7 +4249,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	notebook.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	notebook.size = Vector2(438, 430)
 	notebook.pivot_offset = notebook.size / 2
-	notebook.draw.connect(_draw_notebook)
+	notebook.draw.connect(_draw_notebook.bind(notebook))
 	notebook.hide()
 	if result_plate:
 		notebook.visibility_changed.connect(func():
@@ -4073,17 +4263,7 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	scroll.offset_bottom = 122
 	scroll.add_theme_stylebox_override("panel", _style(Color("#426554f5")))
 	scroll.hide()
-	menu = _button("Menu", _toggle_menu, tray)
-	menu.position = Vector2(374, 670)
-	menu.custom_minimum_size = Vector2(84, 62)
-	for state in ["normal", "hover", "pressed"]:
-		var face := _style(CREAM if state == "normal" else Color("#e5d6b8"))
-		face.set_corner_radius_all(30)
-		face.shadow_color = Color("#966f48")
-		face.shadow_offset = Vector2(0, 2 if state == "pressed" else 4)
-		face.shadow_size = 2
-		menu.add_theme_stylebox_override(state, face)
-	menu.add_theme_color_override("font_focus_color", DARK)
+	var toolbar := _match_toolbar(focus)
 	categories = GridContainer.new()
 	categories.columns = 2
 	screen.add_child(categories)
@@ -4092,33 +4272,48 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 	var waiting_label: Label
 	var landing: VBoxContainer
 	var deed: Control
+	var shade: ColorRect
 	var hand: CardHand
-	if game.Phase in ["location", "fight-loss"] and game.Actions:
+	# Skip only a forced pass. Optional cards, romance and activities stay playable.
+	if game.Actions and game.Actions.size() == 1 and game.Actions[0].ID in ["skip-location", "end"]:
+		card_frame = false
+		auto_pass = game.Actions[0].ID
+		pass_delay = 0.15 if auto_pass == "skip-location" else 1.2
+		if settled or game.has("EncounterResult") or game.has("DebtResult") or game.has("PropertyIncomeResult"):
+			pass_delay = 2.5
+		roll_button = _primary("Continue", _command.bind(auto_pass, version))
+		roll_button.hide()
+	elif game.Phase in ["location", "fight-loss"] and game.Actions:
 		card_frame = false
 		if _offers_conquest(game):
 			deed = _location_card(game, game.Locations[int(me.Position)])
+			shade = _card_shade(tray)
+			shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		landing = _landing_controls(game, deed)
 	else:
 		_decisions(game)
-	if landing or (game.Phase == "end" and game.Actions):
-		overview_focus = Vector2(436 if deed else 401, 207)
-		focus.position = overview_focus - Vector2(0, 139)
 	if not roll_button and not landing:
 		if game.Actions:
-			roll_button = _primary("Cover debt" if game.Phase == "reconcile" else "Your choices", request_choices)
+			roll_button = _primary("Cover debt" if game.Phase == "reconcile" else "Your choices", _choices)
 			var choices_button := roll_button
 			var action_page: Control = pages.Actions
-			action_page.visibility_changed.connect(func():
+			_watch_drawer(choices_button, func():
 				if is_instance_valid(choices_button):
-					choices_button.visible = not action_page.is_visible_in_tree())
-			if card_frame:
-				roll_button.draw.connect(func():
-					var p := Vector2(roll_button.size.x - 27, roll_button.size.y / 2 - 3)
-					roll_button.draw_line(p, p + Vector2(7, 7), Color.WHITE, 2.5, true)
-					roll_button.draw_line(p + Vector2(7, 7), p + Vector2(14, 0), Color.WHITE, 2.5, true))
+					choices_button.visible = not board_motion and not scroll.visible)
+			if card_frame or action_page.has_meta("free_time"):
+				shade = _card_shade(field)
+				field.move_child(shade, notebook.get_index())
+				var update_shade := func():
+					shade.visible = action_page.is_visible_in_tree() or (is_instance_valid(profile_origin) and notebook.is_visible_in_tree())
+				action_page.visibility_changed.connect(update_shade)
+				notebook.visibility_changed.connect(update_shade)
+				choices_button.draw.connect(func():
+					var p := Vector2(choices_button.size.x - 27, choices_button.size.y / 2 - 3)
+					choices_button.draw_line(p, p + Vector2(7, 7), Color.WHITE, 2.5, true)
+					choices_button.draw_line(p + Vector2(7, 7), p + Vector2(14, 0), Color.WHITE, 2.5, true))
 			if not animate_roll and not animate_travel and game.get("EncounterResult", {}).get("Mode") != "romantic":
 				_choices()
-		else:
+		elif not bot_step:
 			var actors := PackedStringArray()
 			for seat in game.DecisionMakers if game.DecisionMakers else []:
 				actors.append(game.Players[int(seat)].Name)
@@ -4127,48 +4322,29 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				waiting = "Waiting for player " + str(int(game.Active) + 1)
 			if game.Phase == "reconcile":
 				waiting += " · %d rep owed" % game.ReconciliationDebt
-			if bot_step:
-				var destination_name: String = game.Locations[int(active.Position)].Name
-				if game.Phase == "roll":
-					waiting = "Rolling dice"
-				elif campus.property_effect == "conquer":
-					waiting = "Conquered " + destination_name
-				elif campus.property_effect == "pay":
-					waiting = "Paid %d rep" % campus.effect_amount
-				elif game.get("Prompt", "") != "":
-					waiting = game.Prompt
-				elif game.Phase in ["location", "end"]:
-					waiting = destination_name
 			waiting_label = _ink(Rect2(40, 686, 325, 35), waiting, 20)
-			if bot_step:
-				waiting_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-				waiting_label.clip_text = true
-				if bot_motion:
-					waiting_label.hide()
-					bot_motion.finished.connect(waiting_label.show, CONNECT_ONE_SHOT)
 			waiting_label.draw.connect(func():
 				var p := Vector2(-16, 17)
 				waiting_label.draw_polyline([p + Vector2(-5, -7), p + Vector2(5, -7), p + Vector2(-5, 7), p + Vector2(5, 7), p + Vector2(-5, -7)], DARK, 2, true))
-	if game.Phase == "reconcile" and game.Actions:
-		var sheet: Control = pages.Actions
-		var update_balance := func():
-			if is_instance_valid(balance):
-				balance.visible = field.size.x >= 1210 or not sheet.is_visible_in_tree() or sheet.get_meta("fight_sheet") < 248
-		sheet.visibility_changed.connect(update_balance)
-		field.resized.connect(update_balance)
-		update_balance.call()
-	if game.Actions and game.InventoryModes.values().has("usable"):
+	if board_motion:
+		focus.disabled = true
+		board_motion.finished.connect(func(): focus.disabled = scroll.visible, CONNECT_ONE_SHOT)
+		if roll_button and auto_pass.is_empty():
+			var primary := roll_button
+			primary.hide()
+			board_motion.finished.connect(func(): primary.visible = not (pages.has("Actions") and pages.Actions.is_visible_in_tree()), CONNECT_ONE_SHOT)
+	if auto_pass.is_empty() and game.Actions and game.InventoryModes.values().has("usable"):
 		hand = CardHand.new(game, ACTION_ART, roll_button, result_plate)
 		field.add_child(hand)
 		hand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		hand.play.connect(_play_hand_card.bind(version))
-		hand.visible = not scroll.visible and not roll_sequence
-		if roll_sequence:
-			roll_sequence.finished.connect(func(): hand.visible = not scroll.visible, CONNECT_ONE_SHOT)
+		hand.visible = not scroll.visible and not board_motion
+		if board_motion:
+			board_motion.finished.connect(func(): hand.visible = not scroll.visible, CONNECT_ONE_SHOT)
 	if landing:
 		var show_landing := func():
 			if is_instance_valid(landing) and landing.get_parent() == tray:
-				landing.visible = not scroll.visible and not (hand and hand.strip.visible) and not (roll_sequence and roll_sequence.is_running())
+				landing.visible = not scroll.visible and not (hand and hand.strip.visible) and not board_motion
 		_watch_drawer(landing, show_landing)
 		if deed and result_plate:
 			landing.visibility_changed.connect(func():
@@ -4177,93 +4353,132 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 				result_plate.hide()
 		if hand:
 			hand.strip.visibility_changed.connect(show_landing)
-		landing.visible = not scroll.visible and not roll_sequence
-		if roll_sequence:
-			roll_sequence.finished.connect(func(): landing.visible = not scroll.visible, CONNECT_ONE_SHOT)
+		landing.visible = not scroll.visible and not board_motion
+		if board_motion:
+			board_motion.finished.connect(show_landing, CONNECT_ONE_SHOT)
+		if deed:
+			var update_shade := func():
+				shade.visible = landing.visible
+				if hand:
+					hand.modulate = Color("#787f85") if landing.visible else Color.WHITE
+			landing.visibility_changed.connect(update_shade)
+			update_shade.call()
+		if deed and live_transition:
+			if landing.visible:
+				_reveal_location(landing, deed)
+			else:
+				landing.visibility_changed.connect(_reveal_location.bind(landing, deed), CONNECT_ONE_SHOT)
+	if game.Phase == "roll" and roll_button and roll_button.icon:
+		var dim := ColorRect.new()
+		dim.color = Color(0.03, 0.10, 0.15, 0.26)
+		dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		field.add_child(dim)
+		dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		dim.z_index = 2
+		var dice_button := roll_button
+		var update_prompt := func():
+			dim.visible = dice_button.visible and not scroll.visible and not focus.button_pressed and not (hand and hand.strip.visible)
+			turn.z_index = 3 if dim.visible else 0
+			progress.z_index = turn.z_index
+			dice_button.z_index = turn.z_index
+		_watch_drawer(dim, update_prompt)
+		focus.pressed.connect(update_prompt)
+		dice_button.visibility_changed.connect(update_prompt)
+		if hand:
+			hand.strip.visibility_changed.connect(update_prompt)
+		update_prompt.call()
+	# Give the center to the active choice until the board is clear again.
+	var show_status := func():
+		var clear := not scroll.visible and not deed and not focus.button_pressed
+		turn.visible = clear or field.size.x < 1080
+		progress.visible = turn.visible
+		if next:
+			next.visible = clear
+	focus.pressed.connect(show_status)
+	_watch_drawer(turn, show_status)
+	var roll_choice: bool = game.Phase in ["movement", "first-throw"] and hand != null and result_plate != null
+	if roll_choice and roll_button:
+		var move := roll_button
+		_watch_drawer(move, func(): move.visible = not scroll.visible and not board_motion)
 	var fit := func():
 		var margin := (field.size - tray.size) / 2
 		var wide := field.size.x >= 1080
-		var side_drawer := field.size.x >= 1210
 		if game.Phase == "adjust" and result_plate:
-			result_plate.visible = not notebook.visible and (side_drawer or not scroll.visible)
-		var offset := field.size.x / 4 + 135 if side_drawer else 0.0
-		var half_width := scroll.size.x / 2
-		scroll.offset_left = offset - half_width
-		scroll.offset_right = offset + half_width
-		scroll.pivot_offset = Vector2(half_width, scroll.size.y / 2)
+			result_plate.visible = not notebook.visible and not scroll.visible
+		scroll.pivot_offset = scroll.size / 2
+		notebook.position = field.size / 2 - notebook.pivot_offset
 		_fit_drawer()
-		notebook.position = field.size / 2 - notebook.pivot_offset + Vector2(offset, 0)
-		notebook.scale = Vector2.ONE * minf(1.3, (field.size.x - 540 - 32) / (2 * notebook.size.x)) if side_drawer else Vector2.ONE
-		menu.position.x = 374
+		toolbar.position = Vector2(540 + margin.x - 230, 10 - margin.y)
+		if deed:
+			shade.position = -margin
+			shade.size = field.size
 		for i in chips.size():
 			var chip := chips[i]
 			var right := i >= 2
 			var bottom := i == 0 or i == 3
 			chip.position.x = 540 + margin.x - 264 if right else 12 - margin.x
-			chip.position.y = 760 + margin.y - 111 if bottom else 12 - margin.y
-		# Without side margins, reserve the corner rows and the turn/action controls.
-		var board_scale := 1.0 if wide else minf(1.0, (field.size.y - 448) / board_view.size.y)
+			chip.position.y = 760 + margin.y - 111 if bottom else 88 - margin.y
+		board_view.size = _board_size()
+		campus.size = board_view.size
+		var board_scale := 1.0 if wide else minf(1.0, (field.size.y - 424) / board_view.size.y)
 		board_view.scale = Vector2.ONE * board_scale
 		board_view.position = (tray.size - board_view.size * board_scale) / 2
+		board_view.position.y -= 62 if wide else 19
 		var top := board_view.position.y
-		turn.position.y = top - 100
-		progress.position.y = top - 67
+		var resting: bool = game.Phase == "roll"
+		show_status.call()
+		turn.position = Vector2(80, 265 if resting else 112) if wide else Vector2(12 - margin.x, 10 - margin.y)
+		progress.position = turn.position + Vector2(0, 33)
+		turn.size.x = 380 if wide else minf(field.size.x - 254, 380)
+		progress.size.x = turn.size.x
 		if next:
-			next.position.y = top - 32
+			next.position.y = turn.position.y + 71 if wide else top + board_view.size.y * board_scale * (0.46 if resting else 0.17)
 			next.add_theme_font_size_override("font_size", 18)
-		balance.position = Vector2(35, 760 - top)
-		balance.size.x = 470
-		balance.add_theme_font_size_override("font_size", 18)
-		var controls_y := balance.position.y + 37
-		menu.position.y = controls_y
-		menu.pivot_offset = Vector2(42, 62)
-		menu.scale = Vector2.ONE
+		if is_instance_valid(receipt):
+			receipt.position.y = next.position.y + next.size.y + 24 if next else (turn.position.y + 88 if wide else 310)
+		var controls_y := 660.0 if wide else top + board_view.size.y * board_scale + 42
 		if landing:
 			var comparison: bool = game.has("PendingFight") or game.get("FightOffers", {}).has("fight")
 			if deed:
 				var short := not wide and field.size.y < 944
-				var reward := game.has("EncounterResult")
-				turn.visible = not short and not reward
-				progress.visible = not (short and reward)
-				progress.position.y = 119 - margin.y if short else (top - 100 if reward else top - 67)
-				if next:
-					next.visible = not short and not reward
 				deed.custom_minimum_size = Vector2(262, 350) if wide else (Vector2(183, 236) if short else Vector2(209, 272))
 				landing.position.y = 165 if wide else (158 if short else 127)
 			else:
 				landing.position.y = (302 if wide else 244) if comparison else 344
 			if is_instance_valid(result_plate) and comparison:
 				result_plate.position.y = 210 if wide else 152
-			menu.position = Vector2(-margin.x + 280, 22 - margin.y) if wide else Vector2(374, controls_y)
-			if deed and not wide and field.size.y < 944:
-				menu.position = Vector2(446, 577 + margin.y)
-				balance.position = Vector2(15, 599 + margin.y)
-				balance.size.x = 416
-			if wide:
-				balance.position = Vector2(17 - margin.x, 540)
-				balance.size.x = 232
 		if is_instance_valid(roll_button):
 			var inset := (274 - roll_button.custom_minimum_size.x) / 2
-			roll_button.position.x = 82 + inset
-			menu.position.x -= inset
+			roll_button.position.x = 133 + inset
 			roll_button.position.y = controls_y
 			if game.Phase == "end" and wide:
 				var has_receipt := settled or game.has("EncounterResult") or game.has("DebtResult") or game.has("PropertyIncomeResult")
 				roll_button.position = Vector2(133, 545 if has_receipt else 346)
-				menu.position = Vector2(-margin.x + 280, 22 - margin.y)
-				balance.position = Vector2(17 - margin.x, 540)
-				balance.size.x = 232
+			elif game.Phase == "roll":
+				# Keep the dice beside the track, even as the hand opens or closes.
+				if (field.size.x - board_view.size.x * board_scale) / 2 >= 94:
+					roll_button.position = Vector2(board_view.position.x + board_view.size.x * board_scale + 10, top + board_view.size.y * board_scale - 84)
+				else:
+					roll_button.position = Vector2(438, controls_y)
+			elif roll_choice and not board_motion and not scroll.visible:
+				if wide:
+					var row_width := result_plate.size.x + 14 + roll_button.size.x
+					result_plate.position = Vector2(270 - row_width / 2, 222)
+					roll_button.position = result_plate.position + Vector2(result_plate.size.x + 14, (result_plate.size.y - roll_button.size.y) / 2)
+				else:
+					result_plate.position = Vector2(270 - result_plate.size.x / 2, 110 if hand.strip.visible else 210)
 			elif hand and wide and not scroll.visible:
-				balance.position = Vector2(17 - margin.x, 540)
-				balance.size.x = 232
-				roll_button.position = Vector2(540 + margin.x - roll_button.size.x - 28, 246)
-				menu.position = Vector2(540 + margin.x - 175, 136)
+				roll_button.position = Vector2(270 - roll_button.size.x / 2, 346)
 		if is_instance_valid(waiting_label):
 			waiting_label.position.y = controls_y + 14
+	if roll_choice:
+		hand.strip.visibility_changed.connect(fit)
+		if board_motion:
+			board_motion.finished.connect(fit, CONNECT_ONE_SHOT)
 	if hand:
 		_watch_drawer(hand, func():
 			if is_instance_valid(field) and hand.get_parent() == field:
-				hand.visible = not scroll.visible
+				hand.visible = not scroll.visible and not board_motion
 				fit.call())
 	field.resized.connect(fit)
 	fit.call()
@@ -4271,10 +4486,11 @@ func _field(game: Dictionary, live_transition: bool) -> void:
 
 func _choices() -> void:
 	scroll.show()
-	menu.text = "× Close" if card_frame else "Close"
 	_section("Actions")
 	if card_frame and card_glint_version != version:
 		card_glint_version = version
+		var front: Control = pages.Actions
+		front.create_tween().tween_property(front, "modulate:a", 1.0, 0.2).from(0.0).set_trans(Tween.TRANS_SINE)
 		var glint := ColorRect.new()
 		glint.color = Color("#c8fff2")
 		glint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4359,6 +4575,22 @@ func _offers_conquest(game: Dictionary) -> bool:
 	return game.Actions.any(func(action): return costs.has(action.ID))
 
 
+func _reveal_location(landing: VBoxContainer, deed: Control) -> void:
+	deed.modulate.a = 0
+	var reveal := landing.create_tween()
+	reveal.tween_property(deed, "modulate:a", 1.0, 0.25).set_trans(Tween.TRANS_SINE)
+	var actions := deed.get_children()
+	actions.append(landing.get_child(-1))
+	for action in actions:
+		action.hide()
+		action.modulate.a = 0
+	reveal.tween_callback(func():
+		for action in actions:
+			action.show())
+	for action in actions:
+		reveal.parallel().tween_property(action, "modulate:a", 1.0, 0.18)
+
+
 func _location_card(game: Dictionary, location: Dictionary) -> Control:
 	var card := Control.new()
 	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -4409,6 +4641,14 @@ func _landing_controls(game: Dictionary, deed: Control) -> VBoxContainer:
 	var position_index := int(game.Players[int(game.Actor)].Position)
 	var owner := int(game.Owners[position_index])
 	var offers: Dictionary = game.get("FightOffers", {})
+	var encounter: Dictionary = game.get("EncounterResult", {})
+	if int(encounter.get("Amount", 0)) > 0 or encounter.get("Mode") == "item":
+		var message: String = encounter.Reward
+		if int(encounter.Amount) > 0:
+			message = "%s · +%d non-usable rep" % [_buff_name(game, encounter.Heroine), encounter.Amount]
+		var reward := _label(stack, message, 18, Campus.NAVY)
+		reward.custom_minimum_size.x = 414
+		reward.add_theme_stylebox_override("normal", _style(CREAM))
 	if deed:
 		stack.add_child(deed)
 	elif offers.has("fight") or game.has("PendingFight"):
@@ -4460,7 +4700,7 @@ func _landing_controls(game: Dictionary, deed: Control) -> VBoxContainer:
 				face.content_margin_right = 3
 				face.set_corner_radius_all(14)
 		elif id == "skip-location":
-			_landing_button(row, "End turn", id, false)
+			_landing_button(row, "Skip", id, false)
 		elif id == "pay":
 			var name_tag: String = game.Players[owner].Name
 			if name_tag.length() > 8:
@@ -4627,44 +4867,11 @@ func _friendship(game: Dictionary, id: String) -> Dictionary:
 
 
 func _heart_row(parent: Control, count: int, earned: bool) -> Label:
-	var hearts := _label(parent, "%d/5" % count, 22, Campus.NAVY)
+	var hearts := _label(parent, "", 22, Campus.NAVY)
 	hearts.custom_minimum_size.y = 37
-	hearts.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hearts.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hearts.accessibility_name = "%d of 5 hearts" % count
 	hearts.draw.connect(_draw_hearts.bind(hearts, count, true, earned))
 	return hearts
-
-
-func _encounter_heading(parent: VBoxContainer, game: Dictionary, heroine: Dictionary, heading: String, pose: String) -> VBoxContainer:
-	var row := HBoxContainer.new()
-	parent.add_child(row)
-	var reaction := "surprise" if pose == "special" else ""
-	if pose == "meet" and int(heroine.Hearts[int(game.Actor)]) < 3:
-		reaction = "worry"
-	Art.illustration(row, heroine.ID, pose, 112, reaction)
-	var identity := VBoxContainer.new()
-	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	identity.alignment = BoxContainer.ALIGNMENT_CENTER
-	identity.add_theme_constant_override("separation", 0)
-	row.add_child(identity)
-	_label(identity, heading, 19, DARK)
-	var partner := int(heroine.Partner)
-	var status := HBoxContainer.new()
-	status.alignment = BoxContainer.ALIGNMENT_CENTER
-	identity.add_child(status)
-	if partner >= 0:
-		var badge := TextureRect.new()
-		badge.texture = preload("res://commitment.svg")
-		badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		badge.custom_minimum_size.x = 34
-		status.add_child(badge)
-	var nameplate := _label(status, "Partner · " + game.Players[partner].Name if partner >= 0 else "Unclaimed", 18, Campus.NAVY)
-	nameplate.autowrap_mode = TextServer.AUTOWRAP_OFF
-	nameplate.custom_minimum_size.x = minf(nameplate.get_minimum_size().x, 184)
-	nameplate.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	return identity
 
 
 func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void:
@@ -4675,20 +4882,11 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	var earned := int(result.Amount) > 0
 	var romance: bool = result.Mode == "romantic"
 	if game.Phase == "location" and game.Actions:
-		var purchase := _offers_conquest(game)
-		var summary := _label(tray, str(result.Reward) if purchase else "%s · %s" % [_buff_name(game, result.Heroine), result.Reward], 18, Campus.NAVY)
-		summary.add_theme_stylebox_override("normal", _style(CREAM))
-		summary.size = Vector2(490, 42)
-		var fit_summary := func():
-			if purchase:
-				var margin_y := (field.size.y - tray.size.y) / 2
-				summary.position = Vector2(25, 114 - margin_y if field.size.x < 1080 and field.size.y < 944 else 76)
-				return
-			var compact: bool = field.size.x < 1080 and game.get("FightOffers", {}).has("fight")
-			summary.position = Vector2(25, 107 if compact else 162)
-		field.resized.connect(fit_summary)
-		fit_summary.call()
-		return
+		# A choice already showed the reward. Automatic rewards travel with the landing controls.
+		if not earned and result.Mode != "item":
+			return
+		if game.Actions.size() != 1 or game.Actions[0].ID != "skip-location":
+			return
 	var panel := _float(tray, Rect2(55, 294, 430, 244), CREAM)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var face := panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -4698,16 +4896,11 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	var row := HBoxContainer.new()
 	panel.add_child(row)
 	var pose: String = result.Mode
-	var reaction := ""
 	if romance:
 		pose = "received" if count == 5 else "date"
-		reaction = "affection" if count == 5 else "wink"
 	elif earned:
 		pose = "friendship"
-		reaction = "laugh"
-	elif pose == "meet" and count < 3:
-		reaction = "worry"
-	var art := Art.illustration(row, heroine.ID, pose, 122, reaction)
+	var art := Art.illustration(row, heroine.ID, pose, 122)
 	if animate and pose == "friendship":
 		var wave := art.texture
 		art.texture = Art.texture(heroine.ID, "meet", wave)
@@ -4728,9 +4921,9 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	else:
 		_label(lines, heading, 21, Color("#00695f"))
 	var hearts := _heart_row(lines, count, earned)
-	var actor := _label(lines, "%s earned Heart %d" % [player.Name, count] if earned else "%s · %s" % [player.Name, "Consolation" if result.Mode == "meet" else result.Title], 20, Campus.NAVY)
+	var actor := _label(lines, "%s · Friendship up" % player.Name if earned else "%s · %s" % [player.Name, "Consolation" if result.Mode == "meet" else result.Title], 20, Campus.NAVY)
 	if romance:
-		actor.text = "%s and %s · Heart %d" % [player.Name, heroine.Config.Name, count]
+		actor.text = "%s and %s" % [player.Name, heroine.Config.Name]
 	actor.max_lines_visible = 1
 	actor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var note: String = result.Reward
@@ -4775,7 +4968,7 @@ func _encounter_receipt(game: Dictionary, campus: Campus, animate: bool) -> void
 	if animate:
 		_friendship_effect(hearts, earned)
 	var update_receipt := func():
-		panel.visible = campus.scale == Vector2.ONE and (not scroll.visible or get_viewport_rect().size.x >= 1210)
+		panel.visible = campus.scale == Vector2.ONE and not scroll.visible
 	campus.draw.connect(update_receipt)
 	_watch_drawer(panel, update_receipt)
 	update_receipt.call()
@@ -4802,40 +4995,99 @@ func _friendship_effect(hearts: Label, earned: bool) -> void:
 		hearts.queue_redraw(), 0.0, 1.0, 1.5 if earned else 0.95)
 
 
+func _next_heart(parent: VBoxContainer, heroine: Dictionary, player: Dictionary, count: int) -> void:
+	var line := HBoxContainer.new()
+	parent.add_child(line)
+	var caption := _label(line, "Next heart", 20, DARK)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var requirement := _heart_requirement(heroine, player, count).get_slice(" · ", 1)
+	var value := _label(line, requirement, 21, DARK)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	value.size_flags_stretch_ratio = 1.7
+	if count == 1:
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 14
+		bar.max_value = heroine.Config.Strength if heroine.Config.Strength else heroine.Config.Intelligence
+		bar.value = player.Strength if heroine.Config.Strength else player.Intelligent
+		bar.add_theme_stylebox_override("background", _style(Color("#e1d8bd")))
+		bar.add_theme_stylebox_override("fill", _style(Color("#158875")))
+		parent.add_child(bar)
+
+
 func _encounter_front(front: VBoxContainer, game: Dictionary) -> void:
 	var heroine := _friendship(game, prompt_heroine)
 	var count := int(heroine.Hearts[int(game.Actor)])
 	var mode: String = game.PromptHeroineMode
-	front.add_theme_constant_override("separation", 1)
-	var heading := "%s · Consolation" % game.Prompt if mode == "meet" else "%s · %s\n%s" % [heroine.Config.Name, mode.capitalize(), game.Prompt]
-	var identity := _encounter_heading(front, game, heroine, heading, mode)
+	var page := front.get_parent()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	front.add_child(row)
+	var wide := wide_encounter
+	row.custom_minimum_size.y = 460
+	var profile := Button.new()
+	page.set_meta("profile", profile)
+	row.add_child(profile)
+	profile.custom_minimum_size.x = 276 if wide else 150
+	profile.accessibility_name = heroine.Config.Name + " profile"
+	profile.pressed.connect(_open_heroine.bind(game.Heroines.find(heroine), profile))
+	for state in ["normal", "hover", "pressed"]:
+		profile.add_theme_stylebox_override(state, _style(Color("#b8dfd0") if state == "normal" else MINT))
+	profile.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT))
+	profile.draw.connect(func(): profile.draw_circle(profile.size * Vector2(0.5, 0.42), profile.size.x * 0.38, CREAM))
+	var portrait := Art.picture(profile, Art.texture(heroine.ID, mode), Vector2.ZERO)
+	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	var link := _label(profile, "Profile ›", 20, DARK)
+	link.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	link.add_theme_stylebox_override("normal", _style(CREAM))
+	link.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	link.offset_left = -126
+	link.offset_top = -58
+	link.offset_right = -12
+	link.offset_bottom = -12
+	link.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var identity := VBoxContainer.new()
+	row.add_child(identity)
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	identity.add_theme_constant_override("separation", 11)
+	var heading: String = game.Prompt
+	if heading.count(heroine.Config.Name) > 1:
+		heading = heading.trim_prefix(str(heroine.Config.Name) + " • ")
+	var title := _label(identity, heading, 36 if wide else 27, Campus.NAVY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var hearts := _heart_row(identity, count, false)
+	hearts.custom_minimum_size.x = 235
+	hearts.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	if tray.has_meta("entrance"):
 		hearts.visibility_changed.connect(_friendship_effect.bind(hearts, false), CONNECT_ONE_SHOT)
-	var description: String = game.PromptDescription
 	if mode == "meet" and count in [1, 2]:
-		description = _heart_requirement(heroine, game.Players[int(game.Actor)], count) + "\n" + description
-	var effect := _label(identity, description, 17, DARK)
-	effect.add_theme_constant_override("line_spacing", 0)
-	var group := ButtonGroup.new()
-	var observed := version
-	var confirm := _button("Select one", func():
-		var selected := group.get_pressed_button()
-		if selected:
-			_command(selected.get_meta("command"), observed), front)
-	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	confirm.add_theme_font_size_override("font_size", 18)
-	_property_face(confirm, 6)
-	confirm.disabled = true
-	confirm.add_theme_stylebox_override("disabled", _style(Color("#e2ded3")))
-	confirm.add_theme_color_override("font_disabled_color", Color("#506067"))
+		_next_heart(identity, heroine, game.Players[int(game.Actor)], count)
+	var text := "Choose a reward" if mode == "meet" else ""
+	if game.Actions.any(func(action): return action.ID == "choose:move"):
+		text = game.PromptDescription
+	if text:
+		var description := _label(identity, text, 21, DARK)
+		description.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	for action in game.Actions:
-		var choice := _button(action.Label, func():
-			confirm.disabled = false
-			confirm.text = "Confirm choice", front)
-		choice.add_theme_font_size_override("font_size", 17)
-		_checked_choice(choice, group, action.ID)
-	front.move_child(confirm, -1)
+		var caption := str(action.Label).replace("Gain ", "+").replace("Receive ", "+").replace(" reputation", " rep")
+		if caption.begins_with("Pay ") and " for " in caption:
+			caption = "+" + caption.get_slice(" for ", 1) + "\n" + caption.get_slice(" for ", 0)
+		var choice := _button(caption, _command.bind(action.ID, version), identity)
+		_primary_face(choice)
+		choice.custom_minimum_size.y = 82
+		choice.add_theme_font_size_override("font_size", 25 if wide else 21)
+		if action.ID == "choose:item":
+			choice.icon = INVENTORY_ICONS.get(heroine.Config.Heart4Item)
+		elif "Strength" in caption:
+			choice.icon = preload("res://bilik-gym.svg")
+		elif "Intelligence" in caption:
+			choice.icon = preload("res://buku-nota.svg")
+		choice.expand_icon = true
+		choice.add_theme_constant_override("icon_max_width", 54 if wide else 38)
 
 
 func _confession_stats(config: Dictionary, player: Dictionary) -> String:
@@ -4871,13 +5123,14 @@ func _romance_review(game: Dictionary, command: String, origin: Button) -> void:
 	var private_tag := _label(header, "Private", 19, DARK)
 	private_tag.add_theme_stylebox_override("normal", _style(MINT))
 	private_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var inspect := _button("Inspect", func():
-		card_inspecting = true
-		card_inspect_button = header.get_child(-1)
-		_select_heroine(game.Heroines.find(heroine), heroine_selector, heroine_entries)
-		_section("Details"), header)
-	inspect.set_meta("return_page", command)
-	_style_command(inspect)
+	var profile := Button.new()
+	header.add_child(profile)
+	profile.text = "Profile"
+	profile.add_theme_color_override("font_color", DARK)
+	profile.add_theme_color_override("font_hover_color", DARK)
+	profile.set_meta("return_page", command)
+	profile.pressed.connect(_open_heroine.bind(game.Heroines.find(heroine), profile))
+	_style_command(profile)
 	for tab in header.get_children():
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.custom_minimum_size.y = 60
@@ -4906,7 +5159,7 @@ func _romance_review(game: Dictionary, command: String, origin: Button) -> void:
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_END
 	var confirm := _button("Confess" if confession else "Confirm date", _command.bind(command, version), footer)
-	var choice := _button("%s · Next heart %d\n%s" % [config.Name, 5 if confession else 4, cost], func(): confirm.grab_focus(), front)
+	var choice := _button(cost, func(): confirm.grab_focus(), front)
 	_checked_choice(choice, ButtonGroup.new(), command)
 	choice.button_pressed = true
 	choice.add_theme_font_size_override("font_size", 19)
@@ -5046,6 +5299,58 @@ func _checked_choice(choice: Button, group: ButtonGroup, command: String) -> voi
 			choice.draw_polyline([p + Vector2(-8, 0), p + Vector2(-2, 6), p + Vector2(9, -8)], DARK, 4, true))
 
 
+func _free_time(page: VBoxContainer, actions: Array) -> void:
+	page.set_meta("free_time", true)
+	page.add_theme_constant_override("separation", 10)
+	var back: Button = page.get_child(0)
+	var header := HBoxContainer.new()
+	page.add_child(header)
+	back.reparent(header)
+	back.text = "‹ Menu"
+	back.custom_minimum_size = Vector2(84, 58)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_label(header, "Masa Lapang", 24, DARK).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	page.add_child(grid)
+	for action in actions:
+		var button := _button("", _command.bind(action.ID, version), grid)
+		button.custom_minimum_size.y = 99
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.accessibility_name = action.Label
+		button.tooltip_text = action.Label
+		button.add_theme_stylebox_override("normal", _style(Color("#dceee8")))
+		button.add_theme_stylebox_override("hover", _style(MINT))
+		# The server supplies the available destinations, names and exact rewards.
+		var parts := str(action.Label).split(" · ")
+		var id := str(action.ID).trim_prefix("activity:")
+		var art: Texture2D
+		if parts.size() == 3:
+			art = Art.texture(parts[0].to_lower(), "portrait")
+		elif Campus.location_art(id):
+			var icon := AtlasTexture.new()
+			icon.atlas = Campus.location_art(id)
+			icon.region = Campus.location_region(id, icon.atlas)
+			art = icon
+		var row := HBoxContainer.new()
+		button.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 6
+		row.offset_right = -6
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		Art.picture(row, art, Vector2(54, 54))
+		var lines := VBoxContainer.new()
+		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lines.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(lines)
+		if parts.size() > 1:
+			_label(lines, parts[0], 17, Campus.NAVY)
+		_label(lines, parts[-1], 17, Color("#00695f"))
+
+
 func _card_front(front: VBoxContainer, context: VBoxContainer, game: Dictionary) -> void:
 	_label(front, game.Prompt, 22, DARK)
 	var description: String = game.PromptDescription
@@ -5062,8 +5367,8 @@ func _card_front(front: VBoxContainer, context: VBoxContainer, game: Dictionary)
 		var texture: Texture2D = preload("res://selected.svg")
 		if illustration != null:
 			texture = illustration
-			var mode: String = game.get("PromptActionMode", "")
-			description = "%s · %s" % [mode.capitalize() if mode != "" else "Instant", description]
+			if game.get("PromptActionMode", "") not in ["", "instant"]:
+				description = "%s · %s" % [str(game.PromptActionMode).capitalize(), description]
 		else:
 			if card_category == "action":
 				texture = INVENTORY_ICONS.get(game.get("PromptActionMode", ""), INVENTORY_ICONS.instant)
@@ -5075,6 +5380,13 @@ func _card_front(front: VBoxContainer, context: VBoxContainer, game: Dictionary)
 		art_scene = art.get_child(0) as TextureRect
 		art_scene.custom_minimum_size.y = 60
 		front.add_child(art)
+	# The two movement choices already give the exact directions and distances.
+	if game.Phase == "choose" and game.Actions.size() > 1:
+		match game.get("PromptCardID", ""):
+			"action-bas-sekolah", "action-salah-jalan": return
+			"action-pilih-aktiviti-kokurikulum": description = "For this match"
+	if description.is_empty():
+		return
 	var effect := _label(front, description, 17, DARK)
 	# Measure at the Actions column width before a scrollbar can narrow it.
 	if illustration != null and game.get("PromptActionMode", "") != "":
@@ -5106,7 +5418,8 @@ func _decisions(game: Dictionary) -> void:
 	if field and game.Actions and game.Phase not in ["roll", "end"]:
 		context = _category("Actions")
 	if field and game.Phase == "activity" and game.Actions:
-		context.set_meta("free_time", true)
+		_free_time(context, game.Actions)
+		return
 	if field and game.Phase == "adjust" and game.Actions:
 		context.set_meta("location_plate", true)
 		var natural := HBoxContainer.new()
@@ -5140,30 +5453,31 @@ func _decisions(game: Dictionary) -> void:
 				if action_id == "activity":
 					roll_button.add_theme_font_size_override("font_size", 21)
 			elif action_id == "roll":
-				roll_button = _primary(action.Label, _command.bind(action.ID, version))
-				roll_button.custom_minimum_size.x = 174
-				roll_button.add_theme_font_size_override("font_size", 26)
-				roll_button.autowrap_mode = TextServer.AUTOWRAP_OFF
-				for state in ["normal", "hover", "pressed", "disabled"]:
+				roll_button = _primary("", _command.bind(action.ID, version))
+				roll_button.accessibility_name = action.Label
+				roll_button.custom_minimum_size = Vector2(80, 80)
+				for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 					var face := roll_button.get_theme_stylebox(state) as StyleBoxFlat
-					face.content_margin_left = 18
-					face.content_margin_right = 18
-					if state == "pressed" or state == "disabled":
+					face.set_content_margin_all(0)
+					face.set_corner_radius_all(40)
+					if state not in ["normal", "hover"]:
 						continue
 					face.border_color = Color("#9bf3cf")
-					face.shadow_color = Color("#adffddbc")
-					face.shadow_size = 13
+					face.shadow_color = Color("#adffdd38")
+					face.shadow_size = 12
 					face.shadow_offset = Vector2.ZERO
+					var pulse := roll_button.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+					pulse.tween_property(face, "shadow_color", Color("#adffddcd"), 1.1)
+					pulse.tween_property(face, "shadow_color", face.shadow_color, 1.1)
 				var dice := AtlasTexture.new()
 				dice.atlas = Campus.KIT
 				dice.region = Campus.DICE
 				roll_button.icon = dice
-				spinner.position.x = 1
-				roll_button.add_theme_constant_override("icon_max_width", 50)
-				roll_button.add_theme_constant_override("h_separation", 8)
-				roll_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+				roll_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				roll_button.add_theme_constant_override("icon_max_width", 60)
+				roll_button.add_theme_color_override("icon_disabled_color", Color.TRANSPARENT)
 				roll_button.reset_size()
-				roll_button.custom_minimum_size.x = roll_button.size.x
+				spinner.position = (roll_button.size - spinner.texture.get_size()) / 2
 			else:
 				var parent := context
 				if field and action_id.begins_with("select:class:"):
@@ -5176,8 +5490,6 @@ func _decisions(game: Dictionary) -> void:
 					_romance_action(game, action)
 					continue
 				var button := _button(action.Label, _command.bind(action.ID, version), parent)
-				if action_id.begins_with("activity:"):
-					button.custom_minimum_size.y = 54
 				if action_id == "roll:reroll":
 					button.draw.connect(func():
 						var c := Vector2(20, button.size.y / 2)
@@ -5207,22 +5519,65 @@ func _decisions(game: Dictionary) -> void:
 
 
 func _board(game: Dictionary) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 2 if field else 3
-	screen.add_child(grid)
+	var page: Control = _category("Locations") if field else screen
+	var groups := {}
 	for index in game.Locations.size():
-		var location: Dictionary = game.Locations[index]
-		var tile := PanelContainer.new()
-		tile.custom_minimum_size = Vector2(146 if field else 160, 73)
-		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.add_theme_stylebox_override("panel", _style(CREAM))
-		grid.add_child(tile)
-		var lines := PackedStringArray([location.Name, "%s • %d rep" % [location.Kind, location.Price]])
 		var owner := int(game.Owners[index])
+		if owner < 0 and game.Locations[index].Kind == "special":
+			owner = -2
+		if not groups.has(owner):
+			groups[owner] = []
+		groups[owner].append(index)
+	var owners := range(game.Players.size())
+	var actor := int(game.Actor)
+	if actor in owners:
+		owners.erase(actor)
+		owners.push_front(actor)
+	for owner in owners + [-1, -2]:
+		if owner not in groups:
+			continue
+		var heading := "Unowned" if owner == -1 else "Other spaces"
 		if owner >= 0:
-			lines.append("Owner: " + game.Players[owner].Name)
-		lines.append_array(_property_notes(game, index))
-		for p in game.Players:
-			if p.Position == index:
-				lines.append("• " + p.Name)
-		_label(tile, "\n".join(lines), 15, DARK)
+			heading = game.Players[owner].Name
+		var bar := HBoxContainer.new()
+		page.add_child(bar)
+		if owner >= 0:
+			var mark := _seat_mark(owner)
+			mark.custom_minimum_size = Vector2(32, 36)
+			bar.add_child(mark)
+		var ink := Campus.NAVY if field else CREAM
+		var title := _label(bar, heading, 21, ink)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_label(bar, str(groups[owner].size()), 21, ink).custom_minimum_size.x = 36
+		for index in groups[owner]:
+			var location: Dictionary = game.Locations[index]
+			var tile := PanelContainer.new()
+			tile.add_theme_stylebox_override("panel", _style(Color("#eee5cc")))
+			page.add_child(tile)
+			var row := HBoxContainer.new()
+			tile.add_child(row)
+			var atlas := Campus.location_art(location.ID)
+			if atlas:
+				var icon := AtlasTexture.new()
+				icon.atlas = atlas
+				icon.region = Campus.location_region(location.ID, atlas)
+				Art.picture(row, icon, Vector2(50, 50))
+			var info := VBoxContainer.new()
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(info)
+			_label(info, location.Name, 19, Campus.NAVY).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			var notes := PackedStringArray()
+			if location.Kind not in ["neutral", "special"]:
+				notes.append(str(location.Kind).capitalize())
+			for player in game.Players:
+				if int(player.Position) == index:
+					notes.append(player.Name)
+			notes.append_array(_property_notes(game, index))
+			info.alignment = BoxContainer.ALIGNMENT_CENTER
+			if not notes.is_empty():
+				_label(info, " · ".join(notes), 15, DARK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if int(location.Price) > 0:
+				var cost := _label(row, "%d rep" % location.Price, 17, DARK)
+				cost.custom_minimum_size.x = 74
+				cost.size_flags_vertical = Control.SIZE_SHRINK_CENTER
